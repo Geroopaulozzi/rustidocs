@@ -1,0 +1,7 @@
+[workspace]
+members = [
+    "cliente",
+    "servidor",
+    "TCP",
+    "common"
+    ]
