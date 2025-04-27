@@ -1,3 +1,12 @@
+mod config;
+mod logger;
+mod server;
+
 fn main() {
-    println!("Hello, world!");
+    let cfg = std::env::args().nth(1)
+        .expect("Uso: tcp-server <path/to/redis.conf>");
+    if let Err(e) = server::start(&cfg) {
+        eprintln!("Error: {}", e);
+        std::process::exit(1);
+    }
 }
