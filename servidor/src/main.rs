@@ -1,6 +1,7 @@
 mod config;
 mod logger;
 mod server;
+mod parser;
 
 fn main() {
     let cfg = std::env::args().nth(1)
