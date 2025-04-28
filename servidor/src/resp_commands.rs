@@ -43,7 +43,7 @@ pub fn handle_del(args: &[String], db: &mut HashMap<String, String>) -> String {
     }
     let clave = &args[1];
     if db.remove(clave).is_some() {
-        ":1\r\n".to_string() /
+        ":1\r\n".to_string()
     } else {
         ":0\r\n".to_string() 
     }
