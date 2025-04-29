@@ -6,7 +6,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use std::io::{Read, Write};
 use std::thread;
-use crate::parser::parse_frame;
+use crate::parser::parse_element;
 
 /// Inicia el servidor TCP
 pub fn start(cfg_path: &str) -> Result<(), String> {
@@ -54,8 +54,8 @@ fn handle_client(mut stream: TcpStream, client_id: usize, logger: &FileLogger) {
             Ok(n) => {
                 buffer.extend_from_slice(&tmp[..n]);
 
-                while let Ok(Some(frame)) = parse_frame(&mut buffer) {
-                    logger.info(&format!("Client {} sent frame: {:?}", client_id, frame));
+                while let Ok(Some(elem)) = parse_element(&mut buffer) {
+                    logger.info(&format!("Client {} sent element: {:?}", client_id, elem));
                     // TODO: mapear Frame → comando y ejecutar
                     // Por ahora, devolvemos un simple "+OK\r\n"
                     if let Err(e) = stream.write_all(b"+OK\r\n") {

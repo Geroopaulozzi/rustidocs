@@ -5,6 +5,9 @@ edition = "2024"
 
 [dependencies]
 
+common = {path= "../common"}
+
 [lib]
 name = "servidor"
 path = "src/lib.rs"
+

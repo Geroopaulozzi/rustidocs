@@ -1,5 +1,0 @@
-[INFO] Server listening on 0.0.0.0:6379
-[INFO] Client 1 connected: 127.0.0.1:38296
-[INFO] Client 1 sent frame: Array(Some([BulkString(Some([80, 73, 78, 71]))]))
-[INFO] Client 1 sent frame: Array(Some([BulkString(Some([83, 69, 84])), BulkString(Some([110, 111, 109, 98, 114, 101])), BulkString(Some([67, 104, 97, 116, 71, 80, 84]))]))
-[INFO] Client 1 disconnected
