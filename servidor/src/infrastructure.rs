@@ -1,8 +1,5 @@
 use std::collections::HashMap;
-use std::hash::Hash;
-use common::element::*;
-use common::element::Element::String;
-
+use common::element::Element;
 
 pub struct Infrastructure {
     dict: HashMap<String, Element>,
@@ -10,12 +7,18 @@ pub struct Infrastructure {
 
 impl Infrastructure {
     pub fn new() -> Infrastructure {
-        let mut dict :HashMap<String,Element> = HashMap::new();
-        Infrastructure { dict }
+        Infrastructure {
+            dict: HashMap::new(),
+        }
     }
 
+    /// Inserta o reemplaza el valor para la clave dada.
     pub fn insert(&mut self, key: String, value: Element) {
         self.dict.insert(key, value);
     }
 
+    /// Obtiene una referencia al valor asociado, si existe.
+    pub fn get(&self, key: &str) -> Option<&Element> {
+        self.dict.get(key)
+    }
 }
