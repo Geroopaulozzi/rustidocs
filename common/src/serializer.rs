@@ -3,7 +3,7 @@ use crate::element::Element;
 
 pub fn serialize_element(element: &Element) -> String {
     match element {
-        Element::String(s) => format!("+{}\r\n", s),
+        Element::RedisString(s) => format!("+{}\r\n", s),
         Element::Integer(i) => format!(":{}\r\n", i),
         Element::ErrorType(e) => format!("-{}\r\n", e),
         Element::Binary(b) => format!("${}\r\n{}\r\n", b.len(), String::from_utf8_lossy(b)),
@@ -34,7 +34,7 @@ mod tests {
 
     #[test]
     fn test_serialize_string() {
-        let el = Element::String("hello".to_string());
+        let el = Element::RedisString("hello".to_string());
         assert_eq!(serialize_element(&el), "+hello\r\n");
     }
 
@@ -59,8 +59,8 @@ mod tests {
     #[test]
     fn test_serialize_list() {
         let el = Element::List(vec![
-            Element::String("SET".to_string()),
-            Element::String("foo".to_string()),
+            Element::RedisString("SET".to_string()),
+            Element::RedisString("foo".to_string()),
             Element::Integer(100),
         ]);
         assert_eq!(serialize_element(&el), "*3\r\n+SET\r\n+foo\r\n:100\r\n");
@@ -69,10 +69,10 @@ mod tests {
     #[test]
     fn test_serialize_nested_list() {
         let el = Element::List(vec![
-            Element::String("MULTI".to_string()),
+            Element::RedisString("MULTI".to_string()),
             Element::List(vec![
-                Element::String("SET".to_string()),
-                Element::String("a".to_string()),
+                Element::RedisString("SET".to_string()),
+                Element::RedisString("a".to_string()),
                 Element::Integer(1),
             ]),
         ]);

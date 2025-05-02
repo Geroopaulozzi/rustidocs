@@ -33,7 +33,7 @@ pub fn parse_command(cmd: &str) -> Element {
             if let Ok(num) = part.parse::<i64>() {
                 Element::Integer(num as i32)
             } else {
-                Element::String(part.to_string())
+                Element::RedisString(part.to_string())
             }
         })
         .collect();

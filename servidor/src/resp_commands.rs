@@ -18,9 +18,9 @@ pub fn handle_set(args: &Element, db: &mut HashMap<String, String>) -> Element {
     match args {
         Element::List(items) if items.len() == 3 => {
             match (&items[1], &items[2]) {
-                (Element::String(clave), Element::String(valor)) => {
+                (Element::RedisString(clave), Element::RedisString(valor)) => {
                     db.insert(clave.clone(), valor.clone());
-                    Element::String("OK".into())
+                    Element::RedisString("OK".into())
                 }
                 _ => Element::ErrorType("ERR argumentos SET deben ser strings".into()),
             }
@@ -35,9 +35,9 @@ pub fn handle_get(args: &Element, db: &mut HashMap<String, String>) -> Element {
     match args {
         Element::List(items) if items.len() == 2 => {
             match &items[1] {
-                Element::String(clave) => {
+                Element::RedisString(clave) => {
                     match db.get(clave) {
-                        Some(valor) => Element::String(valor.clone()),
+                        Some(valor) => Element::RedisString(valor.clone()),
                         None => Element::ErrorType("ERR clave no encontrada".into()),
                     }
                 }
@@ -54,7 +54,7 @@ pub fn handle_del(args: &Element, db: &mut HashMap<String, String>) -> Element {
     match args {
         Element::List(items) if items.len() == 2 => {
             match &items[1] {
-                Element::String(clave) => {
+                Element::RedisString(clave) => {
                     if db.remove(clave).is_some() {
                         Element::Integer(1)
                     } else {
@@ -73,10 +73,10 @@ pub fn handle_del(args: &Element, db: &mut HashMap<String, String>) -> Element {
 pub fn handle_ping(args: &Element, _db: &mut HashMap<String, String>) -> Element {
     match args {
         Element::List(items) => match items.len() {
-            1 => Element::String("PONG".to_string()),
+            1 => Element::RedisString("PONG".to_string()),
             2 => {
                 if let Element::String(msg) = &items[1] {
-                    Element::String(msg.clone())
+                    Element::RedisString(msg.clone())
                 } else {
                     Element::ErrorType("ERR argumento inválido para PING".into())
                 }

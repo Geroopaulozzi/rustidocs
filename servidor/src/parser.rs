@@ -4,6 +4,10 @@
 use std::str;
 use std::io::{self, ErrorKind};
 use common::element::{Element};
+use std::collections::HashSet;
+use common::serializer::serialize_element;
+
+
 
 /// Intenta parsear un elemento RESP completo de 'buf.
 /// Devuelve:
@@ -19,13 +23,7 @@ pub fn parse_element(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
         b'-' => parse_simple(buf).map(|opt| opt.map(Element::ErrorType)),
         b':' => parse_integer(buf).map(|opt| opt.map(|i| Element::Integer(i as i32))),
         b'$' => parse_bulk(buf),
-        b'*' => {
-            if let Ok(Some(set)) = parse_set(buf) {
-                Ok(Some(set))
-            } else {
-                parse_array(buf)
-            }
-        },
+        b'*' => parse_array(buf),
         _   => Err(io::Error::new(ErrorKind::InvalidData, "Tipo RESP desconocido")),
     }
 }
@@ -108,6 +106,25 @@ fn parse_array(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
         Ok(None)
     }
 }
+
+/*pub fn parse_set(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
+    let original_buf = buf.clone();
+    match parse_array(buf)? {
+        Some(Element::List(elems)) => {
+            let mut sorted = elems.clone();
+            sorted.sort_by(|a, b| serialize_element(a).cmp(&serialize_element(b)));
+            if elems == sorted {
+                let set: HashSet<Element> = elems.into_iter().collect();
+                Ok(Some(Element::Set(set)))
+            } else {
+                *buf = original_buf;
+                Ok(None)
+            }
+        }
+        Some(other) => Ok(Some(other)),
+        None => Ok(None),
+    }
+}*/
 
 /// Busca la primera ocurrencia de "\r\n" y devuelve la posición del '\r'.
 fn find_crlf(buf: &[u8]) -> Option<usize> {
