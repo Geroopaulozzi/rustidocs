@@ -1,11 +1,11 @@
-//! Parser RESP → Element
-//! Deserializa datos RESP (Redis Serialization Protocol) y los convierte en `common::element::Element`.
+//! Parser RESP -> Element
+//! Deserializa datos RESP (Redis Serialization Protocol) y los convierte en 'common::element::Element'.
 
 use std::str;
 use std::io::{self, ErrorKind};
 use common::element::{Element, new_error};
 
-/// Intenta parsear un elemento RESP completo de `buf`.
+/// Intenta parsear un elemento RESP completo de 'buf.
 /// Devuelve:
 /// - `Ok(Some(Element))` si se leyó un elemento completo.
 /// - `Ok(None)` si faltan bytes (fragmentación TCP).
@@ -19,7 +19,13 @@ pub fn parse_element(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
         b'-' => parse_simple(buf).map(|opt| opt.map(new_error)),
         b':' => parse_integer(buf).map(|opt| opt.map(|i| Element::Integer(i as i32))),
         b'$' => parse_bulk(buf),
-        b'*' => parse_array(buf),
+        b'*' => {
+            if let Ok(Some(set)) = parse_set(buf) {
+                Ok(Some(set))
+            } else {
+                parse_array(buf)
+            }
+        },
         _   => Err(io::Error::new(ErrorKind::InvalidData, "Tipo RESP desconocido")),
     }
 }

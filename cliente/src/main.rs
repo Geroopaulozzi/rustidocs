@@ -3,8 +3,9 @@
 use std::env::args;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
+use common::element::Element;
+use common::serializer::serialize_element;
 
-/// Cantidad de argumentos esperada: binario + host + puerto
 static CLIENT_ARGS: usize = 3;
 
 fn main() -> Result<(), ()> {
@@ -23,7 +24,22 @@ fn main() -> Result<(), ()> {
     Ok(())
 }
 
-/// Bucle de cliente
+
+/// Convierte una línea de texto (input del usuario) en un `Element::List`
+pub fn parse_command(cmd: &str) -> Element {
+    let args: Vec<Element> = cmd
+        .split_whitespace()
+        .map(|part| {
+            if let Ok(num) = part.parse::<i64>() {
+                Element::Integer(num as i32)
+            } else {
+                Element::String(part.to_string())
+            }
+        })
+        .collect();
+    Element::List(args)
+}
+
 fn client_run(address: &str, input: &mut dyn Read) -> std::io::Result<()> {
     let mut socket = TcpStream::connect(address)?;
     let mut reader = BufReader::new(input);
@@ -42,9 +58,10 @@ fn client_run(address: &str, input: &mut dyn Read) -> std::io::Result<()> {
             break;
         }
 
-        // Serializar a RESP
-        let req = build_resp(cmd);
-        socket.write_all(req.as_bytes())?;
+        // Serializar a RESP usando Element
+        let req: Element = parse_command(cmd);
+        let req_bytes = serialize_element(&req);
+        socket.write_all(req_bytes.as_bytes())?;
 
         // Leer y mostrar respuesta
         let mut resp = String::new();
@@ -55,12 +72,3 @@ fn client_run(address: &str, input: &mut dyn Read) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Construye una cadena RESP para un array de bulk strings.
-fn build_resp(input: &str) -> String {
-    let parts: Vec<&str> = input.split_whitespace().collect();
-    let mut resp = format!("*{}\r\n", parts.len());
-    for part in parts {
-        resp.push_str(&format!("${}\r\n{}\r\n", part.len(), part));
-    }
-    resp
-}
