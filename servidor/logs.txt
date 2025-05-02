@@ -1,0 +1,3 @@
+Get([element1, 32])
+Deletion(32)
+Insertion(element1)

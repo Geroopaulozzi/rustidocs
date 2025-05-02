@@ -1,10 +1,12 @@
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::collections::hash_map::DefaultHasher;
+use std::fmt;
+
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Element {
-    String(String),
+    RedisString(String),
     Integer(i32),
     ErrorType(String),
     List(Vec<Element>),
@@ -12,16 +14,25 @@ pub enum Element {
     Binary(Vec<u8>),
 }
 
-pub fn new_error(error_message: String) -> Element {
-    let mut error_code = "-".to_string();
-    error_code.push_str(&error_message);
-    Element::ErrorType(error_code)
+impl fmt::Display for Element {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Element::RedisString(s) => write!(f, "{}", s),
+            Element::Integer(i) => write!(f, "{}", i),
+            Element::ErrorType(s) => write!(f, "-{}", s),
+            Element::List(list) => {let elements: Vec<String> = list.iter().map(|element| element.to_string()).collect();
+                write!(f, "[{}]", elements.join(", "))}
+            Element::Set(set) => write!(f, "{:?}", set),
+            Element::Binary(b) => write!(f, "{:?}", b),
+        }
+    }
 }
+
 
 impl Hash for Element {
     fn hash<H: Hasher>(&self, state: &mut H) {
         match self {
-            Element::String(s) => {
+            Element::RedisString(s) => {
                 state.write_u8(0);
                 s.hash(state);
             }
