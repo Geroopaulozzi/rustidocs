@@ -75,7 +75,7 @@ pub fn handle_ping(args: &Element, _db: &mut HashMap<String, String>) -> Element
         Element::List(items) => match items.len() {
             1 => Element::RedisString("PONG".to_string()),
             2 => {
-                if let Element::String(msg) = &items[1] {
+                if let Element::RedisString(msg) = &items[1] {
                     Element::RedisString(msg.clone())
                 } else {
                     Element::ErrorType("ERR argumento inválido para PING".into())
@@ -100,21 +100,21 @@ mod tests {
     #[test]
     fn test_handle_set_ok() {
         let args = Element::List(vec![
-            Element::String("SET".into()),
-            Element::String("key".into()),
-            Element::String("value".into()),
+            Element::RedisString("SET".into()),
+            Element::RedisString("key".into()),
+            Element::RedisString("value".into()),
         ]);
         let mut db = HashMap::new();
         let result = handle_set(&args, &mut db);
-        assert_eq!(result, Element::String("OK".into()));
+        assert_eq!(result, Element::RedisString("OK".into()));
         assert_eq!(db.get("key"), Some(&"value".to_string()));
     }
 
     #[test]
     fn test_handle_set_invalid_args() {
         let args = Element::List(vec![
-            Element::String("SET".into()),
-            Element::String("key".into()),
+            Element::RedisString("SET".into()),
+            Element::RedisString("key".into()),
         ]);
         let mut db = HashMap::new();
         let result = handle_set(&args, &mut db);
@@ -123,20 +123,20 @@ mod tests {
     #[test]
     fn test_handle_get_found() {
         let args = Element::List(vec![
-            Element::String("GET".into()),
-            Element::String("key".into()),
+            Element::RedisString("GET".into()),
+            Element::RedisString("key".into()),
         ]);
         let mut db = HashMap::new();
         db.insert("key".into(), "value".into());
         let result = handle_get(&args, &mut db);
-        assert_eq!(result, Element::String("value".into()));
+        assert_eq!(result, Element::RedisString("value".into()));
     }
 
     #[test]
     fn test_handle_get_not_found() {
         let args = Element::List(vec![
-            Element::String("GET".into()),
-            Element::String("nonexistent".into()),
+            Element::RedisString("GET".into()),
+            Element::RedisString("nonexistent".into()),
         ]);
         let mut db = HashMap::new();
         let result = handle_get(&args, &mut db);
@@ -145,8 +145,8 @@ mod tests {
     #[test]
     fn test_handle_del_success() {
         let args = Element::List(vec![
-            Element::String("DEL".into()),
-            Element::String("key".into()),
+            Element::RedisString("DEL".into()),
+            Element::RedisString("key".into()),
         ]);
         let mut db = HashMap::new();
         db.insert("key".into(), "value".into());
@@ -157,8 +157,8 @@ mod tests {
     #[test]
     fn test_handle_del_not_found() {
         let args = Element::List(vec![
-            Element::String("DEL".into()),
-            Element::String("missing".into()),
+            Element::RedisString("DEL".into()),
+            Element::RedisString("missing".into()),
         ]);
         let mut db = HashMap::new();
         let result = handle_del(&args, &mut db);

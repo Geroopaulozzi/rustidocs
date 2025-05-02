@@ -1,0 +1,10 @@
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Server listening on 0.0.0.0:6381
+[INFO] Client 1 connected: 127.0.0.1:33658
+[INFO] Client 1 sent element: List([RedisString("PING")])
+[INFO] Client 1 sent element: List([RedisString("SET"), RedisString("MI_CLAVE"), Integer(5)])
+[INFO] Client 1 sent element: List([RedisString("SET"), RedisString("HOLA"), RedisString("HOLA")])
+[INFO] Client 1 sent element: List([RedisString("GET"), RedisString("HOLA")])
+[INFO] Client 1 sent element: List([RedisString("DEL"), RedisString("HOLA")])
+[INFO] Client 1 sent element: List([RedisString("GET"), RedisString("HOLA")])
+[INFO] Client 1 disconnected
