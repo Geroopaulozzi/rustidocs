@@ -1,6 +1,5 @@
 use common::element::Element;
 use servidor::parser::parse_element;
-use common::element::new_error;
 
 fn feed_and_parse(input: &[u8]) -> Element {
     let mut buf = input.to_vec();
@@ -14,13 +13,13 @@ fn feed_and_parse(input: &[u8]) -> Element {
 #[test]
 fn simple_string() {
     let e = feed_and_parse(b"+PONG\r\n");
-    assert_eq!(e, Element::String("PONG".into()));
+    assert_eq!(e, Element::RedisString("PONG".into()));
 }
 
 #[test]
 fn error() {
     let e = feed_and_parse(b"-ERR unknown key\r\n");
-    assert_eq!(e, new_error("ERR unknown key".into()));
+    assert_eq!(e, Element::ErrorType("ERR unknown key".into()));
 }
 
 #[test]
@@ -32,7 +31,7 @@ fn integer() {
 #[test]
 fn bulk_string() {
     let e = feed_and_parse(b"$5\r\nhello\r\n");
-    assert_eq!(e, Element::String("hello".into()));
+    assert_eq!(e, Element::RedisString("hello".into()));
 }
 
 #[test]
@@ -49,8 +48,8 @@ fn array_of_two() {
     assert_eq!(
         e,
         Element::List(vec![
-            Element::String("foo".into()),
-            Element::String("bar".into()),
+            Element::RedisString("foo".into()),
+            Element::RedisString("bar".into()),
         ])
     );
 }
@@ -63,8 +62,8 @@ fn nested_array() {
     assert_eq!(
         e,
         Element::List(vec![
-            Element::List(vec![Element::String("a".into()), Element::String("b".into())]),
-            Element::String("c".into()),
+            Element::List(vec![Element::RedisString("a".into()), Element::RedisString("b".into())]),
+            Element::RedisString("c".into()),
         ])
     );
 }
@@ -83,8 +82,8 @@ fn fragmentation() {
     assert_eq!(
         e,
         Element::List(vec![
-            Element::String("foo".into()),
-            Element::String("bar".into()),
+            Element::RedisString("foo".into()),
+            Element::RedisString("bar".into()),
         ])
     );
     assert!(buf.is_empty());

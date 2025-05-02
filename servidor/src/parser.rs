@@ -3,7 +3,7 @@
 
 use std::str;
 use std::io::{self, ErrorKind};
-use common::element::{Element, new_error};
+use common::element::{Element};
 
 /// Intenta parsear un elemento RESP completo de `buf`.
 /// Devuelve:
@@ -15,8 +15,8 @@ pub fn parse_element(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
         return Ok(None);
     }
     match buf[0] {
-        b'+' => parse_simple(buf).map(|opt| opt.map(Element::String)),
-        b'-' => parse_simple(buf).map(|opt| opt.map(new_error)),
+        b'+' => parse_simple(buf).map(|opt| opt.map(Element::RedisString)),
+        b'-' => parse_simple(buf).map(|opt| opt.map(Element::ErrorType)),
         b':' => parse_integer(buf).map(|opt| opt.map(|i| Element::Integer(i as i32))),
         b'$' => parse_bulk(buf),
         b'*' => parse_array(buf),
@@ -62,13 +62,13 @@ fn parse_bulk(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
         }
         let total = (len as usize) + 2;
         if buf.len() < total {
-            buf.splice(..0, header.into_iter());
+            buf.splice(..0, header);
             return Ok(None);
         }
         let data = buf.drain(..len as usize).collect::<Vec<u8>>();
         buf.drain(..2);
         match String::from_utf8(data.clone()) {
-            Ok(s) => Ok(Some(Element::String(s))),
+            Ok(s) => Ok(Some(Element::RedisString(s))),
             Err(_) => Ok(Some(Element::Binary(data))),
         }
     } else {
