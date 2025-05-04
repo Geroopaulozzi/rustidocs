@@ -1,10 +1,10 @@
-//! Módulo de servidor TCP: escucha conexiones y maneja clientes.
-
-use crate::config::Config;
-use crate::logger::FileLogger;
-use crate::parser::parse_element;
-use crate::pubsub::PubSubRegistry;
-use crate::resp_commands::{build_command_table, CommandHandler};
+use crate::{
+    config::Config,
+    logger::FileLogger,
+    parser::parse_element,
+    pubsub::{build_pubsub_table, PubSubContext, PubSubRegistry, PubSubHandler},
+    resp_commands::{build_command_table, CommandHandler},
+};
 use common::element::Element;
 use common::serializer::serialize_element;
 use std::{
@@ -15,7 +15,6 @@ use std::{
     thread,
 };
 
-/// Inicia el servidor TCP
 pub fn start(cfg_path: &str) -> Result<(), String> {
     let config = Config::load(cfg_path)?;
     let logger = Arc::new(FileLogger::new(config.log_file.clone()));
@@ -24,7 +23,8 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
         .map_err(|e| format!("Error al bindear {}: {}", addr, e))?;
     logger.info(&format!("Server listening on {}", addr));
 
-    let command_table = Arc::new(build_command_table());
+    let cmd_table = Arc::new(build_command_table());
+    let ps_table = Arc::new(build_pubsub_table());
     let counter = Arc::new(AtomicUsize::new(1));
     let registry = Arc::new(PubSubRegistry::new());
 
@@ -38,14 +38,15 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
                 logger.info(&format!("Client {} connected: {}", id, peer));
 
                 let logger_cl = logger.clone();
-                let counter_cl = counter.clone();
-                let table_cl = command_table.clone();
-                let registry_cl = registry.clone();
+                let cmd_cl = cmd_table.clone();
+                let ps_cl = ps_table.clone();
+                let reg_cl = registry.clone();
+                let cnt_cl = counter.clone();
 
                 thread::spawn(move || {
-                    handle_client(stream, id, &logger_cl, table_cl, registry_cl);
+                    handle_client(stream, id, &logger_cl, cmd_cl, ps_cl, reg_cl);
                     logger_cl.info(&format!("Client {} disconnected", id));
-                    let _ = counter_cl.fetch_sub(1, Ordering::Relaxed);
+                    cnt_cl.fetch_sub(1, Ordering::Relaxed);
                 });
             }
             Err(e) => logger.error(&format!("Error accept: {}", e)),
@@ -58,16 +59,18 @@ fn handle_client(
     mut stream: TcpStream,
     client_id: usize,
     logger: &FileLogger,
-    command_table: Arc<HashMap<String, CommandHandler>>,
+    cmd_table: Arc<HashMap<String, CommandHandler>>,
+    ps_table: Arc<HashMap<String, PubSubHandler>>,
     registry: Arc<PubSubRegistry>,
 ) {
     let (pub_tx, pub_rx) = mpsc::channel::<String>();
     let mut my_channels = Vec::new();
+    let mut my_patterns = Vec::new();
     let mut buffer = Vec::new();
     let mut tmp = [0u8; 512];
     let mut db: HashMap<String, String> = HashMap::new();
 
-    // Hilo que escribe en el socket cada mensaje que llegue por pub_rx
+    // Hilo que envía notificaciones Pub/Sub al cliente
     {
         let mut writer = stream.try_clone().unwrap();
         thread::spawn(move || {
@@ -77,70 +80,41 @@ fn handle_client(
         });
     }
 
-    // Bucle lectura
     loop {
         match stream.read(&mut tmp) {
-            Ok(0) => break,
+            Ok(0) => break, // cliente desconectó
             Ok(n) => {
                 buffer.extend_from_slice(&tmp[..n]);
                 while let Ok(Some(elem)) = parse_element(&mut buffer) {
-                    let response = if let Element::List(items) = elem {
-                        if let Element::RedisString(cmd_raw) = &items[0] {
-                            let cmd = cmd_raw.to_uppercase();
-                            match cmd.as_str() {
-                                "SUBSCRIBE" => {
-                                    if let Element::RedisString(chan) = &items[1] {
-                                        let count = registry.subscribe(chan, client_id, pub_tx.clone());
-                                        my_channels.push(chan.clone());
-                                        let ack = Element::List(vec![
-                                            Element::RedisString("subscribe".into()),
-                                            Element::RedisString(chan.clone()),
-                                            Element::Integer(count),
-                                        ]);
-                                        serialize_element(&ack)
-                                    } else {
-                                        "-ERR SUBSCRIBE requiere canal\r\n".into()
-                                    }
-                                }
-                                "UNSUBSCRIBE" => {
-                                    if let Element::RedisString(chan) = &items[1] {
-                                        let count = registry.unsubscribe(chan, client_id);
-                                        my_channels.retain(|c| c != chan);
-                                        let ack = Element::List(vec![
-                                            Element::RedisString("unsubscribe".into()),
-                                            Element::RedisString(chan.clone()),
-                                            Element::Integer(count),
-                                        ]);
-                                        serialize_element(&ack)
-                                    } else {
-                                        "-ERR UNSUBSCRIBE requiere canal\r\n".into()
-                                    }
-                                }
-                                "PUBLISH" => {
-                                    if let (Element::RedisString(chan), Element::RedisString(msg)) =
-                                        (&items[1], &items[2])
-                                    {
-                                        let sent = registry.publish(chan, msg);
-                                        serialize_element(&Element::Integer(sent))
-                                    } else {
-                                        "-ERR PUBLISH requiere canal y mensaje\r\n".into()
-                                    }
-                                }
-                                other if command_table.contains_key(&cmd) => {
-                                    let handler = &command_table[&cmd];
-                                    let resp = handler(&Element::List(items), &mut db);
-                                    serialize_element(&resp)
-                                }
-                                _ => "-ERR unknown command\r\n".into(),
-                            }
+                    let cmd = if let Element::List(items) = &elem {
+                        if let Element::RedisString(c) = &items[0] {
+                            c.to_uppercase()
                         } else {
-                            "-ERR comando mal formado\r\n".into()
+                            String::new()
                         }
                     } else {
-                        "-ERR comando mal formado\r\n".into()
+                        String::new()
                     };
 
-                    if let Err(e) = stream.write_all(response.as_bytes()) {
+                    let mut ps_ctx = PubSubContext {
+                        client_id,
+                        pub_tx: &pub_tx,
+                        registry: &registry,
+                        my_channels: &mut my_channels,
+                        my_patterns: &mut my_patterns,
+                    };
+
+                    // Despacha
+                    let reply = if let Some(&h) = ps_table.get(&cmd) {
+                        h(&elem, &mut db, &mut ps_ctx)
+                    } else if let Some(&h) = cmd_table.get(&cmd) {
+                        h(&elem, &mut db)
+                    } else {
+                        Element::ErrorType("ERR unknown command".into())
+                    };
+
+                    let out = serialize_element(&reply);
+                    if let Err(e) = stream.write_all(out.as_bytes()) {
                         logger.error(&format!("Client {} write error: {}", client_id, e));
                         return;
                     }

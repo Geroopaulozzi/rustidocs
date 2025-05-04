@@ -1,8 +1,8 @@
-//! Cliente CLI para Redis: conecta por TCP y mantiene sesión interactiva
+//! Cliente CLI para Redis: conecta por TCP 
 
 use std::{
     env::args,
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, Read, BufRead, Write},
     net::TcpStream,
     thread,
 };
@@ -19,7 +19,7 @@ fn main() {
         return;
     }
     let address = format!("{}:{}", argv[1], argv[2]);
-    println!("Conectándome a {}", address);
+    println!("Conectándo a {}", address);
 
     if let Err(e) = client_run(&address) {
         eprintln!("Error: {}", e);
@@ -40,40 +40,59 @@ fn client_run(address: &str) -> io::Result<()> {
                 if n == 0 { break; }
                 pending.extend_from_slice(&buf[..n]);
                 while let Ok(Some(elem)) = parse_element(&mut pending) {
-                    match elem {
-                        Element::List(items) => {
-                            if let Element::RedisString(cmd) = &items[0] {
-                                match cmd.as_str() {
-                                    "subscribe" => {
-                                        let chan = if let Element::RedisString(c) = &items[1] { c } else { "" };
-                                        let cnt  = if let Element::Integer(i)    = &items[2] { *i } else { 0 };
-                                        println!("[SUBSCRIBED] '{}' ({} suscriptor{})",
-                                            chan, cnt, if cnt==1 {""} else{"es"});
-                                    }
-                                    "unsubscribe" => {
-                                        let chan = if let Element::RedisString(c) = &items[1] { c } else { "" };
-                                        let cnt  = if let Element::Integer(i)    = &items[2] { *i } else { 0 };
-                                        println!("[UNSUBSCRIBED] '{}' ({} quedan)",
-                                            chan, cnt);
-                                    }
-                                    "message" => {
-                                        let chan = if let Element::RedisString(c) = &items[1] { c } else { "" };
-                                        let msg  = if let Element::RedisString(m) = &items[2] { m } else { "" };
-                                        println!("[PUB] canal '{}': {}", chan, msg);
-                                    }
-                                    other => println!("[LIST {}] {:?}", other, items),
+                    if let Element::List(items) = elem {
+                        if let Element::RedisString(cmd) = &items[0] {
+                            let cmd_lc = cmd.to_lowercase();
+                            match cmd_lc.as_str() {
+                                "subscribe" => {
+                                    let chan = extract_str(&items, 1);
+                                    let cnt  = extract_int(&items, 2);
+                                    println!(
+                                        "[SUBSCRIBED] '{}' ({} suscriptor{})",
+                                        chan, cnt, if cnt == 1 { "" } else { "es" }
+                                    );
+                                }
+                                "unsubscribe" => {
+                                    let chan = extract_str(&items, 1);
+                                    let cnt  = extract_int(&items, 2);
+                                    println!("[UNSUBSCRIBED] '{}' ({} quedan)", chan, cnt);
+                                }
+                                "psubscribe" => {
+                                    let pat = extract_str(&items, 1);
+                                    let cnt = extract_int(&items, 2);
+                                    println!(
+                                        "[PSUBSCRIBED] '{}' ({} patron{})",
+                                        pat,
+                                        cnt,
+                                        if cnt == 1 { "" } else { "es" }
+                                    );
+                                }
+                                "punsubscribe" => {
+                                    let pat = extract_str(&items, 1);
+                                    let cnt = extract_int(&items, 2);
+                                    println!("[PUNSUBSCRIBED] '{}' ({} quedan)", pat, cnt);
+                                }
+                                "message" => {
+                                    let chan = extract_str(&items, 1);
+                                    let msg  = extract_str(&items, 2);
+                                    println!("[PUB] canal '{}': {}", chan, msg);
+                                }
+                                other => {
+                                    println!("[IGNORADO {}] {:?}", other, items);
                                 }
                             }
                         }
-                        Element::Integer(i) => println!("[INTEGER] {}", i),
-                        other               => println!("[OTRO] {:?}", other),
+                    } else if let Element::Integer(i) = elem {
+                        println!("[INTEGER] {}", i);
+                    } else {
+                        println!("[OTRO] {:?}", elem);
                     }
                 }
             }
         });
     }
 
-    // Bucle de servidor
+    // Bucle de entrada
     let mut line = String::new();
     loop {
         line.clear();
@@ -83,18 +102,18 @@ fn client_run(address: &str) -> io::Result<()> {
         let input = line.trim();
         if input.eq_ignore_ascii_case("quit") { break; }
 
-        let mut parts = input.splitn(3, ' ');
-        let cmd_name = parts.next().unwrap().to_string();
-        let elem_list = if cmd_name.eq_ignore_ascii_case("PUBLISH") {
+        let elem = if input.to_uppercase().starts_with("PUBLISH ") {
+            let mut parts = input.splitn(3, ' ');
+            let cmd  = parts.next().unwrap().to_string();
             let chan = parts.next().unwrap_or("").to_string();
             let msg  = parts.next().unwrap_or("").to_string();
-            vec![
-                Element::RedisString(cmd_name),
+            Element::List(vec![
+                Element::RedisString(cmd),
                 Element::RedisString(chan),
                 Element::RedisString(msg),
-            ]
+            ])
         } else {
-            input
+            let args = input
                 .split_whitespace()
                 .map(|p| {
                     if let Ok(n) = p.parse::<i64>() {
@@ -103,14 +122,29 @@ fn client_run(address: &str) -> io::Result<()> {
                         Element::RedisString(p.to_string())
                     }
                 })
-                .collect()
+                .collect();
+            Element::List(args)
         };
 
-        let req = Element::List(elem_list);
-        let bytes = serialize_element(&req);
+        let bytes = serialize_element(&elem);
         socket.write_all(bytes.as_bytes())?;
     }
 
     println!("Cerrando cliente. ¡Adiós!");
     Ok(())
+}
+
+fn extract_str(items: &[Element], pos: usize) -> &str {
+    if let Some(Element::RedisString(s)) = items.get(pos) {
+        s
+    } else {
+        ""
+    }
+}
+fn extract_int(items: &[Element], pos: usize) -> i32 {
+    if let Some(Element::Integer(i)) = items.get(pos) {
+        *i
+    } else {
+        0
+    }
 }

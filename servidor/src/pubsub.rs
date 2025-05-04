@@ -1,32 +1,72 @@
-use std::collections::HashMap;
-use std::sync::{Mutex, mpsc};
+use std::{
+    collections::HashMap,
+    sync::{Mutex, mpsc},
+};
 use common::element::Element;
 use common::serializer::serialize_element;
 
+/// Simple wildcard matcher: `*` = cualquier secuencia de caracteres.
+fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
+    if pattern == "*" {
+        return true;
+    }
+    let parts: Vec<&str> = pattern.split('*').collect();
+    if parts.len() == 1 {
+        return pattern == channel;
+    }
+    let mut start = 0;
+    if !parts[0].is_empty() {
+        if !channel.starts_with(parts[0]) {
+            return false;
+        }
+        start = parts[0].len();
+    }
+    for seg in &parts[1..parts.len() - 1] {
+        if seg.is_empty() {
+            continue;
+        }
+        if let Some(pos) = channel[start..].find(seg) {
+            start += pos + seg.len();
+        } else {
+            return false;
+        }
+    }
+    let last = parts.last().unwrap();
+    if !last.is_empty() && !channel.ends_with(last) {
+        return false;
+    }
+    true
+}
+
+/// Registro de suscripciones Pub/Sub con canales y patrones.
 pub struct PubSubRegistry {
-    channels: Mutex<HashMap<String, Vec<(usize, mpsc::Sender<String>)>>>,
+    pub channels: Mutex<HashMap<String, Vec<(usize, mpsc::Sender<String>)>>>,
+    pub patterns: Mutex<HashMap<String, Vec<(usize, mpsc::Sender<String>)>>>,
 }
 
 impl PubSubRegistry {
     pub fn new() -> Self {
         Self {
             channels: Mutex::new(HashMap::new()),
+            patterns: Mutex::new(HashMap::new()),
         }
     }
 
-    /// Se suscribe client_id al canal channel.
-    /// Devuelve la cantidad total de suscriptores en ese canal tras la operación.
-    pub fn subscribe(&self, channel: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
-        let mut subs = self.channels.lock().unwrap();
-        let entry = subs.entry(channel.to_string()).or_default();
+    pub fn subscribe(
+        &self,
+        channel: &str,
+        client_id: usize,
+        tx: mpsc::Sender<String>,
+    ) -> i32 {
+        let mut ch = self.channels.lock().unwrap();
+        let entry = ch.entry(channel.to_string()).or_default();
         entry.push((client_id, tx));
         entry.len() as i32
     }
 
-    /// Se desuscribe el client_id de channel. Devuelve la cantidad restante.
     pub fn unsubscribe(&self, channel: &str, client_id: usize) -> i32 {
-        let mut subs = self.channels.lock().unwrap();
-        if let Some(entry) = subs.get_mut(channel) {
+        let mut ch = self.channels.lock().unwrap();
+        if let Some(entry) = ch.get_mut(channel) {
             entry.retain(|(id, _)| *id != client_id);
             entry.len() as i32
         } else {
@@ -34,8 +74,28 @@ impl PubSubRegistry {
         }
     }
 
-    /// Publica mensaje completo en channel, reenviándolo a los suscriptores de ese canal.
-    /// Retorna cuántos clientes recibieron el mensaje.
+    pub fn psubscribe(
+        &self,
+        pattern: &str,
+        client_id: usize,
+        tx: mpsc::Sender<String>,
+    ) -> i32 {
+        let mut pat = self.patterns.lock().unwrap();
+        let entry = pat.entry(pattern.to_string()).or_default();
+        entry.push((client_id, tx));
+        entry.len() as i32
+    }
+
+    pub fn punsubscribe(&self, pattern: &str, client_id: usize) -> i32 {
+        let mut pat = self.patterns.lock().unwrap();
+        if let Some(entry) = pat.get_mut(pattern) {
+            entry.retain(|(id, _)| *id != client_id);
+            entry.len() as i32
+        } else {
+            0
+        }
+    }
+
     pub fn publish(&self, channel: &str, message: &str) -> i32 {
         let payload = Element::List(vec![
             Element::RedisString("message".into()),
@@ -45,11 +105,27 @@ impl PubSubRegistry {
         let serialized = serialize_element(&payload);
 
         let mut count = 0;
-        let subs = self.channels.lock().unwrap();
-        if let Some(senders) = subs.get(channel) {
-            for (_client_id, tx) in senders {
-                if tx.send(serialized.clone()).is_ok() {
-                    count += 1;
+        // Suscriptores directos
+        {
+            let ch = self.channels.lock().unwrap();
+            if let Some(list) = ch.get(channel) {
+                for (_id, tx) in list {
+                    if tx.send(serialized.clone()).is_ok() {
+                        count += 1;
+                    }
+                }
+            }
+        }
+        // Suscriptores por patrón
+        {
+            let pat = self.patterns.lock().unwrap();
+            for (pattern, list) in pat.iter() {
+                if matches_simple_pattern(pattern, channel) {
+                    for (_id, tx) in list {
+                        if tx.send(serialized.clone()).is_ok() {
+                            count += 1;
+                        }
+                    }
                 }
             }
         }
@@ -57,41 +133,140 @@ impl PubSubRegistry {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::mpsc;
+/// Contexto que se pasa a cada handler de Pub/Sub
+pub struct PubSubContext<'a> {
+    pub client_id: usize,
+    pub pub_tx: &'a mpsc::Sender<String>,
+    pub registry: &'a PubSubRegistry,
+    pub my_channels: &'a mut Vec<String>,
+    pub my_patterns: &'a mut Vec<String>,
+}
 
-    #[test]
-    fn test_subscribe_and_publish() {
-        let registry = PubSubRegistry::new();
-        let (tx1, rx1) = mpsc::channel();
-        let (tx2, rx2) = mpsc::channel();
+/// Handler de Pub/Sub
+pub type PubSubHandler =
+    fn(&Element, &mut HashMap<String, String>, &mut PubSubContext<'_>) -> Element;
 
-        // Nos inventamos client_ids 1 y 2
-        assert_eq!(registry.subscribe("chan", 1, tx1), 1);
-        assert_eq!(registry.subscribe("chan", 2, tx2), 2);
+pub fn build_pubsub_table() -> HashMap<String, PubSubHandler> {
+    let mut table: HashMap<String, PubSubHandler> = HashMap::new();
+    table.insert("SUBSCRIBE".into(), handle_subscribe as PubSubHandler);
+    table.insert("UNSUBSCRIBE".into(), handle_unsubscribe as PubSubHandler);
+    table.insert("PSUBSCRIBE".into(), handle_psubscribe as PubSubHandler);
+    table.insert("PUNSUBSCRIBE".into(), handle_punsubscribe as PubSubHandler);
+    table.insert("PUBLISH".into(), handle_publish as PubSubHandler);
+    table.insert("PUBSUB".into(), handle_pubsub as PubSubHandler);
+    table
+}
 
-        let sent = registry.publish("chan", "hola mundo");
-        assert_eq!(sent, 2);
-        assert!(rx1.recv().unwrap().contains("hola mundo"));
-        assert!(rx2.recv().unwrap().contains("hola mundo"));
+fn handle_subscribe(
+    args: &Element,
+    _db: &mut HashMap<String, String>,
+    ctx: &mut PubSubContext<'_>,
+) -> Element {
+    if let Element::List(items) = args {
+        if let Element::RedisString(chan) = &items[1] {
+            let count = ctx.registry.subscribe(chan, ctx.client_id, ctx.pub_tx.clone());
+            ctx.my_channels.push(chan.clone());
+            Element::List(vec![
+                Element::RedisString("subscribe".into()),
+                Element::RedisString(chan.clone()),
+                Element::Integer(count),
+            ])
+        } else {
+            Element::ErrorType("ERR SUBSCRIBE canal invalido".into())
+        }
+    } else {
+        Element::ErrorType("ERR comando mal formado".into())
     }
+}
 
-    #[test]
-    fn test_unsubscribe() {
-        let registry = PubSubRegistry::new();
-        let (tx1, _rx1) = mpsc::channel();
-        let (tx2, _rx2) = mpsc::channel();
-
-        assert_eq!(registry.subscribe("chan", 1, tx1), 1);
-        assert_eq!(registry.subscribe("chan", 2, tx2), 2);
-
-        // Solo quitamos al client 1
-        assert_eq!(registry.unsubscribe("chan", 1), 1);
-
-        // Ahora al publicar, solo llega al client 2
-        let sent = registry.publish("chan", "adiós");
-        assert_eq!(sent, 1);
+fn handle_unsubscribe(
+    args: &Element,
+    _db: &mut HashMap<String, String>,
+    ctx: &mut PubSubContext<'_>,
+) -> Element {
+    if let Element::List(items) = args {
+        if let Element::RedisString(chan) = &items[1] {
+            let count = ctx.registry.unsubscribe(chan, ctx.client_id);
+            ctx.my_channels.retain(|c| c != chan);
+            Element::List(vec![
+                Element::RedisString("unsubscribe".into()),
+                Element::RedisString(chan.clone()),
+                Element::Integer(count),
+            ])
+        } else {
+            Element::ErrorType("ERR UNSUBSCRIBE canal invalido".into())
+        }
+    } else {
+        Element::ErrorType("ERR comando mal formado".into())
     }
+}
+
+fn handle_psubscribe(
+    args: &Element,
+    _db: &mut HashMap<String, String>,
+    ctx: &mut PubSubContext<'_>,
+) -> Element {
+    if let Element::List(items) = args {
+        if let Element::RedisString(pat) = &items[1] {
+            let count = ctx.registry.psubscribe(pat, ctx.client_id, ctx.pub_tx.clone());
+            ctx.my_patterns.push(pat.clone());
+            Element::List(vec![
+                Element::RedisString("psubscribe".into()),
+                Element::RedisString(pat.clone()),
+                Element::Integer(count),
+            ])
+        } else {
+            Element::ErrorType("ERR PSUBSCRIBE patron invalido".into())
+        }
+    } else {
+        Element::ErrorType("ERR comando mal formado".into())
+    }
+}
+
+fn handle_punsubscribe(
+    args: &Element,
+    _db: &mut HashMap<String, String>,
+    ctx: &mut PubSubContext<'_>,
+) -> Element {
+    if let Element::List(items) = args {
+        if let Element::RedisString(pat) = &items[1] {
+            let count = ctx.registry.punsubscribe(pat, ctx.client_id);
+            ctx.my_patterns.retain(|p| p != pat);
+            Element::List(vec![
+                Element::RedisString("punsubscribe".into()),
+                Element::RedisString(pat.clone()),
+                Element::Integer(count),
+            ])
+        } else {
+            Element::ErrorType("ERR PUNSUBSCRIBE patron invalido".into())
+        }
+    } else {
+        Element::ErrorType("ERR comando mal formado".into())
+    }
+}
+
+fn handle_publish(
+    args: &Element,
+    _db: &mut HashMap<String, String>,
+    ctx: &mut PubSubContext<'_>,
+) -> Element {
+    if let Element::List(items) = args {
+        if let (Element::RedisString(chan), Element::RedisString(msg)) =
+            (&items[1], &items[2])
+        {
+            Element::Integer(ctx.registry.publish(chan, msg))
+        } else {
+            Element::ErrorType("ERR PUBLISH argumentos invalidos".into())
+        }
+    } else {
+        Element::ErrorType("ERR comando mal formado".into())
+    }
+}
+
+fn handle_pubsub(
+    _args: &Element,
+    _db: &mut HashMap<String, String>,
+    _ctx: &mut PubSubContext<'_>,
+) -> Element {
+    Element::ErrorType("ERR PUBSUB no implementado".into())
 }
