@@ -87,11 +87,6 @@ pub fn handle_ping(args: &Element, _db: &mut HashMap<String, String>) -> Element
     }
 }
 
-
-
-
-
-
 #[cfg(test)]
 mod tests {
     use super::*;

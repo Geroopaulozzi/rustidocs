@@ -5,3 +5,5 @@ edition = "2024"
 
 [dependencies]
 common = {path= "../common"}
+servidor = {path= "../servidor"}
+
