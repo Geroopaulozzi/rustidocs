@@ -21,9 +21,6 @@ impl fmt::Display for Operation{
         }
     }
 }
-
-
-
 pub struct ServerLogger{
     buffer : Vec<Operation>,
     receiver: Receiver<Operation>,

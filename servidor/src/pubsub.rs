@@ -5,7 +5,6 @@ use std::{
 use common::element::Element;
 use common::serializer::serialize_element;
 
-/// Simple wildcard matcher: `*` = cualquier secuencia de caracteres.
 fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
     if pattern == "*" {
         return true;

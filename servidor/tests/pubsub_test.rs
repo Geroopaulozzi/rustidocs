@@ -1,5 +1,3 @@
-// servidor/tests/pubsub_integration.rs
-
 use std::{
     fs,
     net::TcpStream,
