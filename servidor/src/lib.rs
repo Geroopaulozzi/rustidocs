@@ -7,5 +7,5 @@ pub mod resp_commands;
 pub mod pubsub;
 pub mod server;
 
-mod infrastructure;
-mod server_logger;
+pub mod infrastructure;
+pub mod server_logger;

@@ -4,3 +4,4 @@ members = [
     "servidor",
     "common"
     ]
+resolver = "3"

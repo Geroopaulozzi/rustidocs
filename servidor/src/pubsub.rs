@@ -1,3 +1,4 @@
+use crate::infrastructure::Infrastructure;
 use std::{
     collections::HashMap,
     sync::{Mutex, mpsc},
@@ -141,10 +142,12 @@ pub struct PubSubContext<'a> {
     pub my_patterns: &'a mut Vec<String>,
 }
 
-/// Handler de Pub/Sub
+/// Firma de los handlers de Pub/Sub: reciben el `Element`, la `Infrastructure`
+/// y el contexto `PubSubContext`, y devuelven un `Element` como respuesta.
 pub type PubSubHandler =
-    fn(&Element, &mut HashMap<String, String>, &mut PubSubContext<'_>) -> Element;
+    fn(&Element, &mut Infrastructure, &mut PubSubContext<'_>) -> Element;
 
+/// Construye la tabla de comandos Pub/Sub.
 pub fn build_pubsub_table() -> HashMap<String, PubSubHandler> {
     let mut table: HashMap<String, PubSubHandler> = HashMap::new();
     table.insert("SUBSCRIBE".into(), handle_subscribe as PubSubHandler);
@@ -158,7 +161,7 @@ pub fn build_pubsub_table() -> HashMap<String, PubSubHandler> {
 
 fn handle_subscribe(
     args: &Element,
-    _db: &mut HashMap<String, String>,
+    _infra: &mut Infrastructure,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -180,7 +183,7 @@ fn handle_subscribe(
 
 fn handle_unsubscribe(
     args: &Element,
-    _db: &mut HashMap<String, String>,
+    _infra: &mut Infrastructure,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -202,7 +205,7 @@ fn handle_unsubscribe(
 
 fn handle_psubscribe(
     args: &Element,
-    _db: &mut HashMap<String, String>,
+    _infra: &mut Infrastructure,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -224,7 +227,7 @@ fn handle_psubscribe(
 
 fn handle_punsubscribe(
     args: &Element,
-    _db: &mut HashMap<String, String>,
+    _infra: &mut Infrastructure,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -246,7 +249,7 @@ fn handle_punsubscribe(
 
 fn handle_publish(
     args: &Element,
-    _db: &mut HashMap<String, String>,
+    _infra: &mut Infrastructure,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -264,7 +267,7 @@ fn handle_publish(
 
 fn handle_pubsub(
     _args: &Element,
-    _db: &mut HashMap<String, String>,
+    _infra: &mut Infrastructure,
     _ctx: &mut PubSubContext<'_>,
 ) -> Element {
     Element::ErrorType("ERR PUBSUB no implementado".into())

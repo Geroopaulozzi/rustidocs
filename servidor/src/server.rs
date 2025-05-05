@@ -1,5 +1,6 @@
 use crate::{
     config::Config,
+    infrastructure::Infrastructure,
     logger::FileLogger,
     parser::parse_element,
     pubsub::{build_pubsub_table, PubSubContext, PubSubRegistry, PubSubHandler},
@@ -66,11 +67,9 @@ fn handle_client(
     let (pub_tx, pub_rx) = mpsc::channel::<String>();
     let mut my_channels = Vec::new();
     let mut my_patterns = Vec::new();
-    let mut buffer = Vec::new();
-    let mut tmp = [0u8; 512];
-    let mut db: HashMap<String, String> = HashMap::new();
 
-    // Hilo que envía notificaciones Pub/Sub al cliente
+    let mut db = Infrastructure::new();
+
     {
         let mut writer = stream.try_clone().unwrap();
         thread::spawn(move || {
@@ -79,6 +78,9 @@ fn handle_client(
             }
         });
     }
+
+    let mut buffer = Vec::new();
+    let mut tmp    = [0u8; 512];
 
     loop {
         match stream.read(&mut tmp) {
