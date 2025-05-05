@@ -1,7 +1,7 @@
 use common::element::Element;
 use servidor::{
     infrastructure::Infrastructure,
-    resp_commands::{handle_set, handle_get, handle_del},
+    redis_commands::string_commands::{handle_set, handle_get, handle_del},
 };
 
 #[test]

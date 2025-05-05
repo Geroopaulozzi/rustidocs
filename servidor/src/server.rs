@@ -3,8 +3,8 @@ use crate::{
     infrastructure::Infrastructure,
     logger::FileLogger,
     parser::parse_element,
-    pubsub::{build_pubsub_table, PubSubContext, PubSubRegistry, PubSubHandler},
-    resp_commands::{build_command_table, CommandHandler},
+    redis_commands::pubsub::{build_pubsub_table, PubSubContext, PubSubRegistry, PubSubHandler},
+    redis_commands::{build_command_table, CommandHandler},
 };
 use common::element::Element;
 use common::serializer::serialize_element;

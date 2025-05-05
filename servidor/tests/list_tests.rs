@@ -1,7 +1,7 @@
 use common::element::Element;
 use servidor::{
     infrastructure::Infrastructure,
-    resp_commands::{handle_lpush, handle_lpop, handle_lrange},
+    redis_commands::list_commands::{handle_lpush, handle_lpop, handle_lrange},
 };
 
 #[test]

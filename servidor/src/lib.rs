@@ -3,8 +3,7 @@
 pub mod config;
 pub mod logger;
 pub mod parser;
-pub mod resp_commands;
-pub mod pubsub;
+pub mod redis_commands;
 pub mod server;
 
 pub mod infrastructure;
