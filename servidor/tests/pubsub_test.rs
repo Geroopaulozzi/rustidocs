@@ -2,7 +2,6 @@ use std::{
     fs,
     net::TcpStream,
     io::{Read, Write},
-    path::Path,
     sync::Once,
     thread,
     time::Duration,

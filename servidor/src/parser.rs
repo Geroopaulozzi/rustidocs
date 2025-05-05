@@ -3,9 +3,7 @@
 
 use std::str;
 use std::io::{self, ErrorKind};
-use common::element::{Element};
-use std::collections::HashSet;
-use common::serializer::serialize_element;
+use common::element::Element;
 
 
 

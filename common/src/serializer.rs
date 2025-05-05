@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use crate::element::Element;
 
 pub fn serialize_element(element: &Element) -> String {
