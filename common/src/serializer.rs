@@ -15,7 +15,7 @@ pub fn serialize_element(element: &Element) -> String {
         }
         Element::Set(set) => {
             let mut elems: Vec<&Element> = set.iter().collect();
-            elems.sort_by(|a, b| serialize_element(a).cmp(&serialize_element(b))); // ordenamiento estable
+            elems.sort_by_key(|a| serialize_element(a));
 
             let mut out = format!("*{}\r\n", elems.len());
             for el in elems {

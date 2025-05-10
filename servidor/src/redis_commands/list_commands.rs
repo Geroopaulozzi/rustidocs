@@ -9,7 +9,7 @@ pub fn handle_lpush(args: &Element, infra: &mut Infrastructure) -> Element {
             } else {
                 return Element::ErrorType("ERR key debe ser string".into());
             };
-            let vals: Vec<Element> = items[2..].iter().cloned().collect();
+            let vals: Vec<Element> = items[2..].to_vec();
             let new_len = infra.lpush(key, &vals);
             Element::Integer(new_len as i32)
         }

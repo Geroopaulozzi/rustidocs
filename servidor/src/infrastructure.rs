@@ -62,20 +62,24 @@ impl Infrastructure {
     /// LRANGE: devuelve los elementos desde `start` hasta `stop` (inclusive).
     /// En Redis, `start=0, stop=-1` significa “toda la lista”.
     pub fn lrange(&self, key: &str, start: isize, stop: isize) -> Vec<Element> {
-        let mut out = Vec::new();
         if let Some(Element::List(v)) = self.dict.get(key) {
             let len = v.len() as isize;
             let s = if start < 0 { len + start } else { start }.max(0);
             let e = if stop  < 0 { len + stop  } else { stop  }.min(len - 1);
             if s <= e {
-                let si = s as usize;
-                let ei = e as usize;
-                for i in si..=ei {
-                    out.push(v[i].clone());
-                }
+                return v.iter()
+                    .skip(s as usize)
+                    .take((e - s + 1) as usize)
+                    .cloned()
+                    .collect();
             }
         }
-        out
+        Vec::new()
     }
 }
 
+impl Default for Infrastructure {
+    fn default() -> Self {
+        Self::new()
+    }
+}

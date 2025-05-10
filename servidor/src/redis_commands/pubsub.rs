@@ -6,6 +6,9 @@ use std::{
 use common::element::Element;
 use common::serializer::serialize_element;
 
+type Subscribers = Vec<(usize, mpsc::Sender<String>)>;
+type SubscriptionMap = Mutex<HashMap<String, Subscribers>>;
+
 fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
     if pattern == "*" {
         return true;
@@ -40,8 +43,8 @@ fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
 
 /// Registro de suscripciones Pub/Sub con canales y patrones.
 pub struct PubSubRegistry {
-    pub channels: Mutex<HashMap<String, Vec<(usize, mpsc::Sender<String>)>>>,
-    pub patterns: Mutex<HashMap<String, Vec<(usize, mpsc::Sender<String>)>>>,
+    pub channels: SubscriptionMap,
+    pub patterns: SubscriptionMap,
 }
 
 impl PubSubRegistry {
@@ -105,7 +108,6 @@ impl PubSubRegistry {
         let serialized = serialize_element(&payload);
 
         let mut count = 0;
-        // Suscriptores directos
         {
             let ch = self.channels.lock().unwrap();
             if let Some(list) = ch.get(channel) {
@@ -116,7 +118,6 @@ impl PubSubRegistry {
                 }
             }
         }
-        // Suscriptores por patrón
         {
             let pat = self.patterns.lock().unwrap();
             for (pattern, list) in pat.iter() {
@@ -129,7 +130,13 @@ impl PubSubRegistry {
                 }
             }
         }
-        count as i32
+        count // Cast innecesario eliminado
+    }
+}
+
+impl Default for PubSubRegistry {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -142,22 +149,23 @@ pub struct PubSubContext<'a> {
     pub my_patterns: &'a mut Vec<String>,
 }
 
-/// Firma de los handlers de Pub/Sub: reciben el `Element`, la `Infrastructure`
-/// y el contexto `PubSubContext`, y devuelven un `Element` como respuesta.
+/// Firma de los handlers de Pub/Sub
 pub type PubSubHandler =
     fn(&Element, &mut Infrastructure, &mut PubSubContext<'_>) -> Element;
 
 /// Construye la tabla de comandos Pub/Sub.
 pub fn build_pubsub_table() -> HashMap<String, PubSubHandler> {
     let mut table: HashMap<String, PubSubHandler> = HashMap::new();
-    table.insert("SUBSCRIBE".into(), handle_subscribe as PubSubHandler);
-    table.insert("UNSUBSCRIBE".into(), handle_unsubscribe as PubSubHandler);
-    table.insert("PSUBSCRIBE".into(), handle_psubscribe as PubSubHandler);
-    table.insert("PUNSUBSCRIBE".into(), handle_punsubscribe as PubSubHandler);
-    table.insert("PUBLISH".into(), handle_publish as PubSubHandler);
-    table.insert("PUBSUB".into(), handle_pubsub as PubSubHandler);
+    table.insert("SUBSCRIBE".into(), handle_subscribe);
+    table.insert("UNSUBSCRIBE".into(), handle_unsubscribe);
+    table.insert("PSUBSCRIBE".into(), handle_psubscribe);
+    table.insert("PUNSUBSCRIBE".into(), handle_punsubscribe);
+    table.insert("PUBLISH".into(), handle_publish);
+    table.insert("PUBSUB".into(), handle_pubsub);
     table
 }
+
+// HANDLERS
 
 fn handle_subscribe(
     args: &Element,
