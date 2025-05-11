@@ -1,8 +1,9 @@
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use common::element::Element;
 use crate::infrastructure::Infrastructure;
 
-pub type CommandHandler = fn(&Element, &mut Infrastructure) -> Element;
+pub type CommandHandler = fn(&Element, Arc<Mutex<Infrastructure>> ) -> Element;
 
 pub mod pubsub;
 pub mod string_commands;

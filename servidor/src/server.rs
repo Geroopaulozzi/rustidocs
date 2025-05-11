@@ -8,14 +8,20 @@ use std::{
     sync::{Arc, mpsc, atomic::{AtomicUsize, Ordering}},
     thread,
 };
+use std::collections::hash_map::Entry;
 use std::sync::mpsc::Sender;
+use std::sync::{Mutex, RwLock};
 use crate::server_logger::Event;
 use crate::server_logger::Event::Information;
 
+
+type DbMap = Arc<RwLock<HashMap<String, Arc<Mutex<Infrastructure>>>>>;
 pub fn start(cfg_path: &str) -> Result<(), String> {
     let config = Config::load(cfg_path)?;
     let mut logger = ServerLogger::new(config.log_file.clone(),1);
     let logger_sender = logger.get_sender();
+    //let mut user_databases: Arc<HashMap<String,Infrastructure>> = Arc::new(HashMap::new());
+    let mut db_map = DbMap::default();
     thread::spawn(move || {
        logger.listen();
     });
@@ -40,6 +46,10 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
                 //logger.info(&format!("Client {} connected: {}", id, peer));
                 _ = logger_sender.send(Information(format!("Client {} connected: {}", id, peer)));
 
+                let db = {
+                    let mut database = db_map.write().unwrap();
+                    database.entry(peer.clone()).or_insert_with(|| Arc::new(Mutex::new(Infrastructure::new()))).clone()
+                };
                 let logger_cl = logger_sender.clone();
                 let cmd_cl = cmd_table.clone();
                 let ps_cl = ps_table.clone();
@@ -47,29 +57,30 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
                 let cnt_cl = counter.clone();
 
                 thread::spawn(move || {
-                    handle_client(stream, id, logger_cl, cmd_cl, ps_cl, reg_cl);
+                    handle_client(stream, id, logger_cl, cmd_cl, ps_cl, reg_cl,db);
                     cnt_cl.fetch_sub(1, Ordering::Relaxed);
                 });
             }
-            Err(e) => _ = logger_sender.send(Event::Error(format!("Error accept: {}", e)))//logger.error(&format!("Error accept: {}", e)),
+            Err(e) => _ = logger_sender.send(Event::ErrorEvent(format!("Error accept: {}", e)))//logger.error(&format!("Error accept: {}", e)),
         }
     }
     Ok(())
 }
 
-fn handle_client(
+fn handle_client<'a>(
     mut stream: TcpStream,
     client_id: usize,
     logger: Sender<Event>,
     cmd_table: Arc<HashMap<String, CommandHandler>>,
     ps_table: Arc<HashMap<String, PubSubHandler>>,
     registry: Arc<PubSubRegistry>,
+    db: Arc<Mutex<Infrastructure>>
 ) {
     let (pub_tx, pub_rx) = mpsc::channel::<String>();
     let mut my_channels = Vec::new();
     let mut my_patterns = Vec::new();
 
-    let mut db = Infrastructure::new();
+
 
     {
         let mut writer = stream.try_clone().unwrap();
@@ -111,9 +122,9 @@ fn handle_client(
 
                     // Despacha
                     let reply = if let Some(&h) = ps_table.get(&cmd) {
-                        h(&elem, &mut db, &mut ps_ctx)
+                        h(&elem, db.clone(), &mut ps_ctx)
                     } else if let Some(&h) = cmd_table.get(&cmd) {
-                        h(&elem, &mut db)
+                        h(&elem, db.clone())
                     } else {
                         Element::ErrorType("ERR unknown command".into())
                     };
@@ -121,16 +132,18 @@ fn handle_client(
                     let out = serialize_element(&reply);
                     if let Err(e) = stream.write_all(out.as_bytes()) {
                         //logger.error(&format!("Client {} write error: {}", client_id, e));
-                        _ = logger.send(Event::Error(format!("Client {} write error: {}", client_id, e)));
+                        _ = logger.send(Event::ErrorEvent(format!("Client {} write error: {}", client_id, e)));
                         return;
                     }
                 }
             }
             Err(e) => {
                 //logger.error(&format!("Client {} read error: {}", client_id, e));
-                _ = logger.send(Event::Error(format!("Error read: {}", e)));
+                _ = logger.send(Event::ErrorEvent(format!("Error read: {}", e)));
                 break;
             }
         }
     }
 }
+
+

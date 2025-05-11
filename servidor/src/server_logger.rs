@@ -1,10 +1,10 @@
 use std::fs::OpenOptions;
-use common::{element::Element,errors};
+use common::{errors};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::io::Write;
 pub enum Event{
     Information(String),
-    Error(String),
+    ErrorEvent(String),
     Kill
 
 }
@@ -45,7 +45,7 @@ impl ServerLogger{
                         Err(_) =>  return Err(errors::Error::CouldntWriteFile)
                     }
                 }
-                Event::Error(msg) => {
+                Event::ErrorEvent(msg) => {
                     match writeln!(file,"{}",format!("[ERROR] {}", msg)){
                         Ok(_) => (),
                         Err(_) =>  return Err(errors::Error::CouldntWriteFile)
@@ -142,7 +142,7 @@ mod tests {
         let child = thread::spawn(move || {
             server_logger.listen();
         });
-        _ = sender.send(Event::Error("Error Log".to_string()));
+        _ = sender.send(Event::ErrorEvent("Error Log".to_string()));
         _ = sender.send(Kill);
         child.join().unwrap();
 
