@@ -1,5 +1,9 @@
 use std::collections::HashMap;
+use std::io::{Read, Write};
+use byteorder::{WriteBytesExt, ReadBytesExt, LittleEndian};
 use common::element::Element;
+use common::errors::*;
+use common::errors::Error::{CouldntReadFile, CouldntWriteFile, StringCouldntBeParsed};
 
 /// Almacén en memoria que soporta strings, lists, sets, etc.
 pub struct Infrastructure {
@@ -75,6 +79,37 @@ impl Infrastructure {
             }
         }
         Vec::new()
+    }
+
+    pub fn dump<W: Write>(&self, mut writer: W) -> Result<(),Error> {
+        writer.write_u32::<LittleEndian>(self.dict.len() as u32).map_err(|_| CouldntWriteFile)?;
+
+        for(key,value) in &self.dict {
+            writer.write_u32::<LittleEndian>(key.len() as u32).map_err(|_| CouldntWriteFile)?;
+            writer.write_all(key.as_bytes()).map_err(|_| CouldntWriteFile)?;
+            value.dump(&mut writer).map_err(|_| CouldntWriteFile)?;
+        }
+        Ok(())
+    }
+
+    pub fn load<R: Read>(mut reader: R) -> Result<Infrastructure,common::errors::Error> {
+        let mut dict = HashMap::new();
+        let len = match reader.read_u32::<LittleEndian>() {
+            Ok(len) => len as usize,
+            Err(_) => return Err(CouldntReadFile),
+        };
+        for _ in 0..len {
+            let key_len = match reader.read_u32::<LittleEndian>() {
+                Ok(len) => len as usize,
+                Err(_) => return Err(CouldntReadFile),
+            };
+            let mut key_buffer = vec![0u8; key_len];
+            reader.read_exact(&mut key_buffer).map_err(|_| CouldntReadFile)?;
+            let key = String::from_utf8(key_buffer).map_err(|_| StringCouldntBeParsed)?;
+            let value = Element::load(&mut reader)?;
+            dict.insert(key, value);
+        }
+        Ok(Infrastructure { dict })
     }
 }
 

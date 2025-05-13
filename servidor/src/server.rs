@@ -57,7 +57,7 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
                 let cnt_cl = counter.clone();
 
                 thread::spawn(move || {
-                    handle_client(stream, id, logger_cl, cmd_cl, ps_cl, reg_cl,db);
+                    handle_client(stream, id, logger_cl, cmd_cl, ps_cl, reg_cl,db.clone());
                     cnt_cl.fetch_sub(1, Ordering::Relaxed);
                 });
             }
