@@ -595,7 +595,7 @@ mod tests {
         let res1 = handle_spop(&args1, &mut infra);
         assert_eq!(res1, make_element("only"));
         // Ahora la clave debe no existir o estar vacía
-        assert!(infra.get("s").map_or(true, |e| matches!(e, Element::Set(set) if set.is_empty())));
+        assert!(infra.get("s").is_none_or(|e| matches!(e, Element::Set(set) if set.is_empty())));
     }
 
     #[test]
