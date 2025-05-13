@@ -1,5 +1,6 @@
 use eframe::{egui, run_native, App, Frame, NativeOptions};
 use std::{
+    collections::HashMap,
     io::{BufReader, Read, Write},
     net::TcpStream,
     sync::{Arc, Mutex},
@@ -12,19 +13,25 @@ use common::serializer::serialize_element;
 use servidor::parser::parse_element;
 
 pub struct RedisApp {
+    address: String,
+    port: String,
     input: String,
-    log: Arc<Mutex<String>>,
+    global_log: Arc<Mutex<String>>,
     connected: bool,
     stream: Option<Arc<Mutex<TcpStream>>>,
+    channels: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
 impl Default for RedisApp {
     fn default() -> Self {
         Self {
+            address: "127.0.0.1".to_string(),
+            port: "6381".to_string(),
             input: String::new(),
-            log: Arc::new(Mutex::new(String::new())),
+            global_log: Arc::new(Mutex::new(String::new())),
             connected: false,
             stream: None,
+            channels: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }
@@ -32,83 +39,167 @@ impl Default for RedisApp {
 impl App for RedisApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("Consola Redis camel_case");
+            ui.heading("Cliente Redis");
 
-            // Botón de conexión
-            if !self.connected && ui.button("Conectar a 127.0.0.1:6381").clicked() {
-                match TcpStream::connect("127.0.0.1:6381") {
-                    Ok(mut stream) => {
-                        stream.set_nonblocking(true).unwrap();
-                        let stream_arc = Arc::new(Mutex::new(stream));
-                        self.stream = Some(stream_arc.clone());
-                        self.connected = true;
-                        self.log.lock().unwrap().push_str("[INFO] Conectado.\n");
+            if !self.connected {
+                ui.horizontal(|ui| {
+                    ui.label("Host:");
+                    ui.text_edit_singleline(&mut self.address);
+                    ui.label("Puerto:");
+                    ui.text_edit_singleline(&mut self.port);
+                    if ui.button("Conectar").clicked() {
+                        let endpoint = format!("{}:{}", self.address, self.port);
+                        match TcpStream::connect(&endpoint) {
+                            Ok(stream) => {
+                                stream.set_nonblocking(true).unwrap();
+                                let arc_stream = Arc::new(Mutex::new(stream));
+                                self.stream = Some(arc_stream.clone());
+                                self.connected = true;
+                                self
+                                    .global_log
+                                    .lock()
+                                    .unwrap()
+                                    .push_str(&format!("[INFO] Conectado a {}\n", endpoint));
 
-                        // Hilo receptor
-                        let log = self.log.clone();
-                        thread::spawn(move || {
-                            let mut reader = BufReader::new(
-                                stream_arc.lock().unwrap().try_clone().unwrap()
-                            );
-                            let mut buf = Vec::new();
-                            let mut tmp = [0u8; 512];
-                            loop {
-                                if let Ok(n) = reader.read(&mut tmp) {
-                                    if n > 0 {
-                                        buf.extend_from_slice(&tmp[..n]);
-                                        while let Ok(Some(elem)) = parse_element(&mut buf) {
-                                            let msg = match &elem {
-                                                Element::List(items) => {
-                                                    if let Some(Element::RedisString(cmd)) = items.get(0) {
-                                                        match cmd.to_lowercase().as_str() {
-                                                            "subscribe" => {
-                                                                format!(
-                                                                    "[SUBSCRIBED] '{}'\n",
-                                                                    extract_str(items, 1)
-                                                                )
+                                // Hilo lector
+                                let log_clone = self.global_log.clone();
+                                let chans_clone = self.channels.clone();
+                                thread::spawn(move || {
+                                    let mut reader = BufReader::new(
+                                        arc_stream.lock().unwrap().try_clone().unwrap(),
+                                    );
+                                    let mut buf = Vec::new();
+                                    let mut tmp = [0u8; 512];
+                                    loop {
+                                        if let Ok(n) = reader.read(&mut tmp) {
+                                            if n > 0 {
+                                                buf.extend_from_slice(&tmp[..n]);
+                                                while let Ok(Some(elem)) = parse_element(&mut buf) {
+                                                    match &elem {
+                                                        Element::List(items) => {
+                                                            if let Some(Element::RedisString(cmd)) =
+                                                                items.get(0)
+                                                            {
+                                                                match cmd.to_lowercase().as_str() {
+                                                                    "subscribe" => {
+                                                                        let chan =
+                                                                            extract_str(items, 1)
+                                                                                .to_string();
+                                                                        chans_clone
+                                                                            .lock()
+                                                                            .unwrap()
+                                                                            .entry(chan.clone())
+                                                                            .or_insert_with(Vec::new);
+                                                                        log_clone
+                                                                            .lock()
+                                                                            .unwrap()
+                                                                            .push_str(&format!(
+                                                                                "[SUBSCRIBED] {}\n",
+                                                                                chan
+                                                                            ));
+                                                                    }
+                                                                    "unsubscribe" => {
+                                                                        let chan =
+                                                                            extract_str(items, 1)
+                                                                                .to_string();
+                                                                        chans_clone
+                                                                            .lock()
+                                                                            .unwrap()
+                                                                            .remove(&chan);
+                                                                        log_clone
+                                                                            .lock()
+                                                                            .unwrap()
+                                                                            .push_str(&format!(
+                                                                                "[UNSUBSCRIBED] {}\n",
+                                                                                chan
+                                                                            ));
+                                                                    }
+                                                                    "message" => {
+                                                                        let chan =
+                                                                            extract_str(items, 1)
+                                                                                .to_string();
+                                                                        let msg =
+                                                                            extract_str(items, 2)
+                                                                                .to_string();
+                                                                        if let Some(vec) =
+                                                                            chans_clone
+                                                                                .lock()
+                                                                                .unwrap()
+                                                                                .get_mut(&chan)
+                                                                        {
+                                                                            vec.push(msg.clone());
+                                                                        }
+                                                                        log_clone
+                                                                            .lock()
+                                                                            .unwrap()
+                                                                            .push_str(&format!(
+                                                                                "[PUB] {} ← {}\n",
+                                                                                chan, msg
+                                                                            ));
+                                                                    }
+                                                                    other => {
+                                                                        log_clone
+                                                                            .lock()
+                                                                            .unwrap()
+                                                                            .push_str(&format!(
+                                                                                "[CMD {}] {:?}\n",
+                                                                                other, items
+                                                                            ));
+                                                                    }
+                                                                }
                                                             }
-                                                            "message" => {
-                                                                format!(
-                                                                    "[PUB] canal '{}': {}\n",
-                                                                    extract_str(items, 1),
-                                                                    extract_str(items, 2)
-                                                                )
-                                                            }
-                                                            _ => format!("[LIST] {:?}\n", items),
                                                         }
-                                                    } else {
-                                                        format!("[LIST] {:?}\n", items)
+                                                        Element::Integer(i) => {
+                                                            log_clone
+                                                                .lock()
+                                                                .unwrap()
+                                                                .push_str(&format!("[INT] {}\n", i));
+                                                        }
+                                                        other => {
+                                                            log_clone
+                                                                .lock()
+                                                                .unwrap()
+                                                                .push_str(&format!(
+                                                                    "[RESP] {:?}\n",
+                                                                    other
+                                                                ));
+                                                        }
                                                     }
                                                 }
-                                                Element::Integer(i) => format!("[INT] {}\n", i),
-                                                _ => format!("[RESP] {:?}\n", elem),
-                                            };
-                                            log.lock().unwrap().push_str(&msg);
+                                            }
                                         }
+                                        thread::sleep(Duration::from_millis(50));
                                     }
-                                }
-                                thread::sleep(Duration::from_millis(50));
+                                });
                             }
-                        });
+                            Err(e) => {
+                                self.global_log
+                                    .lock()
+                                    .unwrap()
+                                    .push_str(&format!("[ERROR] {}\n", e));
+                            }
+                        }
                     }
-                    Err(e) => {
-                        self.log.lock().unwrap().push_str(&format!("[ERROR] {}\n", e));
-                    }
-                }
+                });
+            } else {
+                ui.label(format!("Conectado a {}:{}", self.address, self.port));
             }
 
             ui.separator();
 
             // Entrada de comandos
             ui.horizontal(|ui| {
+                ui.label("Comando:");
                 ui.text_edit_singleline(&mut self.input);
                 if ui.button("Enviar").clicked() && self.connected {
                     if let Some(stream_arc) = &self.stream {
                         let elem = parse_input_to_element(&self.input);
                         let msg = serialize_element(&elem);
-                        let mut stream = stream_arc.lock().unwrap();
-                        if let Err(e) = stream.write_all(msg.as_bytes()) {
-                            self.log.lock().unwrap().push_str(&format!("[ERROR] {}\n", e));
+                        if let Err(e) = stream_arc.lock().unwrap().write_all(msg.as_bytes()) {
+                            self.global_log
+                                .lock()
+                                .unwrap()
+                                .push_str(&format!("[ERROR] {}\n", e));
                         }
                         self.input.clear();
                     }
@@ -117,9 +208,34 @@ impl App for RedisApp {
 
             ui.separator();
 
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.label(&*self.log.lock().unwrap());
-            });
+            egui::CollapsingHeader::new("Log global")
+                .default_open(false)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(150.0)
+                        .show(ui, |ui| {
+                            let log = self.global_log.lock().unwrap();
+                            ui.label(log.as_str());
+                        });
+                });
+
+            ui.separator();
+
+            // Cajitas de canales
+            let chans = self.channels.lock().unwrap();
+            for (chan, msgs) in chans.iter() {
+                egui::CollapsingHeader::new(format!("Canal: {}", chan))
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .max_height(200.0)
+                            .show(ui, |ui| {
+                                for m in msgs {
+                                    ui.label(m);
+                                }
+                            });
+                    });
+            }
         });
     }
 }
@@ -158,11 +274,8 @@ fn extract_str(items: &[Element], pos: usize) -> &str {
     }
 }
 
-fn main() {
+fn main() -> eframe::Result<()> {
     let options = NativeOptions::default();
-    run_native(
-        "RustiDocs Cliente",
-        options,
-        Box::new(|_cc| Box::new(RedisApp::default())),
-    );
+    run_native("Cliente", options, Box::new(|_cc| Box::new(RedisApp::default())))?;
+    Ok(())
 }

@@ -72,6 +72,7 @@ fn handle_client(
 
     {
         let mut writer = stream.try_clone().unwrap();
+        //Receiver
         thread::spawn(move || {
             for msg in pub_rx {
                 let _ = writer.write_all(msg.as_bytes());
