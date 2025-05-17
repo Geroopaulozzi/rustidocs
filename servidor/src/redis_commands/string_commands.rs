@@ -88,7 +88,7 @@ pub fn handle_getset(args: &Element, db: &mut Infrastructure) -> Element {
                 Some(_) => {
                     return Element::ErrorType(
                         "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
-                    )
+                    );
                 }
                 None => Element::Binary(Vec::new()), // nil
             };

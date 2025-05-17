@@ -1,6 +1,8 @@
 use crate::infrastructure::Infrastructure;
-use rand::prelude::*;     
+use common::element::Element;
+use rand::prelude::*;
 use rand::seq::IteratorRandom;
+use std::collections::HashSet;
 
 /// SADD key member
 /// Agrega miembro al conjunto. Devuelve Integer(cantidad de elementos agregados).
@@ -169,7 +171,9 @@ pub fn handle_scard(args: &Element, infra: &mut Infrastructure) -> Element {
 /// Unión de uno o más conjuntos.
 pub fn handle_sunion(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
-        if v.len() >= 2 { &v[1..] } else {
+        if v.len() >= 2 {
+            &v[1..]
+        } else {
             return Element::ErrorType("ERR wrong number of args for SUNION".into());
         }
     } else {
@@ -194,7 +198,9 @@ pub fn handle_sunion(args: &Element, infra: &mut Infrastructure) -> Element {
 /// Intersección de uno o más conjuntos.
 pub fn handle_sinter(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
-        if v.len() >= 2 { &v[1..] } else {
+        if v.len() >= 2 {
+            &v[1..]
+        } else {
             return Element::ErrorType("ERR wrong number of args for SINTER".into());
         }
     } else {
@@ -228,7 +234,9 @@ pub fn handle_sinter(args: &Element, infra: &mut Infrastructure) -> Element {
 /// Diferencia de conjuntos: elementos de key1 que no están en los demás.
 pub fn handle_sdiff(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
-        if v.len() >= 2 { &v[1..] } else {
+        if v.len() >= 2 {
+            &v[1..]
+        } else {
             return Element::ErrorType("ERR wrong number of args for SDIFF".into());
         }
     } else {
@@ -289,7 +297,7 @@ pub fn handle_spop(args: &Element, infra: &mut Infrastructure) -> Element {
         Some(_) => {
             return Element::ErrorType(
                 "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
-            )
+            );
         }
     };
     let mut rng = thread_rng();
@@ -313,8 +321,6 @@ pub fn handle_spop(args: &Element, infra: &mut Infrastructure) -> Element {
         _ => Element::List(removed),
     }
 }
-
-
 
 #[cfg(test)]
 mod tests {
@@ -603,7 +609,11 @@ mod tests {
         let res1 = handle_spop(&args1, &mut infra);
         assert_eq!(res1, make_element("only"));
         // Ahora la clave debe no existir o estar vacía
-        assert!(infra.get("s").is_none_or(|e| matches!(e, Element::Set(set) if set.is_empty())));
+        assert!(
+            infra
+                .get("s")
+                .is_none_or(|e| matches!(e, Element::Set(set) if set.is_empty()))
+        );
     }
 
     #[test]
