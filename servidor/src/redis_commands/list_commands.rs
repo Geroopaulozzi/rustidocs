@@ -1,6 +1,5 @@
 use std::sync::{Arc, Mutex, RwLock};
 use common::element::Element;
-use crate::infrastructure::Infrastructure;
 
 pub fn handle_lpush(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     match args {

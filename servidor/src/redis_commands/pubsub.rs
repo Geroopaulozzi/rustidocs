@@ -1,4 +1,6 @@
 use crate::infrastructure::Infrastructure;
+use common::element::Element;
+use common::serializer::serialize_element;
 use std::{
     collections::HashMap,
     sync::{Mutex, mpsc},
@@ -56,12 +58,7 @@ impl PubSubRegistry {
         }
     }
 
-    pub fn subscribe(
-        &self,
-        channel: &str,
-        client_id: usize,
-        tx: mpsc::Sender<String>,
-    ) -> i32 {
+    pub fn subscribe(&self, channel: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
         let mut ch = self.channels.lock().unwrap();
         let entry = ch.entry(channel.to_string()).or_default();
         entry.push((client_id, tx));
@@ -78,12 +75,7 @@ impl PubSubRegistry {
         }
     }
 
-    pub fn psubscribe(
-        &self,
-        pattern: &str,
-        client_id: usize,
-        tx: mpsc::Sender<String>,
-    ) -> i32 {
+    pub fn psubscribe(&self, pattern: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
         let mut pat = self.patterns.lock().unwrap();
         let entry = pat.entry(pattern.to_string()).or_default();
         entry.push((client_id, tx));
@@ -175,7 +167,9 @@ fn handle_subscribe(
 ) -> Element {
     if let Element::List(items) = args {
         if let Element::RedisString(chan) = &items[1] {
-            let count = ctx.registry.subscribe(chan, ctx.client_id, ctx.pub_tx.clone());
+            let count = ctx
+                .registry
+                .subscribe(chan, ctx.client_id, ctx.pub_tx.clone());
             ctx.my_channels.push(chan.clone());
             Element::List(vec![
                 Element::RedisString("subscribe".into()),
@@ -219,7 +213,9 @@ fn handle_psubscribe(
 ) -> Element {
     if let Element::List(items) = args {
         if let Element::RedisString(pat) = &items[1] {
-            let count = ctx.registry.psubscribe(pat, ctx.client_id, ctx.pub_tx.clone());
+            let count = ctx
+                .registry
+                .psubscribe(pat, ctx.client_id, ctx.pub_tx.clone());
             ctx.my_patterns.push(pat.clone());
             Element::List(vec![
                 Element::RedisString("psubscribe".into()),
@@ -262,9 +258,7 @@ fn handle_publish(
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
-        if let (Element::RedisString(chan), Element::RedisString(msg)) =
-            (&items[1], &items[2])
-        {
+        if let (Element::RedisString(chan), Element::RedisString(msg)) = (&items[1], &items[2]) {
             Element::Integer(ctx.registry.publish(chan, msg))
         } else {
             Element::ErrorType("ERR PUBLISH argumentos invalidos".into())

@@ -5,7 +5,11 @@ use std::{
     collections::HashMap,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
-    sync::{Arc, mpsc, atomic::{AtomicUsize, Ordering}},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     thread,
 };
 use std::fs::File;
@@ -89,7 +93,8 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
         match stream {
             Ok(stream) => {
                 let id = counter.fetch_add(1, Ordering::Relaxed);
-                let peer = stream.peer_addr()
+                let peer = stream
+                    .peer_addr()
                     .map(|p| p.to_string())
                     .unwrap_or_else(|_| "desconocido".into());
                 //logger.info(&format!("Client {} connected: {}", id, peer));
@@ -130,6 +135,7 @@ fn handle_client<'a>(
 
     {
         let mut writer = stream.try_clone().unwrap();
+        //Receiver
         thread::spawn(move || {
             for msg in pub_rx {
                 let _ = writer.write_all(msg.as_bytes());
@@ -138,7 +144,7 @@ fn handle_client<'a>(
     }
 
     let mut buffer = Vec::new();
-    let mut tmp    = [0u8; 512];
+    let mut tmp = [0u8; 512];
 
     loop {
         match stream.read(&mut tmp) {

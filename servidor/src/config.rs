@@ -14,7 +14,6 @@ pub struct Config {
 }
 
 impl Config {
-
     pub fn load(path: &str) -> Result<Self, String> {
         let data = fs::read_to_string(path)
             .map_err(|e| format!("No se pudo leer config {}: {}", path, e))?;

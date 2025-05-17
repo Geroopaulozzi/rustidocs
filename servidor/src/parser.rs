@@ -1,11 +1,9 @@
 //! Parser RESP -> Element
 //! Deserializa datos RESP (Redis Serialization Protocol) y los convierte en 'common::element::Element'.
 
-use std::str;
-use std::io::{self, ErrorKind};
 use common::element::Element;
-
-
+use std::io::{self, ErrorKind};
+use std::str;
 
 /// Intenta parsear un elemento RESP completo de 'buf.
 /// Devuelve:
@@ -22,13 +20,16 @@ pub fn parse_element(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
         b':' => parse_integer(buf).map(|opt| opt.map(|i| Element::Integer(i as i32))),
         b'$' => parse_bulk(buf),
         b'*' => parse_array(buf),
-        _   => Err(io::Error::new(ErrorKind::InvalidData, "Tipo RESP desconocido")),
+        _ => Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "Tipo RESP desconocido",
+        )),
     }
 }
 
 fn parse_simple(buf: &mut Vec<u8>) -> io::Result<Option<String>> {
     if let Some(pos) = find_crlf(buf) {
-        let line = buf.drain(..pos+2).collect::<Vec<u8>>();
+        let line = buf.drain(..pos + 2).collect::<Vec<u8>>();
         let content = &line[1..pos];
         let s = str::from_utf8(content)
             .map_err(|_| io::Error::new(ErrorKind::InvalidData, "UTF-8 inválido"))?
@@ -41,7 +42,7 @@ fn parse_simple(buf: &mut Vec<u8>) -> io::Result<Option<String>> {
 
 fn parse_integer(buf: &mut Vec<u8>) -> io::Result<Option<i64>> {
     if let Some(pos) = find_crlf(buf) {
-        let line = buf.drain(..pos+2).collect::<Vec<u8>>();
+        let line = buf.drain(..pos + 2).collect::<Vec<u8>>();
         let num = str::from_utf8(&line[1..pos])
             .map_err(|_| io::Error::new(ErrorKind::InvalidData, "UTF-8 inválido"))?
             .parse::<i64>()
@@ -54,7 +55,7 @@ fn parse_integer(buf: &mut Vec<u8>) -> io::Result<Option<i64>> {
 
 fn parse_bulk(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
     if let Some(pos) = find_crlf(buf) {
-        let header = buf.drain(..pos+2).collect::<Vec<u8>>();
+        let header = buf.drain(..pos + 2).collect::<Vec<u8>>();
         let len = str::from_utf8(&header[1..pos])
             .map_err(|_| io::Error::new(ErrorKind::InvalidData, "UTF-8 inválido"))?
             .parse::<isize>()
@@ -78,10 +79,9 @@ fn parse_bulk(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
     }
 }
 
-
 fn parse_array(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
     if let Some(pos) = find_crlf(buf) {
-        let header = buf.drain(..pos+2).collect::<Vec<u8>>();
+        let header = buf.drain(..pos + 2).collect::<Vec<u8>>();
         let count = str::from_utf8(&header[1..pos])
             .map_err(|_| io::Error::new(ErrorKind::InvalidData, "UTF-8 inválido"))?
             .parse::<isize>()

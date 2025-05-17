@@ -14,8 +14,7 @@ pub struct ServerLogger{
     receiver: Receiver<Event>,
     sender: Sender<Event>,
     log_file: String,
-    log_amount_to_flush: usize
-
+    log_amount_to_flush: usize,
 }
 
 impl ServerLogger{
@@ -29,13 +28,14 @@ impl ServerLogger{
         self.sender.clone()
     }
 
-    fn flush_log(&mut self) -> Result<(),errors::Error>{
+    fn flush_log(&mut self) -> Result<(), errors::Error> {
         let mut file = match OpenOptions::new()
             .create(true)
             .append(true)
-            .open(self.log_file.as_str()){
+            .open(self.log_file.as_str())
+        {
             Ok(opened_file) => opened_file,
-            Err(_) =>  return Err(errors::Error::CouldntOpenFile)
+            Err(_) => return Err(errors::Error::CouldntOpenFile),
         };
         while let Some(event) = self.buffer.pop(){
             match event {
@@ -55,7 +55,6 @@ impl ServerLogger{
             }
         }
         Ok(())
-
     }
     pub fn listen(&mut self){
         loop{
@@ -66,33 +65,35 @@ impl ServerLogger{
                         .create(true)
                         .append(true)
                         .open(&self.log_file)
-                        .and_then(|mut f| f.write_all(errors::Error::ReceiverDied.to_string().as_bytes()));
+                        .and_then(|mut f| {
+                            f.write_all(errors::Error::ReceiverDied.to_string().as_bytes())
+                        });
                     break;
-                },
+                }
             };
             match event{
                 Event::Kill => break,
                 _=> {
                     self.buffer.push(event);
 
-                    if self.buffer.len() >= self.log_amount_to_flush{
-                        match self.flush_log(){
-                            Ok(_) => {},
-                            Err(error) => {println!("{}", error)}
+                    if self.buffer.len() >= self.log_amount_to_flush {
+                        match self.flush_log() {
+                            Ok(_) => {}
+                            Err(error) => {
+                                println!("{}", error)
+                            }
                         }
                     }
                 }
             }
-
-
-
         }
     }
-
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use common::element::Element;
     use std::fs;
     use std::fs::File;
     use std::io::Read;

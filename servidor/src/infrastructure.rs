@@ -1,3 +1,4 @@
+use common::element::Element;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::{ fmt, fs::File};
@@ -70,9 +71,10 @@ impl Infrastructure {
         if let Some(Element::List(v)) = self.dict.get(key) {
             let len = v.len() as isize;
             let s = if start < 0 { len + start } else { start }.max(0);
-            let e = if stop  < 0 { len + stop  } else { stop  }.min(len - 1);
+            let e = if stop < 0 { len + stop } else { stop }.min(len - 1);
             if s <= e {
-                return v.iter()
+                return v
+                    .iter()
                     .skip(s as usize)
                     .take((e - s + 1) as usize)
                     .cloned()
