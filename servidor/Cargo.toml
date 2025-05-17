@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 
 common = {path= "../common"}
+rand = "0.8"
 
 [lib]
 name = "servidor"
