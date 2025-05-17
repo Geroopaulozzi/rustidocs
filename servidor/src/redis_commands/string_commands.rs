@@ -1,9 +1,9 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use common::element::Element;
 use crate::infrastructure::Infrastructure;
 
 
-pub fn handle_ping(args: &Element, _db: Arc<Mutex<Infrastructure>>) -> Element {
+pub fn handle_ping(args: &Element, _db: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
         Element::List(items) => match items.len() {
             1 => Element::RedisString("PONG".into()),
@@ -20,13 +20,13 @@ pub fn handle_ping(args: &Element, _db: Arc<Mutex<Infrastructure>>) -> Element {
     }
 }
 
-pub fn handle_set(args: &Element, db: Arc<Mutex<Infrastructure>>) -> Element {
+pub fn handle_set(args: &Element, db: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
         Element::List(items) if items.len() == 3 => {
             if let (Element::RedisString(key), Element::RedisString(val)) =
                 (&items[1], &items[2])
             {
-                let mut database = db.lock().unwrap();
+                let mut database = db.write().unwrap();
                 database.insert(key.clone(), Element::RedisString(val.clone()));
                 Element::RedisString("OK".into())
             } else {
@@ -38,11 +38,11 @@ pub fn handle_set(args: &Element, db: Arc<Mutex<Infrastructure>>) -> Element {
     }
 }
 
-pub fn handle_get(args: &Element, db: Arc<Mutex<Infrastructure>>) -> Element {
+pub fn handle_get(args: &Element, db: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
         Element::List(items) if items.len() == 2 => {
             if let Element::RedisString(key) = &items[1] {
-                let database = db.lock().unwrap();
+                let database = db.read().unwrap();
                 match database.get(key) {
                     Some(Element::RedisString(v)) => Element::RedisString(v.clone()),
                     Some(_) => Element::ErrorType("ERR value is not a string".into()),
@@ -57,11 +57,11 @@ pub fn handle_get(args: &Element, db: Arc<Mutex<Infrastructure>>) -> Element {
     }
 }
 
-pub fn handle_del(args: &Element, db: Arc<Mutex<Infrastructure>>) -> Element {
+pub fn handle_del(args: &Element, db: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
         Element::List(items) if items.len() == 2 => {
             if let Element::RedisString(key) = &items[1] {
-                let mut database = db.lock().unwrap();
+                let mut database = db.write().unwrap();
                 let removed = database.del(key);
                 Element::Integer(if removed { 1 } else { 0 })
             } else {

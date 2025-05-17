@@ -8,23 +8,72 @@ use std::{
     sync::{Arc, mpsc, atomic::{AtomicUsize, Ordering}},
     thread,
 };
-use std::collections::hash_map::Entry;
+use std::fs::File;
+use std::path::Path;
 use std::sync::mpsc::Sender;
 use std::sync::{Mutex, RwLock};
 use crate::server_logger::Event;
-use crate::server_logger::Event::Information;
+use crate::server_logger::Event::{ErrorEvent, Information};
+use chrono::{Local, Utc};
+use common::errors::Error::{CouldntReadFile, InvalidPath, PathNotConfigured};
+
+fn generate_infrastructure(snapshot_file_path: Option<String>) -> Result< Arc<RwLock<Infrastructure>>, common::errors::Error> {
+    let file_path = match snapshot_file_path {
+        Some(file_path) => file_path,
+        None => return Err(PathNotConfigured)
+    };
+    let mut file = match File::open(&file_path) {
+        Ok(file) => file,
+        Err(_) => return Err(InvalidPath)
+    };
+    let infrastructure = Infrastructure::load(&mut file)?;
+
+    Ok(Arc::new(RwLock::new(infrastructure)))
+}
+
+fn backup_database( database: Arc<RwLock<Infrastructure>>,logger_sender: Sender<Event> ) {
+
+    loop {
+        let time = Local::now();
+        let formatted_time = time.format("%Y-%m-%d %H:%M:%S").to_string();
+        thread::sleep(std::time::Duration::from_secs(3600));
+        let file_path = format!("{}.bkp",formatted_time.clone());
+        let mut file = match File::create(&file_path){
+            Ok(file) => file,
+            Err(_) =>  {
+                _ = logger_sender.send(Event::ErrorEvent("Could not create file, database is not being backed up".to_string()));
+                break;
+            }
+        };
+        {
+            let database_lock = database.read().unwrap();
+            let result = database_lock.dump(&mut file);
+            match result {
+                Ok(_) => _ =logger_sender.send(Information(format!("Snapshot created successfully at {}", formatted_time))),
+                Err(error) => _ = logger_sender.send(Event::ErrorEvent(error.to_string()))
+            }
+
+        }
 
 
-type DbMap = Arc<RwLock<HashMap<String, Arc<Mutex<Infrastructure>>>>>;
+    }
+}
+
 pub fn start(cfg_path: &str) -> Result<(), String> {
     let config = Config::load(cfg_path)?;
     let mut logger = ServerLogger::new(config.log_file.clone(),1);
     let logger_sender = logger.get_sender();
-    //let mut user_databases: Arc<HashMap<String,Infrastructure>> = Arc::new(HashMap::new());
-    let mut db_map = DbMap::default();
     thread::spawn(move || {
-       logger.listen();
+        logger.listen();
     });
+    let mut database = match generate_infrastructure(config.snapshot_file){
+        Ok(database) => database,
+        Err(error) => {
+            _ = logger_sender.send(ErrorEvent("Could not load infrastructure from database".to_string()));
+            Arc::new(RwLock::new(Infrastructure::new()))
+        }
+    };
+
     //let logger = Arc::new(FileLogger::new(config.log_file.clone()));
     let addr = format!("0.0.0.0:{}", config.port);
     let listener = TcpListener::bind(&addr)
@@ -46,10 +95,7 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
                 //logger.info(&format!("Client {} connected: {}", id, peer));
                 _ = logger_sender.send(Information(format!("Client {} connected: {}", id, peer)));
 
-                let db = {
-                    let mut database = db_map.write().unwrap();
-                    database.entry(peer.clone()).or_insert_with(|| Arc::new(Mutex::new(Infrastructure::new()))).clone()
-                };
+                let db = database.clone();
                 let logger_cl = logger_sender.clone();
                 let cmd_cl = cmd_table.clone();
                 let ps_cl = ps_table.clone();
@@ -57,7 +103,7 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
                 let cnt_cl = counter.clone();
 
                 thread::spawn(move || {
-                    handle_client(stream, id, logger_cl, cmd_cl, ps_cl, reg_cl,db.clone());
+                    handle_client(stream, id, logger_cl, cmd_cl, ps_cl, reg_cl,db);
                     cnt_cl.fetch_sub(1, Ordering::Relaxed);
                 });
             }
@@ -74,7 +120,7 @@ fn handle_client<'a>(
     cmd_table: Arc<HashMap<String, CommandHandler>>,
     ps_table: Arc<HashMap<String, PubSubHandler>>,
     registry: Arc<PubSubRegistry>,
-    db: Arc<Mutex<Infrastructure>>
+    db: Arc<RwLock<Infrastructure>>
 ) {
     let (pub_tx, pub_rx) = mpsc::channel::<String>();
     let mut my_channels = Vec::new();

@@ -1,11 +1,11 @@
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use common::element::Element;
 use crate::infrastructure::Infrastructure;
 
 /// SADD key member
 /// Agrega miembroal conjunto. Devuelve Integer(cantidad de elementos agregados).
-pub fn handle_sadd(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> Element {
+pub fn handle_sadd(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() >= 3 { v } else {
             return Element::ErrorType("ERR wrong number of args for SADD".into());
@@ -19,7 +19,7 @@ pub fn handle_sadd(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> Element
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
-    let mut database = infra.lock().unwrap();
+    let mut database = infra.write().unwrap();
     let mut set = match database.get(&key) {
         Some(Element::Set(existing)) => existing.clone(),
         Some(_) => {
@@ -41,7 +41,7 @@ pub fn handle_sadd(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> Element
 
 /// SREM key member 
 /// Elimina miembro del conjunto. Devuelve Integer(cantidad de elementos eliminados).
-pub fn handle_srem(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> Element {
+pub fn handle_srem(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() >= 3 { v } else {
             return Element::ErrorType("ERR wrong number of args for SREM".into());
@@ -56,7 +56,7 @@ pub fn handle_srem(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> Element
         return Element::ErrorType("ERR key must be a string".into());
     };
     let mut removed = 0;
-    let mut database = infra.lock().unwrap();
+    let mut database = infra.write().unwrap();
     if let Some(existing) = database.get(&key) {
         match existing {
             Element::Set(old_set) => {
@@ -80,7 +80,7 @@ pub fn handle_srem(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> Element
 
 /// SMEMBERS key
 /// Devuelve Element::Set(contenido) o Set vacío si no existe.
-pub fn handle_smembers(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> Element {
+pub fn handle_smembers(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() == 2 { v } else {
             return Element::ErrorType("ERR wrong number of args for SMEMBERS".into());
@@ -94,7 +94,7 @@ pub fn handle_smembers(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> Ele
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
-    let mut database = infra.lock().unwrap();
+    let mut database = infra.read().unwrap();
     match database.get(key) {
         Some(Element::Set(set)) => Element::Set(set.clone()),
         Some(_) => Element::ErrorType(
@@ -106,7 +106,7 @@ pub fn handle_smembers(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> Ele
 
 /// SISMEMBER key member
 /// Devuelve 1 si pertenece, 0 si no o si no existe la clave.
-pub fn handle_sismember(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> Element {
+pub fn handle_sismember(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() == 3 { v } else {
             return Element::ErrorType("ERR wrong number of args for SISMEMBER".into());
@@ -121,7 +121,7 @@ pub fn handle_sismember(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> El
         return Element::ErrorType("ERR key must be a string".into());
     };
     let member = &items[2];
-    let database = infra.lock().unwrap();
+    let database = infra.read().unwrap();
     match database.get(key) {
         Some(Element::Set(set)) => {
             if set.contains(member) {
@@ -139,7 +139,7 @@ pub fn handle_sismember(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> El
 
 /// SCARD key
 /// Devuelve cantidad de miembros o 0 si no existe.
-pub fn handle_scard(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> Element {
+pub fn handle_scard(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() == 2 { v } else {
             return Element::ErrorType("ERR wrong number of args for SCARD".into());
@@ -153,7 +153,7 @@ pub fn handle_scard(args: &Element, infra: Arc<Mutex<Infrastructure>>) -> Elemen
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
-    let mut database = infra.lock().unwrap();
+    let mut database = infra.read().unwrap();
     match database.get(key) {
         Some(Element::Set(set)) => Element::Integer(set.len() as i32),
         Some(_) => Element::ErrorType(
@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn test_sadd_new_key() {
-        let infra: Arc<Mutex<Infrastructure>> = Arc::new(Mutex::new(Infrastructure::new()));
+        let infra: Arc<RwLock<Infrastructure>> = Arc::new(RwLock::new(Infrastructure::new()));
         let args = Element::List(vec![
             make_element("SADD"),
             make_element("frutas"),
@@ -186,7 +186,7 @@ mod tests {
         ]);
         let res = handle_sadd(&args, infra.clone());
         assert_eq!(res, Element::Integer(2));
-        let database = infra.lock().unwrap();
+        let database = infra.write().unwrap();
         if let Some(Element::Set(set)) = database.get("frutas") {
             let mut expected = HashSet::new();
             expected.insert(make_element("manzana"));
@@ -199,9 +199,9 @@ mod tests {
 
     #[test]
     fn test_sadd_wrong_type() {
-        let infra: Arc<Mutex<Infrastructure>> = Arc::new(Mutex::new(Infrastructure::new()));
+        let infra: Arc<RwLock<Infrastructure>> = Arc::new(RwLock::new(Infrastructure::new()));
         {
-            let mut database = infra.lock().unwrap();
+            let mut database = infra.write().unwrap();
             database.insert("x".into(), Element::RedisString("hola".into()));
         }
         let args = Element::List(vec![
@@ -215,13 +215,13 @@ mod tests {
 
     #[test]
     fn test_srem_elements() {
-        let infra: Arc<Mutex<Infrastructure>> = Arc::new(Mutex::new(Infrastructure::new()));
+        let infra: Arc<RwLock<Infrastructure>> = Arc::new(RwLock::new(Infrastructure::new()));
         let mut initial = HashSet::new();
         initial.insert(make_element("a"));
         initial.insert(make_element("b"));
         initial.insert(make_element("c"));
         {
-            let mut database = infra.lock().unwrap();
+            let mut database = infra.write().unwrap();
             database.insert("mi_set".into(), Element::Set(initial));
         }
         let args = Element::List(vec![
@@ -232,7 +232,7 @@ mod tests {
         ]);
         let res = handle_srem(&args, infra.clone());
         assert_eq!(res, Element::Integer(1));
-        let database = infra.lock().unwrap();
+        let database = infra.write().unwrap();
         if let Some(Element::Set(set)) = database.get("mi_set") {
             let mut expected = HashSet::new();
             expected.insert(make_element("a"));
@@ -245,7 +245,7 @@ mod tests {
 
     #[test]
     fn test_srem_nonexistent_key() {
-        let infra: Arc<Mutex<Infrastructure>> = Arc::new(Mutex::new(Infrastructure::new()));
+        let infra: Arc<RwLock<Infrastructure>> = Arc::new(RwLock::new(Infrastructure::new()));
         let args = Element::List(vec![
             make_element("SREM"),
             make_element("no_existe"),
@@ -257,7 +257,7 @@ mod tests {
 
     #[test]
     fn test_smembers_and_scard() {
-        let infra: Arc<Mutex<Infrastructure>> = Arc::new(Mutex::new(Infrastructure::new()));
+        let infra: Arc<RwLock<Infrastructure>> = Arc::new(RwLock::new(Infrastructure::new()));
         let args_sm = Element::List(vec![make_element("SMEMBERS"), make_element("vacio")]);
         let res_sm = handle_smembers(&args_sm, infra.clone());
         assert_eq!(res_sm, Element::Set(HashSet::new()));
@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn test_sismember() {
-        let mut infra = Arc::new(Mutex::new(Infrastructure::new()));
+        let mut infra = Arc::new(RwLock::new(Infrastructure::new()));
         let _ = handle_sadd(
             &Element::List(vec![
                 make_element("SADD"),

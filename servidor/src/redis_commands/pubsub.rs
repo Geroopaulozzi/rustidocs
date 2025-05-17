@@ -3,7 +3,7 @@ use std::{
     collections::HashMap,
     sync::{Mutex, mpsc},
 };
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use common::element::Element;
 use common::serializer::serialize_element;
 
@@ -152,7 +152,7 @@ pub struct PubSubContext<'a> {
 
 /// Firma de los handlers de Pub/Sub
 pub type PubSubHandler =
-    fn(&Element, Arc<Mutex<Infrastructure>> , &mut PubSubContext<'_>) -> Element;
+    fn(&Element, Arc<RwLock<Infrastructure>> , &mut PubSubContext<'_>) -> Element;
 
 /// Construye la tabla de comandos Pub/Sub.
 pub fn build_pubsub_table() -> HashMap<String, PubSubHandler> {
@@ -170,7 +170,7 @@ pub fn build_pubsub_table() -> HashMap<String, PubSubHandler> {
 
 fn handle_subscribe(
     args: &Element,
-    _infra: Arc<Mutex<Infrastructure>>,
+    _infra: Arc<RwLock<Infrastructure>>,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -192,7 +192,7 @@ fn handle_subscribe(
 
 fn handle_unsubscribe(
     args: &Element,
-    _infra: Arc<Mutex<Infrastructure>>,
+    _infra: Arc<RwLock<Infrastructure>>,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -214,7 +214,7 @@ fn handle_unsubscribe(
 
 fn handle_psubscribe(
     args: &Element,
-    _infra: Arc<Mutex<Infrastructure>>,
+    _infra: Arc<RwLock<Infrastructure>>,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -236,7 +236,7 @@ fn handle_psubscribe(
 
 fn handle_punsubscribe(
     args: &Element,
-    _infra: Arc<Mutex<Infrastructure>>,
+    _infra: Arc<RwLock<Infrastructure>>,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -258,7 +258,7 @@ fn handle_punsubscribe(
 
 fn handle_publish(
     args: &Element,
-    _infra: Arc<Mutex<Infrastructure>>,
+    _infra: Arc<RwLock<Infrastructure>>,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -276,7 +276,7 @@ fn handle_publish(
 
 fn handle_pubsub(
     _args: &Element,
-    _infra: Arc<Mutex<Infrastructure>>,
+    _infra: Arc<RwLock<Infrastructure>>,
     _ctx: &mut PubSubContext<'_>,
 ) -> Element {
     Element::ErrorType("ERR PUBSUB no implementado".into())
