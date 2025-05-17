@@ -1,6 +1,6 @@
-use std::process::ExitCode;
+use servidor::server;
 use std::env;
-use servidor::server;    
+use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let cfg = match env::args().nth(1) {

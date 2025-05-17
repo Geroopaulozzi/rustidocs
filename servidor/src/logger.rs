@@ -12,7 +12,10 @@ pub struct FileLogger {
 impl FileLogger {
     /// Crea un nuevo logger con la ruta de archivo.
     pub fn new(log_file: String) -> Self {
-        FileLogger { log_file, lock: Mutex::new(()) }
+        FileLogger {
+            log_file,
+            lock: Mutex::new(()),
+        }
     }
 
     /// Registra un evento en nivel INFO.

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
-use std::hash::{Hash, Hasher};
 use std::collections::hash_map::DefaultHasher;
 use std::fmt;
+use std::hash::{Hash, Hasher};
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,14 +20,16 @@ impl fmt::Display for Element {
             Element::RedisString(s) => write!(f, "{}", s),
             Element::Integer(i) => write!(f, "{}", i),
             Element::ErrorType(s) => write!(f, "-{}", s),
-            Element::List(list) => {let elements: Vec<String> = list.iter().map(|element| element.to_string()).collect();
-                write!(f, "[{}]", elements.join(", "))}
+            Element::List(list) => {
+                let elements: Vec<String> =
+                    list.iter().map(|element| element.to_string()).collect();
+                write!(f, "[{}]", elements.join(", "))
+            }
             Element::Set(set) => write!(f, "{:?}", set),
             Element::Binary(b) => write!(f, "{:?}", b),
         }
     }
 }
-
 
 impl Hash for Element {
     fn hash<H: Hasher>(&self, state: &mut H) {
@@ -50,11 +52,14 @@ impl Hash for Element {
             }
             Element::Set(set) => {
                 state.write_u8(4);
-                let mut hashes: Vec<u64> = set.iter().map(|e| {
-                    let mut h = DefaultHasher::new();
-                    e.hash(&mut h);
-                    h.finish()
-                }).collect();
+                let mut hashes: Vec<u64> = set
+                    .iter()
+                    .map(|e| {
+                        let mut h = DefaultHasher::new();
+                        e.hash(&mut h);
+                        h.finish()
+                    })
+                    .collect();
                 hashes.sort_unstable();
                 for h in hashes {
                     state.write(&h.to_ne_bytes());

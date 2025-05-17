@@ -1,6 +1,5 @@
-use common::element::Element;
 use crate::infrastructure::Infrastructure;
-
+use common::element::Element;
 
 pub fn handle_ping(args: &Element, _db: &mut Infrastructure) -> Element {
     match args {
@@ -22,9 +21,7 @@ pub fn handle_ping(args: &Element, _db: &mut Infrastructure) -> Element {
 pub fn handle_set(args: &Element, db: &mut Infrastructure) -> Element {
     match args {
         Element::List(items) if items.len() == 3 => {
-            if let (Element::RedisString(key), Element::RedisString(val)) =
-                (&items[1], &items[2])
-            {
+            if let (Element::RedisString(key), Element::RedisString(val)) = (&items[1], &items[2]) {
                 db.insert(key.clone(), Element::RedisString(val.clone()));
                 Element::RedisString("OK".into())
             } else {
@@ -91,7 +88,7 @@ pub fn handle_getset(args: &Element, db: &mut Infrastructure) -> Element {
                 Some(_) => {
                     return Element::ErrorType(
                         "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
-                    )
+                    );
                 }
                 None => Element::Binary(Vec::new()), // nil
             };

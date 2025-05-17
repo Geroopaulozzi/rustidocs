@@ -62,7 +62,10 @@ fn nested_array() {
     assert_eq!(
         e,
         Element::List(vec![
-            Element::List(vec![Element::RedisString("a".into()), Element::RedisString("b".into())]),
+            Element::List(vec![
+                Element::RedisString("a".into()),
+                Element::RedisString("b".into())
+            ]),
             Element::RedisString("c".into()),
         ])
     );

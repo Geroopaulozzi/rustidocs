@@ -1,5 +1,5 @@
-use common::element::Element;
 use crate::infrastructure::Infrastructure;
+use common::element::Element;
 
 pub fn handle_lpush(args: &Element, infra: &mut Infrastructure) -> Element {
     match args {
