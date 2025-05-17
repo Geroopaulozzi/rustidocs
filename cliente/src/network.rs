@@ -15,9 +15,7 @@ pub fn start_reader_thread(
     channels: Arc<Mutex<std::collections::HashMap<String, Vec<String>>>>,
 ) {
     thread::spawn(move || {
-        let mut reader = BufReader::new(
-            stream.lock().unwrap().try_clone().unwrap(),
-        );
+        let mut reader = BufReader::new(stream.lock().unwrap().try_clone().unwrap());
         let mut buf = Vec::new();
         let mut tmp = [0u8; 512];
         loop {
@@ -25,11 +23,7 @@ pub fn start_reader_thread(
                 if n > 0 {
                     buf.extend_from_slice(&tmp[..n]);
                     while let Ok(Some(elem)) = parse_element(&mut buf) {
-                        handle_server_message(
-                            elem,
-                            &global_log,
-                            &channels,
-                        );
+                        handle_server_message(elem, &global_log, &channels);
                     }
                 }
             }
@@ -46,24 +40,23 @@ pub fn handle_server_message(
 ) {
     match elem {
         Element::List(items) => {
-            if let Some(Element::RedisString(cmd)) = items.get(0) {
+            if let Some(Element::RedisString(cmd)) = items.first() {
                 let lower = cmd.to_lowercase();
                 match lower.as_str() {
                     "subscribe" => {
                         let chan = crate::utils::extract_str(&items, 1).to_string();
-                        channels
-                            .lock().unwrap()
-                            .entry(chan.clone())
-                            .or_insert_with(Vec::new);
+                        channels.lock().unwrap().entry(chan.clone()).or_default();
                         global_log
-                            .lock().unwrap()
+                            .lock()
+                            .unwrap()
                             .push_str(&format!("[SUBSCRIBED] {}\n", chan));
                     }
                     "unsubscribe" => {
                         let chan = crate::utils::extract_str(&items, 1).to_string();
                         channels.lock().unwrap().remove(&chan);
                         global_log
-                            .lock().unwrap()
+                            .lock()
+                            .unwrap()
                             .push_str(&format!("[UNSUBSCRIBED] {}\n", chan));
                     }
                     "message" => {
@@ -73,12 +66,14 @@ pub fn handle_server_message(
                             vec.push(msg.clone());
                         }
                         global_log
-                            .lock().unwrap()
+                            .lock()
+                            .unwrap()
                             .push_str(&format!("[PUB] {} ← {}\n", chan, msg));
                     }
                     other => {
                         global_log
-                            .lock().unwrap()
+                            .lock()
+                            .unwrap()
                             .push_str(&format!("[CMD {}] {:?}\n", other, items));
                     }
                 }
@@ -86,12 +81,14 @@ pub fn handle_server_message(
         }
         Element::Integer(i) => {
             global_log
-                .lock().unwrap()
+                .lock()
+                .unwrap()
                 .push_str(&format!("[INT] {}\n", i));
         }
         other => {
             global_log
-                .lock().unwrap()
+                .lock()
+                .unwrap()
                 .push_str(&format!("[RESP] {:?}\n", other));
         }
     }

@@ -9,3 +9,4 @@
 [INFO] Client 1 sent element: List([RedisString("GET"), RedisString("HOLA")])
 [INFO] Client 1 disconnected
 [INFO] Server listening on 0.0.0.0:6381
+[INFO] Client 1 connected: 127.0.0.1:58176

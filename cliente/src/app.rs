@@ -1,4 +1,4 @@
-use eframe::{egui, App, Frame};
+use eframe::{App, Frame, egui};
 use std::{
     collections::HashMap,
     net::TcpStream,
@@ -36,11 +36,7 @@ impl App for RedisApp {
         // Si acaba de conectar, arrancar hilo lector
         if !self.connected && self.stream.is_some() {
             let stream = self.stream.as_ref().unwrap().clone();
-            network::start_reader_thread(
-                stream,
-                self.global_log.clone(),
-                self.channels.clone(),
-            );
+            network::start_reader_thread(stream, self.global_log.clone(), self.channels.clone());
             self.connected = true;
         }
 

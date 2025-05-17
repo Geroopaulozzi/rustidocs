@@ -1,12 +1,14 @@
-use std::collections::HashSet;
-use common::element::Element;
 use crate::infrastructure::Infrastructure;
+use common::element::Element;
+use std::collections::HashSet;
 
 /// SADD key member
 /// Agrega miembroal conjunto. Devuelve Integer(cantidad de elementos agregados).
 pub fn handle_sadd(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
-        if v.len() >= 3 { v } else {
+        if v.len() >= 3 {
+            v
+        } else {
             return Element::ErrorType("ERR wrong number of args for SADD".into());
         }
     } else {
@@ -23,7 +25,7 @@ pub fn handle_sadd(args: &Element, infra: &mut Infrastructure) -> Element {
         Some(_) => {
             return Element::ErrorType(
                 "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
-            )
+            );
         }
         None => HashSet::new(),
     };
@@ -37,11 +39,13 @@ pub fn handle_sadd(args: &Element, infra: &mut Infrastructure) -> Element {
     Element::Integer(added)
 }
 
-/// SREM key member 
+/// SREM key member
 /// Elimina miembro del conjunto. Devuelve Integer(cantidad de elementos eliminados).
 pub fn handle_srem(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
-        if v.len() >= 3 { v } else {
+        if v.len() >= 3 {
+            v
+        } else {
             return Element::ErrorType("ERR wrong number of args for SREM".into());
         }
     } else {
@@ -68,7 +72,7 @@ pub fn handle_srem(args: &Element, infra: &mut Infrastructure) -> Element {
             _ => {
                 return Element::ErrorType(
                     "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
-                )
+                );
             }
         }
     }
@@ -79,7 +83,9 @@ pub fn handle_srem(args: &Element, infra: &mut Infrastructure) -> Element {
 /// Devuelve Element::Set(contenido) o Set vacío si no existe.
 pub fn handle_smembers(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
-        if v.len() == 2 { v } else {
+        if v.len() == 2 {
+            v
+        } else {
             return Element::ErrorType("ERR wrong number of args for SMEMBERS".into());
         }
     } else {
@@ -105,7 +111,9 @@ pub fn handle_smembers(args: &Element, infra: &mut Infrastructure) -> Element {
 /// Devuelve 1 si pertenece, 0 si no o si no existe la clave.
 pub fn handle_sismember(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
-        if v.len() == 3 { v } else {
+        if v.len() == 3 {
+            v
+        } else {
             return Element::ErrorType("ERR wrong number of args for SISMEMBER".into());
         }
     } else {
@@ -138,7 +146,9 @@ pub fn handle_sismember(args: &Element, infra: &mut Infrastructure) -> Element {
 /// Devuelve cantidad de miembros o 0 si no existe.
 pub fn handle_scard(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
-        if v.len() == 2 { v } else {
+        if v.len() == 2 {
+            v
+        } else {
             return Element::ErrorType("ERR wrong number of args for SCARD".into());
         }
     } else {
@@ -163,10 +173,10 @@ pub fn handle_scard(args: &Element, infra: &mut Infrastructure) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
-    use common::element::Element;
     use crate::infrastructure::Infrastructure;
-    
+    use common::element::Element;
+    use std::collections::HashSet;
+
     fn make_element(s: &str) -> Element {
         Element::RedisString(s.to_string())
     }

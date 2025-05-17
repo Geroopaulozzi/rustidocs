@@ -1,7 +1,7 @@
-use eframe::{egui, Frame};
+use eframe::{Frame, egui};
 use std::io::Write;
-use std::sync::{Arc, Mutex};
 use std::net::TcpStream;
+use std::sync::{Arc, Mutex};
 
 use common::serializer::serialize_element;
 
@@ -25,12 +25,14 @@ pub fn render_ui(app: &mut RedisApp, ctx: &egui::Context, _frame: &mut Frame) {
                             stream.set_nonblocking(true).unwrap();
                             app.stream = Some(Arc::new(Mutex::new(stream)));
                             app.global_log
-                                .lock().unwrap()
+                                .lock()
+                                .unwrap()
                                 .push_str(&format!("[INFO] Conectado a {}\n", endpoint));
                         }
                         Err(e) => {
                             app.global_log
-                                .lock().unwrap()
+                                .lock()
+                                .unwrap()
                                 .push_str(&format!("[ERROR] {}\n", e));
                         }
                     }
