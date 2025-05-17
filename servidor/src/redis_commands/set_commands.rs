@@ -266,7 +266,7 @@ pub fn handle_sdiff(args: &Element, infra: &mut Infrastructure) -> Element {
     Element::Set(result)
 }
 
-/// SPOP key [count]
+/// SPOP key /[count/]
 /// Extrae y elimina uno o más miembros al azar de un conjunto.
 pub fn handle_spop(args: &Element, infra: &mut Infrastructure) -> Element {
     let v = if let Element::List(v) = args {
