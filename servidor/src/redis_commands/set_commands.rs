@@ -542,8 +542,11 @@ mod tests {
             ]),
             infra.clone(),
         );
-        let mut database = infra.write().unwrap();
-        database.insert("c".into(), Element::Set(HashSet::new()));
+        {
+
+            let mut database = infra.write().unwrap();
+            database.insert("c".into(), Element::Set(HashSet::new()));
+        }
 
         let args = Element::List(vec![
             make_element("SINTER"),
@@ -611,7 +614,6 @@ mod tests {
     #[test]
     fn test_spop_single_and_removal() {
         let db = Arc::new(RwLock::new(Infrastructure::new()));
-        let infra = db.write().unwrap();
         let _ = handle_sadd(
             &Element::List(vec![
                 make_element("SADD"),
@@ -626,6 +628,7 @@ mod tests {
         let res1 = handle_spop(&args1, db.clone());
         assert_eq!(res1, make_element("only"));
         // Ahora la clave debe no existir o estar vacía
+        let infra = db.write().unwrap();
         assert!(
             infra
                 .get("s")
@@ -681,8 +684,11 @@ mod tests {
         let res1 = handle_spop(&args1, infra.clone());
         assert_eq!(res1, Element::Set(HashSet::new()));
         // vacío
-        let mut database = infra.write().unwrap();
-        database.insert("e".into(), Element::Set(HashSet::new()));
+        {
+
+            let mut database = infra.write().unwrap();
+            database.insert("e".into(), Element::Set(HashSet::new()));
+        }
         let args2 = Element::List(vec![make_element("SPOP"), make_element("e")]);
         let res2 = handle_spop(&args2, infra.clone());
         assert_eq!(res2, Element::Set(HashSet::new()));

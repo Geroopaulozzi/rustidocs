@@ -48,7 +48,7 @@ impl ServerLogger {
                     Ok(_) => (),
                     Err(_) => return Err(errors::Error::CouldntWriteFile),
                 },
-                Event::ErrorEvent(msg) => match writeln!(file, "[INFO] {}", msg) {
+                Event::ErrorEvent(msg) => match writeln!(file, "[ERROR] {}", msg) {
                     Ok(_) => (),
                     Err(_) => return Err(errors::Error::CouldntWriteFile),
                 },
@@ -104,9 +104,9 @@ mod tests {
         use std::thread;
         let path = Path::new("/tmp/test_server_logger.log");
         if path.exists() {
-            fs::remove_file("/tmp/test_server_logger.log").unwrap();
+            fs::remove_file("/tmp/test_server_logger1.log").unwrap();
         }
-        let mut server_logger = ServerLogger::new("/tmp/test_server_logger.log".to_string(), 1);
+        let mut server_logger = ServerLogger::new("/tmp/test_server_logger1.log".to_string(), 1);
         let sender = server_logger.get_sender();
 
         let child = thread::spawn(move || {
@@ -116,7 +116,7 @@ mod tests {
         _ = sender.send(Kill);
         child.join().unwrap();
 
-        let mut log_file = File::open("/tmp/test_server_logger.log").unwrap();
+        let mut log_file = File::open("/tmp/test_server_logger1.log").unwrap();
         let mut saved_log = String::new();
 
         log_file.read_to_string(&mut saved_log).unwrap();
@@ -127,11 +127,11 @@ mod tests {
     fn test_server_logger_error() {
         use std::path::Path;
         use std::thread;
-        let path = Path::new("/tmp/test_server_logger.log");
+        let path = Path::new("/tmp/test_server_logger2.log");
         if path.exists() {
-            fs::remove_file("/tmp/test_server_logger.log").unwrap();
+            fs::remove_file("/tmp/test_server_logger2.log").unwrap();
         }
-        let mut server_logger = ServerLogger::new("/tmp/test_server_logger.log".to_string(), 1);
+        let mut server_logger = ServerLogger::new("/tmp/test_server_logger2.log".to_string(), 1);
         let sender = server_logger.get_sender();
 
         let child = thread::spawn(move || {
@@ -141,7 +141,7 @@ mod tests {
         _ = sender.send(Kill);
         child.join().unwrap();
 
-        let mut log_file = File::open("/tmp/test_server_logger.log").unwrap();
+        let mut log_file = File::open("/tmp/test_server_logger2.log").unwrap();
         let mut saved_log = String::new();
 
         log_file.read_to_string(&mut saved_log).unwrap();
