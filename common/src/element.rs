@@ -239,8 +239,7 @@ impl Hash for Element {
 
 #[cfg(test)]
 mod tests {
-    use crate::element::Element;
-    use crate::element::Element::RedisString;
+    use crate::element::Element::*;
 
     #[test]
     fn dump_redis_string() {

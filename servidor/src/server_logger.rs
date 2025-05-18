@@ -94,10 +94,7 @@ impl ServerLogger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::*;
     use crate::server_logger::Event::{Information, Kill};
-    use common::element::Element;
-    use common::element::Element;
     use std::fs;
     use std::fs::File;
     use std::io::Read;
