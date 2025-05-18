@@ -1,6 +1,6 @@
-use std::sync::{Arc, Mutex, RwLock};
-use common::element::Element;
 use crate::infrastructure::Infrastructure;
+use common::element::Element;
+use std::sync::{Arc, RwLock};
 
 pub fn handle_ping(args: &Element, _db: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
@@ -22,9 +22,7 @@ pub fn handle_ping(args: &Element, _db: Arc<RwLock<Infrastructure>>) -> Element 
 pub fn handle_set(args: &Element, db: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
         Element::List(items) if items.len() == 3 => {
-            if let (Element::RedisString(key), Element::RedisString(val)) =
-                (&items[1], &items[2])
-            {
+            if let (Element::RedisString(key), Element::RedisString(val)) = (&items[1], &items[2]) {
                 let mut database = db.write().unwrap();
                 database.insert(key.clone(), Element::RedisString(val.clone()));
                 Element::RedisString("OK".into())

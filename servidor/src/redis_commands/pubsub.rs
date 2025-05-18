@@ -1,11 +1,11 @@
 use crate::infrastructure::Infrastructure;
 use common::element::Element;
 use common::serializer::serialize_element;
+use std::sync::{Arc, RwLock};
 use std::{
     collections::HashMap,
     sync::{Mutex, mpsc},
 };
-use std::sync::{Arc, RwLock};
 
 type Subscribers = Vec<(usize, mpsc::Sender<String>)>;
 type SubscriptionMap = Mutex<HashMap<String, Subscribers>>;
@@ -142,7 +142,7 @@ pub struct PubSubContext<'a> {
 
 /// Firma de los handlers de Pub/Sub
 pub type PubSubHandler =
-    fn(&Element, Arc<RwLock<Infrastructure>> , &mut PubSubContext<'_>) -> Element;
+    fn(&Element, Arc<RwLock<Infrastructure>>, &mut PubSubContext<'_>) -> Element;
 
 /// Construye la tabla de comandos Pub/Sub.
 pub fn build_pubsub_table() -> HashMap<String, PubSubHandler> {

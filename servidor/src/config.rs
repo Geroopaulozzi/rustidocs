@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::fs;
 
-
 /// Configuración principal del servidor.
 #[derive(Debug)]
 pub struct Config {
@@ -38,10 +37,12 @@ impl Config {
             .get("logfile")
             .cloned()
             .ok_or("`logfile` no especificado en config".to_string())?;
-        let snapshot_file = match map.get("snapshotfile"){
-            Some(path) => Some(path.clone()),
-            None => None,
-        };
-        Ok(Config { port, log_file,snapshot_file })
+        let snapshot_file = map.get("snapshotfile").cloned();
+
+        Ok(Config {
+            port,
+            log_file,
+            snapshot_file,
+        })
     }
 }

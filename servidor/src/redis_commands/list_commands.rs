@@ -1,6 +1,6 @@
-use std::sync::{Arc, Mutex, RwLock};
-use common::element::Element;
 use crate::infrastructure::Infrastructure;
+use common::element::Element;
+use std::sync::{Arc, RwLock};
 
 pub fn handle_lpush(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
@@ -25,7 +25,9 @@ pub fn handle_lpop(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Elemen
         Element::List(items) if items.len() == 2 => {
             if let Element::RedisString(key) = &items[1] {
                 let mut database = infra.write().unwrap();
-                database.lpop(key).unwrap_or_else(|| Element::Binary(Vec::new()))
+                database
+                    .lpop(key)
+                    .unwrap_or_else(|| Element::Binary(Vec::new()))
             } else {
                 Element::ErrorType("ERR key debe ser string".into())
             }
@@ -53,7 +55,7 @@ pub fn handle_lrange(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Elem
             } else {
                 return Element::ErrorType("ERR stop must be integer".into());
             };
-            let mut database = infra.read().unwrap();
+            let database = infra.read().unwrap();
             let slice = database.lrange(key, start, stop);
             Element::List(slice)
         }

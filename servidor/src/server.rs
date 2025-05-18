@@ -1,6 +1,20 @@
-use crate::{config::Config, infrastructure::Infrastructure, logger::FileLogger, server_logger::ServerLogger, parser::parse_element, redis_commands::pubsub::{build_pubsub_table, PubSubContext, PubSubRegistry, PubSubHandler}, redis_commands::{build_command_table, CommandHandler}, server_logger};
+use crate::server_logger::Event;
+use crate::server_logger::Event::{ErrorEvent, Information};
+use crate::{
+    config::Config,
+    infrastructure::Infrastructure,
+    parser::parse_element,
+    redis_commands::pubsub::{PubSubContext, PubSubHandler, PubSubRegistry, build_pubsub_table},
+    redis_commands::{CommandHandler, build_command_table},
+    server_logger::ServerLogger,
+};
+use chrono::Local;
 use common::element::Element;
+use common::errors::Error::*;
 use common::serializer::serialize_element;
+use std::fs::File;
+use std::sync::RwLock;
+use std::sync::mpsc::Sender;
 use std::{
     collections::HashMap,
     io::{Read, Write},
@@ -12,40 +26,35 @@ use std::{
     },
     thread,
 };
-use std::fs::File;
-use std::path::Path;
-use std::sync::mpsc::Sender;
-use std::sync::{RwLock};
-use crate::server_logger::Event;
-use crate::server_logger::Event::{ErrorEvent, Information};
-use chrono::{Local, Utc};
-use common::errors::Error::*;
 
-fn generate_infrastructure(snapshot_file_path: Option<String>) -> Result< Arc<RwLock<Infrastructure>>, common::errors::Error> {
+fn generate_infrastructure(
+    snapshot_file_path: Option<String>,
+) -> Result<Arc<RwLock<Infrastructure>>, common::errors::Error> {
     let file_path = match snapshot_file_path {
         Some(file_path) => file_path,
-        None => return Err(PathNotConfigured)
+        None => return Err(PathNotConfigured),
     };
     let mut file = match File::open(&file_path) {
         Ok(file) => file,
-        Err(_) => return Err(InvalidPath)
+        Err(_) => return Err(InvalidPath),
     };
     let infrastructure = Infrastructure::load(&mut file)?;
 
     Ok(Arc::new(RwLock::new(infrastructure)))
 }
 
-fn backup_database( database: Arc<RwLock<Infrastructure>>,logger_sender: Sender<Event> ) {
-
+fn backup_database(database: Arc<RwLock<Infrastructure>>, logger_sender: Sender<Event>) {
     loop {
         let time = Local::now();
         let formatted_time = time.format("%Y-%m-%d %H:%M:%S").to_string();
         thread::sleep(std::time::Duration::from_secs(3600));
-        let file_path = format!("{}.bkp",formatted_time.clone());
-        let mut file = match File::create(&file_path){
+        let file_path = format!("{}.bkp", formatted_time.clone());
+        let mut file = match File::create(&file_path) {
             Ok(file) => file,
-            Err(_) =>  {
-                _ = logger_sender.send(Event::ErrorEvent("Could not create file, database is not being backed up".to_string()));
+            Err(_) => {
+                _ = logger_sender.send(Event::ErrorEvent(
+                    "Could not create file, database is not being backed up".to_string(),
+                ));
                 break;
             }
         };
@@ -53,35 +62,44 @@ fn backup_database( database: Arc<RwLock<Infrastructure>>,logger_sender: Sender<
             let database_lock = database.read().unwrap();
             let result = database_lock.dump(&mut file);
             match result {
-                Ok(_) => _ =logger_sender.send(Information(format!("Snapshot created successfully at {}", formatted_time))),
-                Err(error) => _ = logger_sender.send(Event::ErrorEvent(error.to_string()))
+                Ok(_) => {
+                    _ = logger_sender.send(Information(format!(
+                        "Snapshot created successfully at {}",
+                        formatted_time
+                    )))
+                }
+                Err(error) => _ = logger_sender.send(Event::ErrorEvent(error.to_string())),
             }
-
         }
-
-
     }
 }
 
 pub fn start(cfg_path: &str) -> Result<(), String> {
     let config = Config::load(cfg_path)?;
-    let mut logger = ServerLogger::new(config.log_file.clone(),1);
+    let mut logger = ServerLogger::new(config.log_file.clone(), 1);
     let logger_sender = logger.get_sender();
     thread::spawn(move || {
         logger.listen();
     });
-    let mut database = match generate_infrastructure(config.snapshot_file){
+    let database = match generate_infrastructure(config.snapshot_file) {
         Ok(database) => database,
-        Err(error) => {
-            _ = logger_sender.send(ErrorEvent("Could not load infrastructure from database".to_string()));
+        Err(_) => {
+            _ = logger_sender.send(ErrorEvent(
+                "Could not load infrastructure from database".to_string(),
+            ));
             Arc::new(RwLock::new(Infrastructure::new()))
         }
     };
+    let db_clone = database.clone();
+    let sender = logger_sender.clone();
+    thread::spawn(move || {
+        backup_database(db_clone, sender);
+    });
 
     //let logger = Arc::new(FileLogger::new(config.log_file.clone()));
     let addr = format!("0.0.0.0:{}", config.port);
-    let listener = TcpListener::bind(&addr)
-        .map_err(|e| format!("Error al bindear {}: {}", addr, e))?;
+    let listener =
+        TcpListener::bind(&addr).map_err(|e| format!("Error al bindear {}: {}", addr, e))?;
     //logger.info(&format!("Server listening on {}", addr));
     _ = logger_sender.send(Information(format!("Server listening on {}", addr)));
     let cmd_table = Arc::new(build_command_table());
@@ -108,30 +126,28 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
                 let cnt_cl = counter.clone();
 
                 thread::spawn(move || {
-                    handle_client(stream, id, logger_cl, cmd_cl, ps_cl, reg_cl,db);
+                    handle_client(stream, id, logger_cl, cmd_cl, ps_cl, reg_cl, db);
                     cnt_cl.fetch_sub(1, Ordering::Relaxed);
                 });
             }
-            Err(e) => _ = logger_sender.send(Event::ErrorEvent(format!("Error accept: {}", e)))//logger.error(&format!("Error accept: {}", e)),
+            Err(e) => _ = logger_sender.send(Event::ErrorEvent(format!("Error accept: {}", e))), //logger.error(&format!("Error accept: {}", e)),
         }
     }
     Ok(())
 }
 
-fn handle_client<'a>(
+fn handle_client(
     mut stream: TcpStream,
     client_id: usize,
     logger: Sender<Event>,
     cmd_table: Arc<HashMap<String, CommandHandler>>,
     ps_table: Arc<HashMap<String, PubSubHandler>>,
     registry: Arc<PubSubRegistry>,
-    db: Arc<RwLock<Infrastructure>>
+    db: Arc<RwLock<Infrastructure>>,
 ) {
     let (pub_tx, pub_rx) = mpsc::channel::<String>();
     let mut my_channels = Vec::new();
     let mut my_patterns = Vec::new();
-
-
 
     {
         let mut writer = stream.try_clone().unwrap();
@@ -150,7 +166,8 @@ fn handle_client<'a>(
         match stream.read(&mut tmp) {
             Ok(0) => {
                 _ = logger.send(Information(format!("Client {} disconnected", client_id)));
-                break}, // cliente desconectó
+                break;
+            } // cliente desconectó
             Ok(n) => {
                 buffer.extend_from_slice(&tmp[..n]);
                 while let Ok(Some(elem)) = parse_element(&mut buffer) {
@@ -184,7 +201,10 @@ fn handle_client<'a>(
                     let out = serialize_element(&reply);
                     if let Err(e) = stream.write_all(out.as_bytes()) {
                         //logger.error(&format!("Client {} write error: {}", client_id, e));
-                        _ = logger.send(Event::ErrorEvent(format!("Client {} write error: {}", client_id, e)));
+                        _ = logger.send(Event::ErrorEvent(format!(
+                            "Client {} write error: {}",
+                            client_id, e
+                        )));
                         return;
                     }
                 }
@@ -197,5 +217,3 @@ fn handle_client<'a>(
         }
     }
 }
-
-

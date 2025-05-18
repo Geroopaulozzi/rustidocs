@@ -3,9 +3,7 @@ use common::element::Element;
 use rand::prelude::*;
 use rand::seq::IteratorRandom;
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex, RwLock};
-
-
+use std::sync::{Arc, RwLock};
 
 /// SADD key member
 /// Agrega miembro al conjunto. Devuelve Integer(cantidad de elementos agregados).
@@ -101,7 +99,7 @@ pub fn handle_smembers(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> El
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
-    let mut database = infra.read().unwrap();
+    let database = infra.read().unwrap();
     match database.get(key) {
         Some(Element::Set(set)) => Element::Set(set.clone()),
         Some(_) => Element::ErrorType(
@@ -162,7 +160,7 @@ pub fn handle_scard(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Eleme
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
-    let mut database = infra.read().unwrap();
+    let database = infra.read().unwrap();
     match database.get(key) {
         Some(Element::Set(set)) => Element::Integer(set.len() as i32),
         Some(_) => Element::ErrorType(
@@ -510,7 +508,7 @@ mod tests {
             make_element("b"),
             make_element("c"),
         ]);
-        let res = handle_sunion(&args,  infra.clone());
+        let res = handle_sunion(&args, infra.clone());
         if let Element::Set(set) = res {
             let mut exp = HashSet::new();
             exp.insert(make_element("1"));
@@ -637,7 +635,7 @@ mod tests {
 
     #[test]
     fn test_spop_with_count_and_state() {
-        let mut infra =  Arc::new(RwLock::new(Infrastructure::new()));
+        let mut infra = Arc::new(RwLock::new(Infrastructure::new()));
         let _ = handle_sadd(
             &Element::List(vec![
                 make_element("SADD"),
