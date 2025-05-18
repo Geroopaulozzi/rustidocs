@@ -259,7 +259,7 @@ fn test_handle_mset_type_error() {
         make_element("y"),
         make_element("z"),
     ]);
-    let mut db = Arc::new(RwLock::new(Infrastructure::new()));
+    let db = Arc::new(RwLock::new(Infrastructure::new()));
     let res = handle_mset(&args, db);
     assert!(matches!(res, Element::ErrorType(_)));
 }

@@ -455,7 +455,7 @@ mod tests {
 
     #[test]
     fn test_sismember() {
-        let mut infra = Arc::new(RwLock::new(Infrastructure::new()));
+        let infra = Arc::new(RwLock::new(Infrastructure::new()));
         let _ = handle_sadd(
             &Element::List(vec![
                 make_element("SADD"),
@@ -480,7 +480,7 @@ mod tests {
 
     #[test]
     fn test_sunion_multiple_sets() {
-        let mut infra = Arc::new(RwLock::new(Infrastructure::new()));
+        let infra = Arc::new(RwLock::new(Infrastructure::new()));
 
         // Conjuntos: a={1,2}, b={2,3}, c no existe
         let _ = handle_sadd(
@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn test_sinter_with_empty_and_missing() {
-        let mut infra = Arc::new(RwLock::new(Infrastructure::new()));
+        let infra = Arc::new(RwLock::new(Infrastructure::new()));
         // a={x,y}, b={y,z}, c empty
         let _ = handle_sadd(
             &Element::List(vec![
@@ -542,7 +542,7 @@ mod tests {
             ]),
             infra.clone(),
         );
-        let mut database = infra.read().unwrap();
+        let mut database = infra.write().unwrap();
         database.insert("c".into(), Element::Set(HashSet::new()));
 
         let args = Element::List(vec![
@@ -562,7 +562,7 @@ mod tests {
 
     #[test]
     fn test_sdiff_various() {
-        let mut infra = Arc::new(RwLock::new(Infrastructure::new()));
+        let infra = Arc::new(RwLock::new(Infrastructure::new()));
         let _ = handle_sadd(
             &Element::List(vec![
                 make_element("SADD"),
@@ -610,8 +610,8 @@ mod tests {
 
     #[test]
     fn test_spop_single_and_removal() {
-        let mut db = Arc::new(RwLock::new(Infrastructure::new()));
-        let mut infra = db.write().unwrap();
+        let db = Arc::new(RwLock::new(Infrastructure::new()));
+        let infra = db.write().unwrap();
         let _ = handle_sadd(
             &Element::List(vec![
                 make_element("SADD"),
@@ -635,7 +635,7 @@ mod tests {
 
     #[test]
     fn test_spop_with_count_and_state() {
-        let mut infra = Arc::new(RwLock::new(Infrastructure::new()));
+        let infra = Arc::new(RwLock::new(Infrastructure::new()));
         let _ = handle_sadd(
             &Element::List(vec![
                 make_element("SADD"),
@@ -675,7 +675,7 @@ mod tests {
 
     #[test]
     fn test_spop_empty_and_nonexistent() {
-        let mut infra = Arc::new(RwLock::new(Infrastructure::new()));
+        let infra = Arc::new(RwLock::new(Infrastructure::new()));
         // inexistente
         let args1 = Element::List(vec![make_element("SPOP"), make_element("nx")]);
         let res1 = handle_spop(&args1, infra.clone());
