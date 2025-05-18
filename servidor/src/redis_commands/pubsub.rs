@@ -6,8 +6,6 @@ use std::{
     sync::{Mutex, mpsc},
 };
 use std::sync::{Arc, RwLock};
-use common::element::Element;
-use common::serializer::serialize_element;
 
 type Subscribers = Vec<(usize, mpsc::Sender<String>)>;
 type SubscriptionMap = Mutex<HashMap<String, Subscribers>>;

@@ -2,8 +2,7 @@ use crate::infrastructure::Infrastructure;
 use common::element::Element;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
-use common::element::Element;
-use crate::infrastructure::Infrastructure;
+
 
 pub type CommandHandler = fn(&Element, Arc<RwLock<Infrastructure>> ) -> Element;
 

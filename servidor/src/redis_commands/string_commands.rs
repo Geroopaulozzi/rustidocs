@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex, RwLock};
 use common::element::Element;
+use crate::infrastructure::Infrastructure;
 
 pub fn handle_ping(args: &Element, _db: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
@@ -73,7 +74,7 @@ pub fn handle_del(args: &Element, db: Arc<RwLock<Infrastructure>>) -> Element {
 
 /// GETSET key value
 /// Asigna `value` a `key` y devuelve el valor anterior (o nil si no existía).
-pub fn handle_getset(args: &Element, db: &mut Infrastructure) -> Element {
+pub fn handle_getset(args: &Element, db: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
         Element::List(items) if items.len() == 3 => {
             // Extraer key y new_value
@@ -88,7 +89,8 @@ pub fn handle_getset(args: &Element, db: &mut Infrastructure) -> Element {
                 return Element::ErrorType("ERR value must be a string".into());
             };
             // Obtener old_value
-            let old = match db.get(&key) {
+            let mut database = db.write().unwrap();
+            let old = match database.get(&key) {
                 Some(Element::RedisString(s)) => Element::RedisString(s.clone()),
                 Some(_) => {
                     return Element::ErrorType(
@@ -98,7 +100,7 @@ pub fn handle_getset(args: &Element, db: &mut Infrastructure) -> Element {
                 None => Element::Binary(Vec::new()), // nil
             };
             // Set nuevo
-            db.insert(key, Element::RedisString(new_val));
+            database.insert(key, Element::RedisString(new_val));
             old
         }
         Element::List(_) => Element::ErrorType("ERR wrong number of args for GETSET".into()),
@@ -108,7 +110,7 @@ pub fn handle_getset(args: &Element, db: &mut Infrastructure) -> Element {
 
 /// STRLEN key
 /// Devuelve la longitud del string almacenado en `key`, o 0 si no existe.
-pub fn handle_strlen(args: &Element, db: &mut Infrastructure) -> Element {
+pub fn handle_strlen(args: &Element, db: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
         Element::List(items) if items.len() == 2 => {
             let key = if let Element::RedisString(k) = &items[1] {
@@ -116,7 +118,8 @@ pub fn handle_strlen(args: &Element, db: &mut Infrastructure) -> Element {
             } else {
                 return Element::ErrorType("ERR key must be a string".into());
             };
-            match db.get(key) {
+            let database = db.read().unwrap();
+            match database.get(key) {
                 Some(Element::RedisString(s)) => Element::Integer(s.len() as i32),
                 Some(_) => Element::ErrorType(
                     "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
@@ -131,13 +134,14 @@ pub fn handle_strlen(args: &Element, db: &mut Infrastructure) -> Element {
 
 /// MGET key [key ...]
 /// Devuelve una List con los valores de todas las claves (nil para inexistentes).
-pub fn handle_mget(args: &Element, db: &mut Infrastructure) -> Element {
+pub fn handle_mget(args: &Element, db: Arc<RwLock<Infrastructure>>) -> Element {
+    let database = db.read().unwrap();
     match args {
         Element::List(items) if items.len() >= 2 => {
             let mut out = Vec::with_capacity(items.len() - 1);
             for key_el in &items[1..] {
                 if let Element::RedisString(k) = key_el {
-                    match db.get(k) {
+                    match database.get(k) {
                         Some(Element::RedisString(s)) => out.push(Element::RedisString(s.clone())),
                         Some(_) => out.push(Element::ErrorType("WRONGTYPE".into())),
                         None => out.push(Element::Binary(Vec::new())),
@@ -155,7 +159,8 @@ pub fn handle_mget(args: &Element, db: &mut Infrastructure) -> Element {
 
 /// MSET key value [key value ...]
 /// Establece múltiples claves. Devuelve "OK" al final.
-pub fn handle_mset(args: &Element, db: &mut Infrastructure) -> Element {
+pub fn handle_mset(args: &Element, db: Arc<RwLock<Infrastructure>>) -> Element {
+    let mut database = db.write().unwrap();
     match args {
         Element::List(items) if items.len() >= 3 && items.len() % 2 == 1 => {
             let mut i = 1;
@@ -168,7 +173,7 @@ pub fn handle_mset(args: &Element, db: &mut Infrastructure) -> Element {
                 };
                 // value must be string
                 if let Element::RedisString(v) = &items[i + 1] {
-                    db.insert(key, Element::RedisString(v.clone()));
+                    database.insert(key, Element::RedisString(v.clone()));
                 } else {
                     return Element::ErrorType("ERR value must be a string".into());
                 }

@@ -2,7 +2,6 @@ use common::element::Element;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::{ fmt, fs::File};
-use common::element::Element;
 use common::errors::*;
 use common::errors::Error::{CouldntReadFile, CouldntWriteFile, StringCouldntBeParsed};
 

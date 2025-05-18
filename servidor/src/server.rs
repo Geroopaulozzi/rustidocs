@@ -15,11 +15,11 @@ use std::{
 use std::fs::File;
 use std::path::Path;
 use std::sync::mpsc::Sender;
-use std::sync::{Mutex, RwLock};
+use std::sync::{RwLock};
 use crate::server_logger::Event;
 use crate::server_logger::Event::{ErrorEvent, Information};
 use chrono::{Local, Utc};
-use common::errors::Error::{CouldntReadFile, InvalidPath, PathNotConfigured};
+use common::errors::Error::*;
 
 fn generate_infrastructure(snapshot_file_path: Option<String>) -> Result< Arc<RwLock<Infrastructure>>, common::errors::Error> {
     let file_path = match snapshot_file_path {
