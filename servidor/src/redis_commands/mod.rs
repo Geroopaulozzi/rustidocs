@@ -1,8 +1,9 @@
 use crate::infrastructure::Infrastructure;
 use common::element::Element;
 use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
 
-pub type CommandHandler = fn(&Element, &mut Infrastructure) -> Element;
+pub type CommandHandler = fn(&Element, Arc<RwLock<Infrastructure>>) -> Element;
 
 pub mod list_commands;
 pub mod pubsub;

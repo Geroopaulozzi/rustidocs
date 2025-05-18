@@ -1,7 +1,12 @@
 use common::element::Element;
+use common::errors::Error::{CouldntReadFile, CouldntWriteFile, StringCouldntBeParsed};
+use common::errors::*;
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Read, Write};
 
 /// Almacén en memoria que soporta strings, lists, sets, etc.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Infrastructure {
     dict: HashMap<String, Element>,
 }
@@ -77,10 +82,76 @@ impl Infrastructure {
         }
         Vec::new()
     }
+
+    pub fn dump(&self, file: &mut File) -> Result<(), Error> {
+        let length = self.dict.len() as u32;
+        file.write(&length.to_le_bytes())
+            .map_err(|_| CouldntWriteFile)?;
+        for (key, value) in &self.dict {
+            let key_length = (key.len() as u32).to_le_bytes();
+            file.write(&key_length).map_err(|_| CouldntWriteFile)?;
+            file.write(key.as_bytes()).map_err(|_| CouldntWriteFile)?;
+            value.dump(file).map_err(|_| CouldntWriteFile)?;
+        }
+        Ok(())
+    }
+
+    pub fn load(file: &mut File) -> Result<Infrastructure, common::errors::Error> {
+        let mut dict = HashMap::new();
+        let mut length_buffer = [0u8; 4];
+        file.read_exact(&mut length_buffer)
+            .map_err(|_| CouldntReadFile)?;
+        let length = u32::from_le_bytes(length_buffer);
+        for _ in 0..length {
+            let mut length_buffer = [0u8; 4];
+            file.read_exact(&mut length_buffer)
+                .map_err(|_| CouldntReadFile)?;
+            let key_length = u32::from_le_bytes(length_buffer);
+            let mut key_buffer = vec![0u8; key_length as usize];
+            file.read_exact(&mut key_buffer)
+                .map_err(|_| CouldntReadFile)?;
+            let key = String::from_utf8(key_buffer).map_err(|_| StringCouldntBeParsed)?;
+            let value = Element::load(file)?;
+            dict.insert(key, value);
+        }
+        Ok(Infrastructure { dict })
+    }
 }
 
 impl Default for Infrastructure {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use common::element::Element::RedisString;
+    #[test]
+    fn dump_read_infraestructure_varied() {
+        let mut file = File::create("/tmp/dump_read_infraestructure_varied").unwrap();
+        let mut readable_file = File::open("/tmp/dump_read_infraestructure_varied").unwrap();
+        let string = Element::RedisString("hello".to_string());
+        let integer = Element::Integer(1);
+        let integers = Element::List(vec![
+            Element::Integer(32i32),
+            Element::Integer(64i32),
+            Element::Integer(128i32),
+        ]);
+        let strings = Element::List(vec![
+            RedisString("hola1".to_string()),
+            RedisString("hola2".to_string()),
+            RedisString("hola3".to_string()),
+        ]);
+        let mut infrastructure = Infrastructure::new();
+        infrastructure.insert(String::from("hello"), string);
+        infrastructure.insert("integer".to_string(), integer);
+        infrastructure.insert(String::from("integers"), integers);
+        infrastructure.insert(String::from("strings"), strings);
+        infrastructure.dump(&mut file).unwrap();
+
+        let loaded_infraestructure = Infrastructure::load(&mut readable_file).unwrap();
+        assert_eq!(loaded_infraestructure, infrastructure);
     }
 }

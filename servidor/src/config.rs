@@ -9,6 +9,7 @@ pub struct Config {
     /// Puerto TCP para escuchar.
     pub port: u16,
     pub log_file: String,
+    pub snapshot_file: Option<String>,
 }
 
 impl Config {
@@ -36,6 +37,12 @@ impl Config {
             .get("logfile")
             .cloned()
             .ok_or("`logfile` no especificado en config".to_string())?;
-        Ok(Config { port, log_file })
+        let snapshot_file = map.get("snapshotfile").cloned();
+
+        Ok(Config {
+            port,
+            log_file,
+            snapshot_file,
+        })
     }
 }

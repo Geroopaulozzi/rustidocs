@@ -1,36 +1,25 @@
-use common::{element::Element, errors};
-use std::fmt;
+use common::errors;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::sync::mpsc::{Receiver, Sender, channel};
-pub enum Operation {
-    Insertion(Element),
-    Deletion(Element),
-    Get(Element),
+pub enum Event {
+    Information(String),
+    ErrorEvent(String),
     Kill,
 }
-impl fmt::Display for Operation {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            Operation::Insertion(x) => write!(f, "Insertion({})", x),
-            Operation::Deletion(x) => write!(f, "Deletion({})", x),
-            Operation::Get(x) => write!(f, "Get({})", x),
-            Operation::Kill => write!(f, "Kill Logger"),
-        }
-    }
-}
+
 pub struct ServerLogger {
-    buffer: Vec<Operation>,
-    receiver: Receiver<Operation>,
-    sender: Sender<Operation>,
+    buffer: Vec<Event>,
+    receiver: Receiver<Event>,
+    sender: Sender<Event>,
     log_file: String,
     log_amount_to_flush: usize,
 }
 
 impl ServerLogger {
     pub fn new(log_file: String, log_amount_to_flush: usize) -> ServerLogger {
-        let (sender, receiver): (Sender<Operation>, Receiver<Operation>) = channel();
-        let buffer: Vec<Operation> = Vec::new();
+        let (sender, receiver): (Sender<Event>, Receiver<Event>) = channel();
+        let buffer: Vec<Event> = Vec::new();
         ServerLogger {
             buffer,
             receiver,
@@ -40,7 +29,7 @@ impl ServerLogger {
         }
     }
 
-    pub fn get_sender(&self) -> Sender<Operation> {
+    pub fn get_sender(&self) -> Sender<Event> {
         self.sender.clone()
     }
 
@@ -53,17 +42,24 @@ impl ServerLogger {
             Ok(opened_file) => opened_file,
             Err(_) => return Err(errors::Error::CouldntOpenFile),
         };
-        while let Some(operation) = self.buffer.pop() {
-            match writeln!(file, "{}", operation) {
-                Ok(_) => (),
-                Err(_) => return Err(errors::Error::CouldntWriteFile),
+        while let Some(event) = self.buffer.pop() {
+            match event {
+                Event::Information(msg) => match writeln!(file, "[INFO] {}", msg) {
+                    Ok(_) => (),
+                    Err(_) => return Err(errors::Error::CouldntWriteFile),
+                },
+                Event::ErrorEvent(msg) => match writeln!(file, "[ERROR] {}", msg) {
+                    Ok(_) => (),
+                    Err(_) => return Err(errors::Error::CouldntWriteFile),
+                },
+                Event::Kill => {}
             }
         }
         Ok(())
     }
     pub fn listen(&mut self) {
         loop {
-            let operation = match self.receiver.recv() {
+            let event = match self.receiver.recv() {
                 Ok(operation) => operation,
                 Err(_) => {
                     let _ = OpenOptions::new()
@@ -76,10 +72,10 @@ impl ServerLogger {
                     break;
                 }
             };
-            match operation {
-                Operation::Kill => break,
+            match event {
+                Event::Kill => break,
                 _ => {
-                    self.buffer.push(operation);
+                    self.buffer.push(event);
 
                     if self.buffer.len() >= self.log_amount_to_flush {
                         match self.flush_log() {
@@ -98,40 +94,57 @@ impl ServerLogger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use common::element::Element;
+    use crate::server_logger::Event::{Information, Kill};
     use std::fs;
     use std::fs::File;
     use std::io::Read;
     #[test]
-    fn test_server_logger() {
+    fn test_server_logger_information() {
+        use std::path::Path;
         use std::thread;
-        fs::remove_file("logs.txt").unwrap();
-        let mut server_logger = ServerLogger::new("logs.txt".to_string(), 3);
+        let path = Path::new("/tmp/test_server_logger.log");
+        if path.exists() {
+            fs::remove_file("/tmp/test_server_logger1.log").unwrap();
+        }
+        let mut server_logger = ServerLogger::new("/tmp/test_server_logger1.log".to_string(), 1);
         let sender = server_logger.get_sender();
 
-        let element1 = Element::RedisString("element1".to_string());
-        let element2 = Element::Integer(32);
-        let element3 = Element::List(vec![element1.clone(), element2.clone()]);
-
-        let operation1 = Operation::Insertion(element1.clone());
-        let operation2 = Operation::Deletion(element2.clone());
-        let operation3 = Operation::Get(element3.clone());
         let child = thread::spawn(move || {
             server_logger.listen();
         });
-        sender.send(operation1).unwrap();
-        sender.send(operation2).unwrap();
-        sender.send(operation3).unwrap();
-        sender.send(Operation::Kill).unwrap();
+        _ = sender.send(Information("Information Log".to_string()));
+        _ = sender.send(Kill);
         child.join().unwrap();
 
-        let mut log_file = File::open("logs.txt").unwrap();
+        let mut log_file = File::open("/tmp/test_server_logger1.log").unwrap();
         let mut saved_log = String::new();
 
         log_file.read_to_string(&mut saved_log).unwrap();
-        assert_eq!(
-            saved_log,
-            "Get([element1, 32])\nDeletion(32)\nInsertion(element1)\n".to_string()
-        );
+        assert_eq!(saved_log, "[INFO] Information Log\n");
+    }
+
+    #[test]
+    fn test_server_logger_error() {
+        use std::path::Path;
+        use std::thread;
+        let path = Path::new("/tmp/test_server_logger2.log");
+        if path.exists() {
+            fs::remove_file("/tmp/test_server_logger2.log").unwrap();
+        }
+        let mut server_logger = ServerLogger::new("/tmp/test_server_logger2.log".to_string(), 1);
+        let sender = server_logger.get_sender();
+
+        let child = thread::spawn(move || {
+            server_logger.listen();
+        });
+        _ = sender.send(Event::ErrorEvent("Error Log".to_string()));
+        _ = sender.send(Kill);
+        child.join().unwrap();
+
+        let mut log_file = File::open("/tmp/test_server_logger2.log").unwrap();
+        let mut saved_log = String::new();
+
+        log_file.read_to_string(&mut saved_log).unwrap();
+        assert_eq!(saved_log, "[ERROR] Error Log\n");
     }
 }
