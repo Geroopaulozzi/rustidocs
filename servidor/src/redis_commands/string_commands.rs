@@ -1,6 +1,17 @@
+//! Comandos de tipo string de Redis implementados en Rust.
+//!
+//! Incluye comandos: `PING`, `GET`, `SET`, `DEL`, `GETSET`, `STRLEN`, `MGET`, `MSET`.
+
 use crate::infrastructure::Infrastructure;
 use common::element::Element;
 
+/// `PING [message]`
+///
+/// Devuelve `PONG` si no hay argumentos, o el argumento si existe.
+///
+/// # Ejemplos
+/// - `PING` → `PONG`
+/// - `PING hola` → `hola`
 pub fn handle_ping(args: &Element, _db: &mut Infrastructure) -> Element {
     match args {
         Element::List(items) => match items.len() {
@@ -18,6 +29,13 @@ pub fn handle_ping(args: &Element, _db: &mut Infrastructure) -> Element {
     }
 }
 
+/// `SET key value`
+///
+/// Asigna el valor dado a la clave especificada.
+///
+/// # Retorna
+/// - `OK` si la operación fue exitosa.
+/// - Error si los argumentos no son strings.
 pub fn handle_set(args: &Element, db: &mut Infrastructure) -> Element {
     match args {
         Element::List(items) if items.len() == 3 => {
@@ -33,6 +51,14 @@ pub fn handle_set(args: &Element, db: &mut Infrastructure) -> Element {
     }
 }
 
+/// `GET key`
+///
+/// Recupera el valor asociado a la clave.
+///
+/// # Retorna
+/// - El valor si existe y es un string.
+/// - `Binary(Vec::new())` si no existe.
+/// - Error si no es un string.
 pub fn handle_get(args: &Element, db: &mut Infrastructure) -> Element {
     match args {
         Element::List(items) if items.len() == 2 => {
@@ -51,6 +77,13 @@ pub fn handle_get(args: &Element, db: &mut Infrastructure) -> Element {
     }
 }
 
+/// `DEL key`
+///
+/// Elimina la clave si existe.
+///
+/// # Retorna
+/// - `Integer(1)` si se eliminó.
+/// - `Integer(0)` si no existía.
 pub fn handle_del(args: &Element, db: &mut Infrastructure) -> Element {
     match args {
         Element::List(items) if items.len() == 2 => {
@@ -66,12 +99,15 @@ pub fn handle_del(args: &Element, db: &mut Infrastructure) -> Element {
     }
 }
 
-/// GETSET key value
-/// Asigna `value` a `key` y devuelve el valor anterior (o nil si no existía).
+/// `GETSET key value`
+///
+/// Asigna el nuevo valor a `key` y devuelve el anterior.
+///
+/// # Retorna
+/// - Valor anterior (o nil si no existía).
 pub fn handle_getset(args: &Element, db: &mut Infrastructure) -> Element {
     match args {
         Element::List(items) if items.len() == 3 => {
-            // Extraer key y new_value
             let key = if let Element::RedisString(k) = &items[1] {
                 k.clone()
             } else {
@@ -82,7 +118,6 @@ pub fn handle_getset(args: &Element, db: &mut Infrastructure) -> Element {
             } else {
                 return Element::ErrorType("ERR value must be a string".into());
             };
-            // Obtener old_value
             let old = match db.get(&key) {
                 Some(Element::RedisString(s)) => Element::RedisString(s.clone()),
                 Some(_) => {
@@ -90,9 +125,8 @@ pub fn handle_getset(args: &Element, db: &mut Infrastructure) -> Element {
                         "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
                     );
                 }
-                None => Element::Binary(Vec::new()), // nil
+                None => Element::Binary(Vec::new()),
             };
-            // Set nuevo
             db.insert(key, Element::RedisString(new_val));
             old
         }
@@ -101,8 +135,13 @@ pub fn handle_getset(args: &Element, db: &mut Infrastructure) -> Element {
     }
 }
 
-/// STRLEN key
-/// Devuelve la longitud del string almacenado en `key`, o 0 si no existe.
+/// `STRLEN key`
+///
+/// Devuelve la longitud del string asociado a `key`.
+///
+/// # Retorna
+/// - `Integer(n)` con la longitud.
+/// - `0` si la clave no existe.
 pub fn handle_strlen(args: &Element, db: &mut Infrastructure) -> Element {
     match args {
         Element::List(items) if items.len() == 2 => {
@@ -124,8 +163,13 @@ pub fn handle_strlen(args: &Element, db: &mut Infrastructure) -> Element {
     }
 }
 
-/// MGET key [key ...]
-/// Devuelve una List con los valores de todas las claves (nil para inexistentes).
+/// `MGET key [key ...]`
+///
+/// Recupera múltiples claves a la vez.
+///
+/// # Retorna
+/// - `List` con cada valor o `nil` si no existe.
+/// - Error si alguna clave no es string.
 pub fn handle_mget(args: &Element, db: &mut Infrastructure) -> Element {
     match args {
         Element::List(items) if items.len() >= 2 => {
@@ -148,20 +192,23 @@ pub fn handle_mget(args: &Element, db: &mut Infrastructure) -> Element {
     }
 }
 
-/// MSET key value [key value ...]
-/// Establece múltiples claves. Devuelve "OK" al final.
+/// `MSET key value [key value ...]`
+///
+/// Asigna múltiples pares clave/valor.
+///
+/// # Retorna
+/// - `OK` si todos se asignaron correctamente.
+/// - Error si alguna clave o valor no es string.
 pub fn handle_mset(args: &Element, db: &mut Infrastructure) -> Element {
     match args {
         Element::List(items) if items.len() >= 3 && items.len() % 2 == 1 => {
             let mut i = 1;
             while i + 1 < items.len() {
-                // key must be string
                 let key = if let Element::RedisString(k) = &items[i] {
                     k.clone()
                 } else {
                     return Element::ErrorType("ERR key must be a string".into());
                 };
-                // value must be string
                 if let Element::RedisString(v) = &items[i + 1] {
                     db.insert(key, Element::RedisString(v.clone()));
                 } else {

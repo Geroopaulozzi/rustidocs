@@ -1,3 +1,10 @@
+//! Módulo que implementa la funcionalidad de Pub/Sub del servidor Redis.
+//!
+//! Permite que clientes se suscriban a canales o patrones, y que otros clientes
+//! publiquen mensajes a esos canales. Los mensajes se distribuyen a través de
+//! `mpsc::Sender` por cliente. El sistema soporta tanto suscripción directa
+//! (`SUBSCRIBE`) como patrones (`PSUBSCRIBE`).
+
 use crate::infrastructure::Infrastructure;
 use common::element::Element;
 use common::serializer::serialize_element;
@@ -9,6 +16,10 @@ use std::{
 type Subscribers = Vec<(usize, mpsc::Sender<String>)>;
 type SubscriptionMap = Mutex<HashMap<String, Subscribers>>;
 
+/// Verifica si un patrón simple (con '*') coincide con un canal dado.
+///
+/// Esta función implementa coincidencia básica tipo wildcard (`*`) para
+/// patrones como `"doc:*"` o `"user:*:edit"`.
 fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
     if pattern == "*" {
         return true;
@@ -41,13 +52,19 @@ fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
     true
 }
 
-/// Registro de suscripciones Pub/Sub con canales y patrones.
+/// Registro central de suscripciones Pub/Sub.
+///
+/// Almacena suscripciones por canal y por patrón, permitiendo que múltiples
+/// clientes escuchen mensajes publicados por otros clientes.
 pub struct PubSubRegistry {
+    /// Mapa de canal → lista de (client_id, sender)
     pub channels: SubscriptionMap,
+    /// Mapa de patrón → lista de (client_id, sender)
     pub patterns: SubscriptionMap,
 }
 
 impl PubSubRegistry {
+    /// Crea una nueva instancia del registro.
     pub fn new() -> Self {
         Self {
             channels: Mutex::new(HashMap::new()),
@@ -55,6 +72,7 @@ impl PubSubRegistry {
         }
     }
 
+    /// Suscribe un cliente a un canal específico.
     pub fn subscribe(&self, channel: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
         let mut ch = self.channels.lock().unwrap();
         let entry = ch.entry(channel.to_string()).or_default();
@@ -62,6 +80,7 @@ impl PubSubRegistry {
         entry.len() as i32
     }
 
+    /// Desuscribe un cliente de un canal.
     pub fn unsubscribe(&self, channel: &str, client_id: usize) -> i32 {
         let mut ch = self.channels.lock().unwrap();
         if let Some(entry) = ch.get_mut(channel) {
@@ -72,6 +91,7 @@ impl PubSubRegistry {
         }
     }
 
+    /// Suscribe un cliente a un patrón.
     pub fn psubscribe(&self, pattern: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
         let mut pat = self.patterns.lock().unwrap();
         let entry = pat.entry(pattern.to_string()).or_default();
@@ -79,6 +99,7 @@ impl PubSubRegistry {
         entry.len() as i32
     }
 
+    /// Desuscribe un cliente de un patrón.
     pub fn punsubscribe(&self, pattern: &str, client_id: usize) -> i32 {
         let mut pat = self.patterns.lock().unwrap();
         if let Some(entry) = pat.get_mut(pattern) {
@@ -89,6 +110,12 @@ impl PubSubRegistry {
         }
     }
 
+    /// Publica un mensaje a un canal.
+    ///
+    /// El mensaje se serializa al formato RESP y se envía a todos los `Sender`
+    /// registrados en ese canal o en patrones que coincidan.
+    ///
+    /// Retorna la cantidad de clientes que recibieron el mensaje.
     pub fn publish(&self, channel: &str, message: &str) -> i32 {
         let payload = Element::List(vec![
             Element::RedisString("message".into()),
@@ -120,7 +147,7 @@ impl PubSubRegistry {
                 }
             }
         }
-        count // Cast innecesario eliminado
+        count
     }
 }
 
@@ -130,7 +157,10 @@ impl Default for PubSubRegistry {
     }
 }
 
-/// Contexto que se pasa a cada handler de Pub/Sub
+/// Contexto que se pasa a cada handler de comando Pub/Sub.
+///
+/// Incluye el ID del cliente, los canales y patrones a los que está suscripto,
+/// y el `Sender` para enviarle mensajes.
 pub struct PubSubContext<'a> {
     pub client_id: usize,
     pub pub_tx: &'a mpsc::Sender<String>,
@@ -139,10 +169,10 @@ pub struct PubSubContext<'a> {
     pub my_patterns: &'a mut Vec<String>,
 }
 
-/// Firma de los handlers de Pub/Sub
+/// Alias para definir la firma de los handlers Pub/Sub.
 pub type PubSubHandler = fn(&Element, &mut Infrastructure, &mut PubSubContext<'_>) -> Element;
 
-/// Construye la tabla de comandos Pub/Sub.
+/// Crea y retorna la tabla de comandos Pub/Sub disponibles.
 pub fn build_pubsub_table() -> HashMap<String, PubSubHandler> {
     let mut table: HashMap<String, PubSubHandler> = HashMap::new();
     table.insert("SUBSCRIBE".into(), handle_subscribe);
@@ -154,8 +184,11 @@ pub fn build_pubsub_table() -> HashMap<String, PubSubHandler> {
     table
 }
 
+// ===============================
 // HANDLERS
+// ===============================
 
+/// Handler para el comando SUBSCRIBE.
 fn handle_subscribe(
     args: &Element,
     _infra: &mut Infrastructure,
@@ -180,6 +213,7 @@ fn handle_subscribe(
     }
 }
 
+/// Handler para el comando UNSUBSCRIBE.
 fn handle_unsubscribe(
     args: &Element,
     _infra: &mut Infrastructure,
@@ -202,6 +236,7 @@ fn handle_unsubscribe(
     }
 }
 
+/// Handler para el comando PSUBSCRIBE.
 fn handle_psubscribe(
     args: &Element,
     _infra: &mut Infrastructure,
@@ -226,6 +261,7 @@ fn handle_psubscribe(
     }
 }
 
+/// Handler para el comando PUNSUBSCRIBE.
 fn handle_punsubscribe(
     args: &Element,
     _infra: &mut Infrastructure,
@@ -248,6 +284,7 @@ fn handle_punsubscribe(
     }
 }
 
+/// Handler para el comando PUBLISH.
 fn handle_publish(
     args: &Element,
     _infra: &mut Infrastructure,
@@ -264,6 +301,7 @@ fn handle_publish(
     }
 }
 
+/// Handler no implementado para el comando PUBSUB.
 fn handle_pubsub(
     _args: &Element,
     _infra: &mut Infrastructure,

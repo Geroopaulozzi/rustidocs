@@ -1,3 +1,8 @@
+//! Módulo principal del servidor.
+//!
+//! Se encarga de iniciar el servidor, aceptar conexiones entrantes, y lanzar
+//! un hilo por cliente que manejará la sesión, incluyendo comandos y suscripciones.
+
 use crate::{
     config::Config,
     infrastructure::Infrastructure,
@@ -20,6 +25,20 @@ use std::{
     thread,
 };
 
+/// Inicia el servidor TCP Redis personalizado.
+///
+/// Esta función:
+/// - Carga la configuración desde el archivo indicado (`cfg_path`)
+/// - Inicializa los recursos compartidos (logger, comandos, pubsub)
+/// - Abre un socket TCP y escucha conexiones entrantes
+/// - Por cada cliente, lanza un hilo que ejecuta `handle_client`
+///
+/// # Argumentos
+/// - `cfg_path`: Ruta al archivo `redis.conf` de configuración.
+///
+/// # Retorna
+/// - `Ok(())` si el servidor inicia correctamente.
+/// - `Err(String)` si ocurre un error al bindear el socket.
 pub fn start(cfg_path: &str) -> Result<(), String> {
     let config = Config::load(cfg_path)?;
     let logger = Arc::new(FileLogger::new(config.log_file.clone()));
@@ -61,6 +80,26 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Maneja la sesión de un cliente conectado al servidor.
+///
+/// Este hilo:
+/// - Inicializa la infraestructura del cliente (db, canal de salida, etc.)
+/// - Lanza un hilo que escribe al socket usando `write_rx`
+/// - Lanza otro hilo que reenvía mensajes Pub/Sub al canal de escritura
+/// - Entra en un bucle que lee comandos RESP del cliente, los interpreta y
+///   reenvía la respuesta por `write_tx`
+///
+/// Todos los mensajes se escriben desde un solo hilo, lo que evita condiciones
+/// de carrera y asegura que las respuestas y mensajes Pub/Sub se entreguen
+/// ordenadamente.
+///
+/// # Argumentos
+/// - `stream`: Socket TCP abierto con el cliente.
+/// - `client_id`: ID único del cliente.
+/// - `logger`: Referencia al logger compartido.
+/// - `cmd_table`: Tabla de comandos regulares (ej. `GET`, `SET`, etc.).
+/// - `ps_table`: Tabla de comandos Pub/Sub (ej. `SUBSCRIBE`, `PUBLISH`, etc.).
+/// - `registry`: Registro global de suscripciones y patrones Pub/Sub.
 fn handle_client(
     mut stream: TcpStream,
     client_id: usize,
@@ -69,28 +108,37 @@ fn handle_client(
     ps_table: Arc<HashMap<String, PubSubHandler>>,
     registry: Arc<PubSubRegistry>,
 ) {
+    let (write_tx, write_rx) = mpsc::channel::<String>();
     let (pub_tx, pub_rx) = mpsc::channel::<String>();
+
     let mut my_channels = Vec::new();
     let mut my_patterns = Vec::new();
-
     let mut db = Infrastructure::new();
 
-    {
-        let mut writer = stream.try_clone().unwrap();
-        //Receiver
-        thread::spawn(move || {
-            for msg in pub_rx {
-                let _ = writer.write_all(msg.as_bytes());
+    let mut writer = stream.try_clone().unwrap();
+    thread::spawn(move || {
+        for msg in write_rx {
+            if writer.write_all(msg.as_bytes()).is_err() {
+                break;
             }
-        });
-    }
+        }
+    });
+
+    let write_tx_pub = write_tx.clone();
+    thread::spawn(move || {
+        for msg in pub_rx {
+            if write_tx_pub.send(msg).is_err() {
+                break;
+            }
+        }
+    });
 
     let mut buffer = Vec::new();
     let mut tmp = [0u8; 512];
 
     loop {
         match stream.read(&mut tmp) {
-            Ok(0) => break, // cliente desconectó
+            Ok(0) => break,
             Ok(n) => {
                 buffer.extend_from_slice(&tmp[..n]);
                 while let Ok(Some(elem)) = parse_element(&mut buffer) {
@@ -112,7 +160,6 @@ fn handle_client(
                         my_patterns: &mut my_patterns,
                     };
 
-                    // Despacha
                     let reply = if let Some(&h) = ps_table.get(&cmd) {
                         h(&elem, &mut db, &mut ps_ctx)
                     } else if let Some(&h) = cmd_table.get(&cmd) {
@@ -122,8 +169,8 @@ fn handle_client(
                     };
 
                     let out = serialize_element(&reply);
-                    if let Err(e) = stream.write_all(out.as_bytes()) {
-                        logger.error(&format!("Client {} write error: {}", client_id, e));
+                    if let Err(e) = write_tx.send(out) {
+                        logger.error(&format!("Client {} send error: {}", client_id, e));
                         return;
                     }
                 }

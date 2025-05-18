@@ -1,14 +1,29 @@
+//! Registro y definición de comandos disponibles en el servidor tipo Redis.
+//!
+//! Este módulo expone todos los comandos válidos, agrupados por tipo (strings, listas, sets),
+//! y construye una tabla `HashMap<String, CommandHandler>` que permite despachar dinámicamente
+//! el comando solicitado por un cliente.
 use crate::infrastructure::Infrastructure;
 use common::element::Element;
 use std::collections::HashMap;
 
+/// Tipo de función que maneja un comando.
+/// Toma un `Element` con los argumentos y una referencia mutable a la base de datos.
 pub type CommandHandler = fn(&Element, &mut Infrastructure) -> Element;
 
+/// Módulo con comandos para listas (`LPUSH`, `LPOP`, `LRANGE`).
 pub mod list_commands;
+
+/// Módulo con comandos Pub/Sub (`SUBSCRIBE`, `PUBLISH`, etc.).
 pub mod pubsub;
+/// Módulo con comandos para conjuntos (`SADD`, `SREM`, etc.).
 pub mod set_commands;
+/// Módulo con comandos de strings (`SET`, `GET`, `DEL`, etc.).
 pub mod string_commands;
 
+
+/// Construye la tabla de comandos disponibles, asociando el nombre (en mayúsculas)
+/// a su handler correspondiente.
 pub fn build_command_table() -> HashMap<String, CommandHandler> {
     let mut table: HashMap<String, CommandHandler> = HashMap::new();
 

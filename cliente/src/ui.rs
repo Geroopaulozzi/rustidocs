@@ -1,3 +1,8 @@
+//! Interfaz gráfica del cliente Redis usando `egui` y `eframe`.
+//!
+//! Este módulo define el layout de la interfaz, conexión al servidor y la interacción del usuario
+//! con el cliente (entrada de comandos, log, y canales Pub/Sub).
+
 use eframe::{Frame, egui};
 use std::io::Write;
 use std::net::TcpStream;
@@ -8,10 +13,21 @@ use common::serializer::serialize_element;
 use crate::app::RedisApp;
 use crate::utils;
 
+/// Renderiza la interfaz principal del cliente.
+///
+/// - Permite conectarse a un servidor Redis TCP.
+/// - Envía comandos escritos manualmente.
+/// - Muestra logs globales y mensajes Pub/Sub por canal.
+///
+/// # Argumentos
+/// * `app` - Estado compartido del cliente.
+/// * `ctx` - Contexto de `egui`.
+/// * `_frame` - Frame actual (no se utiliza).
 pub fn render_ui(app: &mut RedisApp, ctx: &egui::Context, _frame: &mut Frame) {
     egui::CentralPanel::default().show(ctx, |ui| {
         ui.heading("Cliente Redis");
 
+        // Conexión
         if !app.connected {
             ui.horizontal(|ui| {
                 ui.label("Host:");
@@ -44,7 +60,7 @@ pub fn render_ui(app: &mut RedisApp, ctx: &egui::Context, _frame: &mut Frame) {
 
         ui.separator();
 
-        // Entrada de comandos
+        // Entrada de comando manual
         ui.horizontal(|ui| {
             ui.label("Comando:");
             ui.text_edit_singleline(&mut app.input);
@@ -60,7 +76,7 @@ pub fn render_ui(app: &mut RedisApp, ctx: &egui::Context, _frame: &mut Frame) {
 
         ui.separator();
 
-        // Log global
+        // Log global colapsable
         egui::CollapsingHeader::new("Log global")
             .default_open(false)
             .show(ui, |ui| {

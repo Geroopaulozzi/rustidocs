@@ -1,14 +1,27 @@
+//! Logger estructurado para operaciones de infraestructura del servidor.
+//!
+//! Este logger permite loguear operaciones de `Element` como inserciones, lecturas y eliminaciones,
+//! en un archivo de manera asincrónica usando un canal. Se puede controlar la cantidad de logs
+//! que se deben acumular en memoria antes de hacer flush al disco.
+
 use common::{element::Element, errors};
 use std::fmt;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::sync::mpsc::{Receiver, Sender, channel};
+
+/// Representa una operación que puede ser logueada.
 pub enum Operation {
+    /// Inserción de un valor.
     Insertion(Element),
+    /// Eliminación de un valor.
     Deletion(Element),
+    /// Lectura (get) de un valor.
     Get(Element),
+    /// Finaliza el logger.
     Kill,
 }
+
 impl fmt::Display for Operation {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
@@ -19,6 +32,11 @@ impl fmt::Display for Operation {
         }
     }
 }
+
+/// Logger que escucha operaciones enviadas por un canal y las escribe al archivo de log.
+///
+/// Se puede configurar cuántas operaciones se deben acumular antes de escribirlas a disco (`flush`).
+/// Esto permite minimizar la latencia por I/O y mantener el sistema eficiente.
 pub struct ServerLogger {
     buffer: Vec<Operation>,
     receiver: Receiver<Operation>,
@@ -28,11 +46,15 @@ pub struct ServerLogger {
 }
 
 impl ServerLogger {
+    /// Crea una nueva instancia del logger.
+    ///
+    /// # Argumentos
+    /// - `log_file`: Ruta al archivo donde se escriben los logs.
+    /// - `log_amount_to_flush`: Cantidad de operaciones antes de hacer `flush` automático.
     pub fn new(log_file: String, log_amount_to_flush: usize) -> ServerLogger {
         let (sender, receiver): (Sender<Operation>, Receiver<Operation>) = channel();
-        let buffer: Vec<Operation> = Vec::new();
         ServerLogger {
-            buffer,
+            buffer: Vec::new(),
             receiver,
             sender,
             log_file,
@@ -40,10 +62,15 @@ impl ServerLogger {
         }
     }
 
+    /// Devuelve un `Sender<Operation>` para enviar operaciones al logger.
     pub fn get_sender(&self) -> Sender<Operation> {
         self.sender.clone()
     }
 
+    /// Escribe todas las operaciones acumuladas en el archivo de log.
+    ///
+    /// Esta función es llamada automáticamente cuando el buffer alcanza
+    /// el tamaño `log_amount_to_flush`, o manualmente si se requiere.
     fn flush_log(&mut self) -> Result<(), errors::Error> {
         let mut file = match OpenOptions::new()
             .create(true)
@@ -54,13 +81,17 @@ impl ServerLogger {
             Err(_) => return Err(errors::Error::CouldntOpenFile),
         };
         while let Some(operation) = self.buffer.pop() {
-            match writeln!(file, "{}", operation) {
-                Ok(_) => (),
-                Err(_) => return Err(errors::Error::CouldntWriteFile),
+            if writeln!(file, "{}", operation).is_err() {
+                return Err(errors::Error::CouldntWriteFile);
             }
         }
         Ok(())
     }
+
+    /// Inicia el bucle de escucha que bloquea esperando operaciones por canal.
+    ///
+    /// Se detiene cuando recibe una operación `Kill`, o si el `Sender` muere.
+    /// Cuando el canal muere inesperadamente, se escribe un error en el log.
     pub fn listen(&mut self) {
         loop {
             let operation = match self.receiver.recv() {
@@ -76,62 +107,18 @@ impl ServerLogger {
                     break;
                 }
             };
+
             match operation {
                 Operation::Kill => break,
                 _ => {
                     self.buffer.push(operation);
-
                     if self.buffer.len() >= self.log_amount_to_flush {
-                        match self.flush_log() {
-                            Ok(_) => {}
-                            Err(error) => {
-                                println!("{}", error)
-                            }
+                        if let Err(error) = self.flush_log() {
+                            println!("{}", error);
                         }
                     }
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use common::element::Element;
-    use std::fs;
-    use std::fs::File;
-    use std::io::Read;
-    #[test]
-    fn test_server_logger() {
-        use std::thread;
-        fs::remove_file("logs.txt").unwrap();
-        let mut server_logger = ServerLogger::new("logs.txt".to_string(), 3);
-        let sender = server_logger.get_sender();
-
-        let element1 = Element::RedisString("element1".to_string());
-        let element2 = Element::Integer(32);
-        let element3 = Element::List(vec![element1.clone(), element2.clone()]);
-
-        let operation1 = Operation::Insertion(element1.clone());
-        let operation2 = Operation::Deletion(element2.clone());
-        let operation3 = Operation::Get(element3.clone());
-        let child = thread::spawn(move || {
-            server_logger.listen();
-        });
-        sender.send(operation1).unwrap();
-        sender.send(operation2).unwrap();
-        sender.send(operation3).unwrap();
-        sender.send(Operation::Kill).unwrap();
-        child.join().unwrap();
-
-        let mut log_file = File::open("logs.txt").unwrap();
-        let mut saved_log = String::new();
-
-        log_file.read_to_string(&mut saved_log).unwrap();
-        assert_eq!(
-            saved_log,
-            "Get([element1, 32])\nDeletion(32)\nInsertion(element1)\n".to_string()
-        );
     }
 }

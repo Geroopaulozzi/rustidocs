@@ -1,11 +1,19 @@
+//! Implementación de comandos de conjunto (`SET`) de Redis en Rust.
+//!
+//! Soporta operaciones como `SADD`, `SREM`, `SMEMBERS`, `SISMEMBER`, `SCARD`, `SUNION`, `SINTER`, `SDIFF`, y `SPOP`.
+
 use crate::infrastructure::Infrastructure;
 use common::element::Element;
 use rand::prelude::*;
 use rand::seq::IteratorRandom;
 use std::collections::HashSet;
 
-/// SADD key member
-/// Agrega miembro al conjunto. Devuelve Integer(cantidad de elementos agregados).
+/// `SADD key member [member ...]`
+///
+/// Agrega uno o más miembros a un conjunto. Si la clave no existe, se crea.
+///
+/// # Retorna
+/// `Integer(n)` con la cantidad de elementos realmente agregados.
 pub fn handle_sadd(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() >= 3 {
@@ -40,8 +48,12 @@ pub fn handle_sadd(args: &Element, infra: &mut Infrastructure) -> Element {
     Element::Integer(added)
 }
 
-/// SREM key member
-/// Elimina miembro del conjunto. Devuelve Integer(cantidad de elementos eliminados).
+/// `SREM key member [member ...]`
+///
+/// Elimina uno o más miembros de un conjunto.
+///
+/// # Retorna
+/// `Integer(n)` con la cantidad de elementos eliminados.
 pub fn handle_srem(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() >= 3 {
@@ -79,8 +91,12 @@ pub fn handle_srem(args: &Element, infra: &mut Infrastructure) -> Element {
     Element::Integer(removed)
 }
 
-/// SMEMBERS key
-/// Devuelve Element::Set(contenido) o Set vacío si no existe.
+/// `SMEMBERS key`
+///
+/// Devuelve todos los miembros del conjunto asociado a la clave.
+///
+/// # Retorna
+/// `Element::Set` con los miembros, o set vacío si no existe.
 pub fn handle_smembers(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() == 2 {
@@ -106,8 +122,12 @@ pub fn handle_smembers(args: &Element, infra: &mut Infrastructure) -> Element {
     }
 }
 
-/// SISMEMBER key member
-/// Devuelve 1 si pertenece, 0 si no o si no existe la clave.
+/// `SISMEMBER key member`
+///
+/// Verifica si un valor es miembro de un conjunto.
+///
+/// # Retorna
+/// `Integer(1)` si pertenece, `Integer(0)` si no.
 pub fn handle_sismember(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() == 3 {
@@ -140,8 +160,12 @@ pub fn handle_sismember(args: &Element, infra: &mut Infrastructure) -> Element {
     }
 }
 
-/// SCARD key
-/// Devuelve cantidad de miembros o 0 si no existe.
+/// `SCARD key`
+///
+/// Devuelve la cantidad de elementos en el conjunto.
+///
+/// # Retorna
+/// `Integer(n)` o `0` si la clave no existe.
 pub fn handle_scard(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() == 2 {
@@ -167,8 +191,12 @@ pub fn handle_scard(args: &Element, infra: &mut Infrastructure) -> Element {
     }
 }
 
-/// SUNION key [key ...]
-/// Unión de uno o más conjuntos.
+/// `SUNION key [key ...]`
+///
+/// Calcula la unión de múltiples conjuntos.
+///
+/// # Retorna
+/// `Element::Set` con la unión de todos los conjuntos.
 pub fn handle_sunion(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() >= 2 {
@@ -194,8 +222,12 @@ pub fn handle_sunion(args: &Element, infra: &mut Infrastructure) -> Element {
     Element::Set(result)
 }
 
-/// SINTER key [key ...]
-/// Intersección de uno o más conjuntos.
+/// `SINTER key [key ...]`
+///
+/// Calcula la intersección de múltiples conjuntos.
+///
+/// # Retorna
+/// `Element::Set` con los elementos comunes.
 pub fn handle_sinter(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() >= 2 {
@@ -230,8 +262,12 @@ pub fn handle_sinter(args: &Element, infra: &mut Infrastructure) -> Element {
     Element::Set(result)
 }
 
-/// SDIFF key [key ...]
-/// Diferencia de conjuntos: elementos de key1 que no están en los demás.
+/// `SDIFF key [key ...]`
+///
+/// Calcula la diferencia entre conjuntos: elementos del primero que no están en los demás.
+///
+/// # Retorna
+/// `Element::Set` con la diferencia resultante.
 pub fn handle_sdiff(args: &Element, infra: &mut Infrastructure) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() >= 2 {
@@ -266,8 +302,14 @@ pub fn handle_sdiff(args: &Element, infra: &mut Infrastructure) -> Element {
     Element::Set(result)
 }
 
-/// SPOP key /[count/]
-/// Extrae y elimina uno o más miembros al azar de un conjunto.
+/// `SPOP key [count]`
+///
+/// Extrae (y elimina) uno o más elementos aleatorios del conjunto.
+///
+/// # Retorna
+/// - Un único `Element` si `count = 1`.
+/// - `Element::List` si `count > 1`.
+/// - `Element::Set(HashSet::new())` si no hay elementos.
 pub fn handle_spop(args: &Element, infra: &mut Infrastructure) -> Element {
     let v = if let Element::List(v) = args {
         v
@@ -467,7 +509,6 @@ mod tests {
     #[test]
     fn test_sunion_multiple_sets() {
         let mut infra = Infrastructure::new();
-        // Conjuntos: a={1,2}, b={2,3}, c no existe
         let _ = handle_sadd(
             &Element::List(vec![
                 make_element("SADD"),
@@ -508,7 +549,6 @@ mod tests {
     #[test]
     fn test_sinter_with_empty_and_missing() {
         let mut infra = Infrastructure::new();
-        // a={x,y}, b={y,z}, c empty
         let _ = handle_sadd(
             &Element::List(vec![
                 make_element("SADD"),
@@ -537,7 +577,6 @@ mod tests {
         ]);
         let res = handle_sinter(&args, &mut infra);
         if let Element::Set(set) = res {
-            // intersección de a∩b∩c = ∅
             assert!(set.is_empty());
         } else {
             panic!("Expected Set for SINTER");
