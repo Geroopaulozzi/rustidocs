@@ -1,9 +1,20 @@
+//! Módulo de errores personalizados utilizados en operaciones del servidor,
+//! como escritura de logs o comunicación entre hilos.
+
+/// Enum de errores posibles que pueden surgir durante operaciones internas del servidor.
 #[derive(Debug)]
 #[allow(dead_code)]
 pub enum Error {
+    /// No se pudo agregar un elemento a Redis (u otra estructura interna).
     CouldntBeAdded,
+
+    /// El canal receptor murió inesperadamente.
     ReceiverDied,
+
+    /// No se pudo abrir el archivo especificado.
     CouldntOpenFile,
+
+    /// No se pudo escribir al archivo especificado.
     CouldntWriteFile,
     InvalidTag,
     CouldntReadFile,

@@ -1,3 +1,8 @@
+//! Módulo de red del cliente.
+//!
+//! Encargado de leer mensajes desde el servidor Redis a través de un `TcpStream`
+//! en un hilo separado, parsear las respuestas RESP, y actualizar los logs y canales.
+
 use std::{
     io::{BufReader, Read},
     net::TcpStream,
@@ -9,6 +14,17 @@ use std::{
 use common::element::Element;
 use servidor::parser::parse_element;
 
+/// Inicia un hilo lector que escucha respuestas del servidor.
+///
+/// Este hilo:
+/// - lee bytes del `TcpStream`,
+/// - acumula y parsea los mensajes RESP,
+/// - actualiza el log global y los canales en caso de comandos Pub/Sub.
+///
+/// # Argumentos
+/// - `stream`: stream TCP compartido con el servidor.
+/// - `global_log`: referencia al log global que se muestra en el cliente.
+/// - `channels`: mapa de canales suscritos y sus mensajes recibidos.
 pub fn start_reader_thread(
     stream: Arc<Mutex<TcpStream>>,
     global_log: Arc<Mutex<String>>,
@@ -18,6 +34,7 @@ pub fn start_reader_thread(
         let mut reader = BufReader::new(stream.lock().unwrap().try_clone().unwrap());
         let mut buf = Vec::new();
         let mut tmp = [0u8; 512];
+
         loop {
             if let Ok(n) = reader.read(&mut tmp) {
                 if n > 0 {
@@ -32,7 +49,17 @@ pub fn start_reader_thread(
     });
 }
 
-/// Extrae lógica de procesamiento de mensajes Pub/Sub y respuestas
+/// Procesa un mensaje del servidor.
+///
+/// Distingue entre:
+/// - comandos Pub/Sub (`subscribe`, `unsubscribe`, `message`)
+/// - enteros RESP
+/// - cualquier otro elemento genérico.
+///
+/// # Argumentos
+/// - `elem`: elemento RESP recibido del servidor.
+/// - `global_log`: log donde se imprime la respuesta textual.
+/// - `channels`: referencia a los canales suscritos (para almacenar mensajes).
 pub fn handle_server_message(
     elem: Element,
     global_log: &Arc<Mutex<String>>,

@@ -1,3 +1,5 @@
+//! Tests para los comandos de listas: LPUSH, LRANGE y LPOP.
+
 use std::sync::{Arc, RwLock};
 use common::element::Element;
 use servidor::{
@@ -5,6 +7,8 @@ use servidor::{
     redis_commands::list_commands::{handle_lpop, handle_lpush, handle_lrange},
 };
 
+/// Verifica que `LPUSH` agrega correctamente los elementos y devuelve la longitud final.
+/// Luego usa `LRANGE` para confirmar que los elementos están en orden correcto (último primero).
 #[test]
 fn test_lpush_returns_length_and_builds_list() {
     let args = Element::List(vec![
@@ -34,6 +38,7 @@ fn test_lpush_returns_length_and_builds_list() {
     );
 }
 
+/// Verifica que `LRANGE` devuelve correctamente un subrango parcial de una lista.
 #[test]
 fn test_lrange_partial() {
     let infra = Arc::new(RwLock::new(Infrastructure::new()));
@@ -63,6 +68,8 @@ fn test_lrange_partial() {
     );
 }
 
+/// Verifica que `LPOP` elimina los elementos en orden correcto
+/// y que devuelve nil (Binary vacía) al intentar sacar de una lista vacía.
 #[test]
 fn test_lpop_sequence_and_nil() {
     let infra = Arc::new(RwLock::new(Infrastructure::new()));

@@ -1,7 +1,24 @@
+//! Comandos de lista compatibles con Redis: `LPUSH`, `LPOP`, `LRANGE`.
+//!
+//! Estos comandos permiten manipular listas almacenadas en la infraestructura interna,
+//! utilizando el tipo `Element::List`.
+
 use crate::infrastructure::Infrastructure;
 use common::element::Element;
 use std::sync::{Arc, RwLock};
 
+/// Handler del comando `LPUSH`.
+///
+/// Inserta uno o más elementos al principio de una lista. Si la clave no existe, se crea.
+///
+/// # Ejemplo RESP esperado:
+/// ```text
+/// *4\r\n$5\r\nLPUSH\r\n$3\r\nkey\r\n$3\r\nuno\r\n$3\r\ndos\r\n
+/// ```
+///
+/// # Retorna
+/// - `Element::Integer(n)` con la nueva longitud de la lista.
+/// - `Element::ErrorType` en caso de error de formato o tipo.
 pub fn handle_lpush(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
         Element::List(items) if items.len() >= 2 => {
@@ -20,6 +37,20 @@ pub fn handle_lpush(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Eleme
     }
 }
 
+/// Handler del comando `LPOP`.
+///
+/// Elimina y devuelve el primer elemento de la lista. Si la lista no existe o está vacía,
+/// retorna un `Binary([])` (equivalente a `nil` RESP).
+///
+/// # Ejemplo RESP esperado:
+/// ```text
+/// *2\r\n$4\r\nLPOP\r\n$3\r\nkey\r\n
+/// ```
+///
+/// # Retorna
+/// - `Element` extraído.
+/// - `Element::Binary(Vec::new())` si no hay datos.
+/// - `Element::ErrorType` en caso de error.
 pub fn handle_lpop(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
         Element::List(items) if items.len() == 2 => {
@@ -37,6 +68,19 @@ pub fn handle_lpop(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Elemen
     }
 }
 
+/// Handler del comando `LRANGE`.
+///
+/// Devuelve una porción de la lista entre índices `start` y `stop`, ambos inclusive.
+/// Soporta índices negativos como en Redis (`-1` para el último elemento).
+///
+/// # Ejemplo RESP esperado:
+/// ```text
+/// *4\r\n$6\r\nLRANGE\r\n$3\r\nkey\r\n:0\r\n:-1\r\n
+/// ```
+///
+/// # Retorna
+/// - `Element::List` con los elementos solicitados.
+/// - `Element::ErrorType` en caso de error de formato o tipo.
 pub fn handle_lrange(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
         Element::List(items) if items.len() == 4 => {

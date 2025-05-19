@@ -1,3 +1,11 @@
+//! Tests unitarios de los comandos de tipo string:
+//!
+//! - `SET`, `GET`, `DEL`
+//! - `GETSET`, `STRLEN`
+//! - `MGET`, `MSET`
+//!
+//! Verifican funcionamiento correcto, errores de tipo, claves inexistentes y validación de argumentos.
+
 use common::element::Element;
 use servidor::{infrastructure::Infrastructure, redis_commands::string_commands::*};
 use std::collections::HashSet;
@@ -7,12 +15,17 @@ fn make_element(s: &str) -> Element {
     Element::RedisString(s.to_string())
 }
 
+//
+// SET
+//
+
+/// Verifica que `SET` almacene correctamente una clave y retorne "OK".
 #[test]
 fn test_handle_set_ok() {
     let args = Element::List(vec![
-        Element::RedisString("SET".into()),
-        Element::RedisString("key".into()),
-        Element::RedisString("value".into()),
+        make_element("SET"),
+        make_element("key"),
+        make_element("value"),
     ]);
     let db = Arc::new(RwLock::new(Infrastructure::new()));
     let result = handle_set(&args, db.clone());
@@ -24,6 +37,7 @@ fn test_handle_set_ok() {
     }
 }
 
+/// Error por argumentos insuficientes.
 #[test]
 fn test_handle_set_invalid_args() {
     let args = Element::List(vec![
@@ -35,6 +49,11 @@ fn test_handle_set_invalid_args() {
     assert!(matches!(result, Element::ErrorType(_)));
 }
 
+//
+// GET
+//
+
+/// `GET` retorna el valor si la clave existe y es string.
 #[test]
 fn test_handle_get_found() {
     let args = Element::List(vec![
@@ -51,6 +70,7 @@ fn test_handle_get_found() {
     assert_eq!(result, Element::RedisString("value".into()));
 }
 
+/// Si la clave no existe, `GET` retorna nil (Binary vacío).
 #[test]
 fn test_handle_get_not_found() {
     let args = Element::List(vec![
@@ -62,6 +82,11 @@ fn test_handle_get_not_found() {
     assert_eq!(result, Element::Binary(Vec::new()));
 }
 
+//
+// DEL
+//
+
+/// Elimina una clave existente.
 #[test]
 fn test_handle_del_success() {
     let args = Element::List(vec![
@@ -79,6 +104,7 @@ fn test_handle_del_success() {
     assert_eq!(result, Element::Integer(1));
 }
 
+/// No elimina si la clave no existe.
 #[test]
 fn test_handle_del_not_found() {
     let args = Element::List(vec![
@@ -90,7 +116,11 @@ fn test_handle_del_not_found() {
     assert_eq!(result, Element::Integer(0));
 }
 
+//
 // GETSET
+//
+
+/// Almacena un nuevo valor y retorna nil si la clave no existía.
 #[test]
 fn test_handle_getset_new_key() {
     let args = Element::List(vec![
@@ -108,6 +138,7 @@ fn test_handle_getset_new_key() {
     assert_eq!(database_lock.get("foo"), Some(&Element::RedisString("bar".into())));
 }
 
+/// Retorna el valor anterior si existía.
 #[test]
 fn test_handle_getset_existing() {
     let args = Element::List(vec![
@@ -129,6 +160,7 @@ fn test_handle_getset_existing() {
     assert_eq!(db_lock.get("foo"), Some(&Element::RedisString("baz".into())));
 }
 
+/// Falla si la clave tenía un tipo incorrecto.
 #[test]
 fn test_handle_getset_type_error() {
     let args = Element::List(vec![
@@ -146,7 +178,11 @@ fn test_handle_getset_type_error() {
     assert!(matches!(res, Element::ErrorType(_)));
 }
 
+//
 // STRLEN
+//
+
+/// Retorna longitud de un string válido.
 #[test]
 fn test_handle_strlen_existing() {
     let args = Element::List(vec![make_element("STRLEN"), make_element("k")]);
@@ -159,6 +195,7 @@ fn test_handle_strlen_existing() {
     assert_eq!(res, Element::Integer(5));
 }
 
+/// Retorna 0 si la clave no existe.
 #[test]
 fn test_handle_strlen_nonexistent() {
     let args = Element::List(vec![make_element("STRLEN"), make_element("x")]);
@@ -167,6 +204,7 @@ fn test_handle_strlen_nonexistent() {
     assert_eq!(res, Element::Integer(0));
 }
 
+/// Falla si el tipo no es string.
 #[test]
 fn test_handle_strlen_type_error() {
     let args = Element::List(vec![make_element("STRLEN"), make_element("k")]);
@@ -179,7 +217,11 @@ fn test_handle_strlen_type_error() {
     assert!(matches!(res, Element::ErrorType(_)));
 }
 
+//
 // MGET
+//
+
+/// Devuelve una lista con mezcla de valores correctos, errores y nulos.
 #[test]
 fn test_handle_mget_mixed() {
     let args = Element::List(vec![
@@ -198,7 +240,7 @@ fn test_handle_mget_mixed() {
     let res = handle_mget(&args, db);
     if let Element::List(v) = res {
         assert_eq!(v.len(), 3);
-        assert_eq!(v[0], Element::RedisString("1".into()));
+        assert_eq!(v[0], make_element("1"));
         assert!(matches!(v[1], Element::ErrorType(_)));
         assert_eq!(v[2], Element::Binary(Vec::new()));
     } else {
@@ -206,6 +248,7 @@ fn test_handle_mget_mixed() {
     }
 }
 
+/// Si un argumento de clave no es string, retorna ErrorType en su lugar.
 #[test]
 fn test_handle_mget_invalid_key_arg() {
     let args = Element::List(vec![
@@ -223,7 +266,11 @@ fn test_handle_mget_invalid_key_arg() {
     }
 }
 
+//
 // MSET
+//
+
+/// Almacena múltiples pares clave/valor.
 #[test]
 fn test_handle_mset_ok() {
     let args = Element::List(vec![
@@ -242,6 +289,7 @@ fn test_handle_mset_ok() {
     assert_eq!(lock.get("y"), Some(&Element::RedisString("2".into())));
 }
 
+/// Falla si no hay cantidad par de argumentos.
 #[test]
 fn test_handle_mset_invalid_length() {
     let args = Element::List(vec![make_element("MSET"), make_element("x")]);
@@ -250,6 +298,7 @@ fn test_handle_mset_invalid_length() {
     assert!(matches!(res, Element::ErrorType(_)));
 }
 
+/// Falla si algún valor no es string.
 #[test]
 fn test_handle_mset_type_error() {
     let args = Element::List(vec![

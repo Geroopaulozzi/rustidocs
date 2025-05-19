@@ -1,14 +1,25 @@
-//! Parser RESP -> Element
-//! Deserializa datos RESP (Redis Serialization Protocol) y los convierte en 'common::element::Element'.
+//! Parser RESP → Element.
+//!
+//! Este módulo implementa un parser para el protocolo RESP (Redis Serialization Protocol).
+//! Convierte datos en crudo recibidos por TCP en estructuras `Element` para su procesamiento
+//! dentro del servidor.
 
 use common::element::Element;
 use std::io::{self, ErrorKind};
 use std::str;
 
-/// Intenta parsear un elemento RESP completo de 'buf.
-/// Devuelve:
-/// - `Ok(Some(Element))` si se leyó un elemento completo.
-/// - `Ok(None)` si faltan bytes (fragmentación TCP).
+/// Intenta parsear un elemento RESP completo desde el buffer.
+///
+/// Se analiza el primer byte para identificar el tipo de dato RESP:
+/// - `'+'` → String simple
+/// - `'-'` → Error
+/// - `':'` → Entero
+/// - `'$'` → String bulk
+/// - `'*'` → Array
+///
+/// # Retorna
+/// - `Ok(Some(Element))` si se parseó un elemento completo.
+/// - `Ok(None)` si no hay suficientes bytes (caso común por fragmentación TCP).
 /// - `Err` si el formato es inválido.
 pub fn parse_element(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
     if buf.is_empty() {
@@ -27,6 +38,7 @@ pub fn parse_element(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
     }
 }
 
+/// Parsea un string simple (`+...`) o error (`-...`) hasta `\r\n`.
 fn parse_simple(buf: &mut Vec<u8>) -> io::Result<Option<String>> {
     if let Some(pos) = find_crlf(buf) {
         let line = buf.drain(..pos + 2).collect::<Vec<u8>>();
@@ -40,6 +52,7 @@ fn parse_simple(buf: &mut Vec<u8>) -> io::Result<Option<String>> {
     }
 }
 
+/// Parsea un entero RESP (`:123\r\n`).
 fn parse_integer(buf: &mut Vec<u8>) -> io::Result<Option<i64>> {
     if let Some(pos) = find_crlf(buf) {
         let line = buf.drain(..pos + 2).collect::<Vec<u8>>();
@@ -53,6 +66,9 @@ fn parse_integer(buf: &mut Vec<u8>) -> io::Result<Option<i64>> {
     }
 }
 
+/// Parsea un string bulk (`$<len>\r\n<data>\r\n`) como `RedisString` o `Binary`.
+///
+/// Si el string no es UTF-8 válido, se interpreta como binario.
 fn parse_bulk(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
     if let Some(pos) = find_crlf(buf) {
         let header = buf.drain(..pos + 2).collect::<Vec<u8>>();
@@ -69,7 +85,7 @@ fn parse_bulk(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
             return Ok(None);
         }
         let data = buf.drain(..len as usize).collect::<Vec<u8>>();
-        buf.drain(..2);
+        buf.drain(..2); // eliminar \r\n
         match String::from_utf8(data.clone()) {
             Ok(s) => Ok(Some(Element::RedisString(s))),
             Err(_) => Ok(Some(Element::Binary(data))),
@@ -79,6 +95,10 @@ fn parse_bulk(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
     }
 }
 
+/// Parsea un arreglo RESP (`*<n>\r\n<elem1><elem2>...`) de elementos.
+///
+/// Llama recursivamente a `parse_element` para parsear los elementos del array.
+/// Si no hay suficientes bytes para completar el array, se restaura el encabezado.
 fn parse_array(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
     if let Some(pos) = find_crlf(buf) {
         let header = buf.drain(..pos + 2).collect::<Vec<u8>>();
@@ -105,26 +125,9 @@ fn parse_array(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
     }
 }
 
-/*pub fn parse_set(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
-    let original_buf = buf.clone();
-    match parse_array(buf)? {
-        Some(Element::List(elems)) => {
-            let mut sorted = elems.clone();
-            sorted.sort_by(|a, b| serialize_element(a).cmp(&serialize_element(b)));
-            if elems == sorted {
-                let set: HashSet<Element> = elems.into_iter().collect();
-                Ok(Some(Element::Set(set)))
-            } else {
-                *buf = original_buf;
-                Ok(None)
-            }
-        }
-        Some(other) => Ok(Some(other)),
-        None => Ok(None),
-    }
-}*/
-
-/// Busca la primera ocurrencia de "\r\n" y devuelve la posición del '\r'.
+/// Busca la primera ocurrencia de "\r\n" y devuelve el índice del `\r`.
+///
+/// Usado para determinar el final de encabezados RESP.
 fn find_crlf(buf: &[u8]) -> Option<usize> {
     buf.windows(2).position(|w| w == b"\r\n")
 }

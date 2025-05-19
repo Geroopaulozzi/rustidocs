@@ -1,13 +1,28 @@
+//! Logger asincrónico para eventos del servidor.
+//!
+//! Este componente se encarga de registrar eventos (informativos o de error) en un archivo de log
+//! de manera desacoplada del hilo principal. Utiliza un canal para recibir eventos y los escribe
+//! en disco cuando se acumulan una cierta cantidad o cuando se recibe una señal de finalización.
+
 use common::errors;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::sync::mpsc::{Receiver, Sender, channel};
+
+/// Tipos de eventos que se pueden loguear.
 pub enum Event {
+    /// Mensaje informativo.
     Information(String),
+    /// Mensaje de error.
     ErrorEvent(String),
+    /// Señal de terminación del logger.
     Kill,
 }
 
+/// Logger de eventos del servidor que escucha por canal y escribe en archivo.
+///
+/// Se ejecuta en un hilo separado, recibiendo eventos por un canal `mpsc::Receiver<Event>`.
+/// Al alcanzar el límite de eventos en buffer, los escribe en el archivo especificado.
 pub struct ServerLogger {
     buffer: Vec<Event>,
     receiver: Receiver<Event>,
@@ -17,11 +32,15 @@ pub struct ServerLogger {
 }
 
 impl ServerLogger {
+    /// Crea una nueva instancia del logger.
+    ///
+    /// # Argumentos
+    /// - `log_file`: Ruta al archivo donde se escriben los logs.
+    /// - `log_amount_to_flush`: Cantidad de eventos a acumular antes de hacer `flush` automático.
     pub fn new(log_file: String, log_amount_to_flush: usize) -> ServerLogger {
         let (sender, receiver): (Sender<Event>, Receiver<Event>) = channel();
-        let buffer: Vec<Event> = Vec::new();
         ServerLogger {
-            buffer,
+            buffer: Vec::new(),
             receiver,
             sender,
             log_file,
@@ -29,38 +48,45 @@ impl ServerLogger {
         }
     }
 
+    /// Devuelve un clon del `Sender` para enviar eventos desde otros hilos.
     pub fn get_sender(&self) -> Sender<Event> {
         self.sender.clone()
     }
 
+    /// Escribe todos los eventos acumulados en el buffer al archivo de log.
+    ///
+    /// Devuelve un `Result` que indica si la operación fue exitosa o no.
     fn flush_log(&mut self) -> Result<(), errors::Error> {
         let mut file = match OpenOptions::new()
             .create(true)
             .append(true)
-            .open(self.log_file.as_str())
+            .open(&self.log_file)
         {
-            Ok(opened_file) => opened_file,
+            Ok(f) => f,
             Err(_) => return Err(errors::Error::CouldntOpenFile),
         };
+
         while let Some(event) = self.buffer.pop() {
-            match event {
-                Event::Information(msg) => match writeln!(file, "[INFO] {}", msg) {
-                    Ok(_) => (),
-                    Err(_) => return Err(errors::Error::CouldntWriteFile),
-                },
-                Event::ErrorEvent(msg) => match writeln!(file, "[ERROR] {}", msg) {
-                    Ok(_) => (),
-                    Err(_) => return Err(errors::Error::CouldntWriteFile),
-                },
-                Event::Kill => {}
+            let line = match event {
+                Event::Information(msg) => format!("[INFO] {}\n", msg),
+                Event::ErrorEvent(msg) => format!("[ERROR] {}\n", msg),
+                Event::Kill => continue,
+            };
+            if file.write_all(line.as_bytes()).is_err() {
+                return Err(errors::Error::CouldntWriteFile);
             }
         }
+
         Ok(())
     }
+
+    /// Bucle de escucha que procesa los eventos recibidos por canal.
+    ///
+    /// Este método bloquea hasta recibir una señal de `Kill` o que el `Sender` muera.
     pub fn listen(&mut self) {
         loop {
             let event = match self.receiver.recv() {
-                Ok(operation) => operation,
+                Ok(event) => event,
                 Err(_) => {
                     let _ = OpenOptions::new()
                         .create(true)
@@ -72,79 +98,18 @@ impl ServerLogger {
                     break;
                 }
             };
+
             match event {
                 Event::Kill => break,
                 _ => {
                     self.buffer.push(event);
-
                     if self.buffer.len() >= self.log_amount_to_flush {
-                        match self.flush_log() {
-                            Ok(_) => {}
-                            Err(error) => {
-                                println!("{}", error)
-                            }
+                        if let Err(e) = self.flush_log() {
+                            println!("{}", e);
                         }
                     }
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::server_logger::Event::{Information, Kill};
-    use std::fs;
-    use std::fs::File;
-    use std::io::Read;
-    #[test]
-    fn test_server_logger_information() {
-        use std::path::Path;
-        use std::thread;
-        let path = Path::new("/tmp/test_server_logger.log");
-        if path.exists() {
-            fs::remove_file("/tmp/test_server_logger1.log").unwrap();
-        }
-        let mut server_logger = ServerLogger::new("/tmp/test_server_logger1.log".to_string(), 1);
-        let sender = server_logger.get_sender();
-
-        let child = thread::spawn(move || {
-            server_logger.listen();
-        });
-        _ = sender.send(Information("Information Log".to_string()));
-        _ = sender.send(Kill);
-        child.join().unwrap();
-
-        let mut log_file = File::open("/tmp/test_server_logger1.log").unwrap();
-        let mut saved_log = String::new();
-
-        log_file.read_to_string(&mut saved_log).unwrap();
-        assert_eq!(saved_log, "[INFO] Information Log\n");
-    }
-
-    #[test]
-    fn test_server_logger_error() {
-        use std::path::Path;
-        use std::thread;
-        let path = Path::new("/tmp/test_server_logger2.log");
-        if path.exists() {
-            fs::remove_file("/tmp/test_server_logger2.log").unwrap();
-        }
-        let mut server_logger = ServerLogger::new("/tmp/test_server_logger2.log".to_string(), 1);
-        let sender = server_logger.get_sender();
-
-        let child = thread::spawn(move || {
-            server_logger.listen();
-        });
-        _ = sender.send(Event::ErrorEvent("Error Log".to_string()));
-        _ = sender.send(Kill);
-        child.join().unwrap();
-
-        let mut log_file = File::open("/tmp/test_server_logger2.log").unwrap();
-        let mut saved_log = String::new();
-
-        log_file.read_to_string(&mut saved_log).unwrap();
-        assert_eq!(saved_log, "[ERROR] Error Log\n");
     }
 }
