@@ -17,6 +17,7 @@ pub struct Config {
     pub port: u16,
     /// Ruta al archivo donde se escribirán los logs del servidor.
     pub log_file: String,
+    pub snapshot_file: Option<String>,
 }
 
 impl Config {
@@ -65,7 +66,12 @@ impl Config {
             .get("logfile")
             .cloned()
             .ok_or("`logfile` no especificado en config".to_string())?;
+        let snapshot_file = map.get("snapshotfile").cloned();
 
-        Ok(Config { port, log_file })
+        Ok(Config {
+            port,
+            log_file,
+            snapshot_file,
+        })
     }
 }

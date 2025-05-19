@@ -1,18 +1,29 @@
-//! Módulo principal del servidor.
+//! Módulo principal del servidor Redis-like en Rust.
 //!
-//! Se encarga de iniciar el servidor, aceptar conexiones entrantes, y lanzar
-//! un hilo por cliente que manejará la sesión, incluyendo comandos y suscripciones.
+//! Este servidor:
+//! - Acepta conexiones TCP y lanza un hilo por cliente.
+//! - Soporta comandos RESP comunes (`SET`, `GET`, etc.) y Pub/Sub (`SUBSCRIBE`, `PUBLISH`, etc.).
+//! - Tiene un logger centralizado con canal (`ServerLogger`) para eventos de log.
+//! - Carga una snapshot de infraestructura inicial si está configurada.
+//! - Realiza backups automáticos cada 1 hora con timestamp.
 
+use crate::server_logger::Event;
+use crate::server_logger::Event::{ErrorEvent, Information};
 use crate::{
     config::Config,
     infrastructure::Infrastructure,
-    logger::FileLogger,
     parser::parse_element,
     redis_commands::pubsub::{PubSubContext, PubSubHandler, PubSubRegistry, build_pubsub_table},
     redis_commands::{CommandHandler, build_command_table},
+    server_logger::ServerLogger,
 };
+use chrono::Local;
 use common::element::Element;
+use common::errors::Error::*;
 use common::serializer::serialize_element;
+use std::fs::File;
+use std::sync::RwLock;
+use std::sync::mpsc::Sender;
 use std::{
     collections::HashMap,
     io::{Read, Write},
@@ -25,27 +36,94 @@ use std::{
     thread,
 };
 
-/// Inicia el servidor TCP Redis personalizado.
-///
-/// Esta función:
-/// - Carga la configuración desde el archivo indicado (`cfg_path`)
-/// - Inicializa los recursos compartidos (logger, comandos, pubsub)
-/// - Abre un socket TCP y escucha conexiones entrantes
-/// - Por cada cliente, lanza un hilo que ejecuta `handle_client`
+/// Carga el estado de infraestructura desde un archivo de snapshot (si está configurado).
 ///
 /// # Argumentos
-/// - `cfg_path`: Ruta al archivo `redis.conf` de configuración.
+/// - `snapshot_file_path`: Ruta opcional a un archivo `.bkp`.
 ///
 /// # Retorna
-/// - `Ok(())` si el servidor inicia correctamente.
-/// - `Err(String)` si ocurre un error al bindear el socket.
+/// - `Ok` con la infraestructura envuelta en un `Arc<RwLock<>>`.
+/// - `Err` si el archivo no existe o hay error de parsing.
+fn generate_infrastructure(
+    snapshot_file_path: Option<String>,
+) -> Result<Arc<RwLock<Infrastructure>>, common::errors::Error> {
+    let file_path = match snapshot_file_path {
+        Some(file_path) => file_path,
+        None => return Err(PathNotConfigured),
+    };
+    let mut file = File::open(&file_path).map_err(|_| InvalidPath)?;
+    let infrastructure = Infrastructure::load(&mut file)?;
+    Ok(Arc::new(RwLock::new(infrastructure)))
+}
+
+/// Realiza un respaldo de la base de datos a disco cada hora.
+///
+/// # Detalles
+/// - El archivo se guarda como `<YYYY-MM-DD HH:MM:SS>.bkp`.
+/// - Se loguean errores o confirmaciones a través de `logger_sender`.
+fn backup_database(database: Arc<RwLock<Infrastructure>>, logger_sender: Sender<Event>) {
+    loop {
+        thread::sleep(std::time::Duration::from_secs(3600));
+        let time = Local::now();
+        let formatted_time = time.format("%Y-%m-%d %H:%M:%S").to_string();
+        let file_path = format!("{}.bkp", formatted_time);
+        let mut file = match File::create(&file_path) {
+            Ok(file) => file,
+            Err(_) => {
+                let _ = logger_sender.send(ErrorEvent(
+                    "Could not create file, database is not being backed up".into(),
+                ));
+                break;
+            }
+        };
+        let db_read = database.read().unwrap();
+        match db_read.dump(&mut file) {
+            Ok(_) => {
+                let _ = logger_sender.send(Information(format!(
+                    "Snapshot created successfully at {}",
+                    formatted_time
+                )));
+            }
+            Err(e) => {
+                let _ = logger_sender.send(ErrorEvent(e.to_string()));
+            }
+        }
+    }
+}
+
+/// Inicia el servidor TCP, el logger, y los hilos de backup y manejo de conexiones.
+///
+/// # Flujo:
+/// 1. Carga la configuración.
+/// 2. Inicializa el logger y lo lanza.
+/// 3. Intenta cargar snapshot inicial.
+/// 4. Lanza el hilo de backup.
+/// 5. Abre el socket TCP y espera clientes.
 pub fn start(cfg_path: &str) -> Result<(), String> {
     let config = Config::load(cfg_path)?;
-    let logger = Arc::new(FileLogger::new(config.log_file.clone()));
+    let mut logger = ServerLogger::new(config.log_file.clone(), 1);
+    let logger_sender = logger.get_sender();
+    thread::spawn(move || logger.listen());
+
+    let database = match generate_infrastructure(config.snapshot_file) {
+        Ok(db) => db,
+        Err(_) => {
+            let _ = logger_sender.send(ErrorEvent(
+                "Could not load infrastructure from database".into(),
+            ));
+            Arc::new(RwLock::new(Infrastructure::new()))
+        }
+    };
+
+    // Lanza backup periódico
+    let db_clone = Arc::clone(&database);
+    let sender_clone = logger_sender.clone();
+    thread::spawn(move || backup_database(db_clone, sender_clone));
+
     let addr = format!("0.0.0.0:{}", config.port);
     let listener =
         TcpListener::bind(&addr).map_err(|e| format!("Error al bindear {}: {}", addr, e))?;
-    logger.info(&format!("Server listening on {}", addr));
+    let _ = logger_sender.send(Information(format!("Server listening on {}", addr)));
 
     let cmd_table = Arc::new(build_command_table());
     let ps_table = Arc::new(build_pubsub_table());
@@ -56,65 +134,59 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
         match stream {
             Ok(stream) => {
                 let id = counter.fetch_add(1, Ordering::Relaxed);
-                let peer = stream
-                    .peer_addr()
-                    .map(|p| p.to_string())
-                    .unwrap_or_else(|_| "desconocido".into());
-                logger.info(&format!("Client {} connected: {}", id, peer));
+                let peer = stream.peer_addr().map(|p| p.to_string()).unwrap_or("desconocido".into());
+                let _ = logger_sender.send(Information(format!("Client {} connected: {}", id, peer)));
 
-                let logger_cl = logger.clone();
-                let cmd_cl = cmd_table.clone();
-                let ps_cl = ps_table.clone();
-                let reg_cl = registry.clone();
-                let cnt_cl = counter.clone();
+                let db_cl = Arc::clone(&database);
+                let log_cl = logger_sender.clone();
+                let cmd_cl = Arc::clone(&cmd_table);
+                let ps_cl = Arc::clone(&ps_table);
+                let reg_cl = Arc::clone(&registry);
+                let cnt_cl = Arc::clone(&counter);
 
                 thread::spawn(move || {
-                    handle_client(stream, id, &logger_cl, cmd_cl, ps_cl, reg_cl);
-                    logger_cl.info(&format!("Client {} disconnected", id));
+                    handle_client(stream, id, log_cl, cmd_cl, ps_cl, reg_cl, db_cl);
                     cnt_cl.fetch_sub(1, Ordering::Relaxed);
                 });
             }
-            Err(e) => logger.error(&format!("Error accept: {}", e)),
+            Err(e) => {
+                let _ = logger_sender.send(ErrorEvent(format!("Error accept: {}", e)));
+            }
         }
     }
+
     Ok(())
 }
 
-/// Maneja la sesión de un cliente conectado al servidor.
+/// Maneja la sesión de un cliente TCP.
 ///
-/// Este hilo:
-/// - Inicializa la infraestructura del cliente (db, canal de salida, etc.)
-/// - Lanza un hilo que escribe al socket usando `write_rx`
-/// - Lanza otro hilo que reenvía mensajes Pub/Sub al canal de escritura
-/// - Entra en un bucle que lee comandos RESP del cliente, los interpreta y
-///   reenvía la respuesta por `write_tx`
-///
-/// Todos los mensajes se escriben desde un solo hilo, lo que evita condiciones
-/// de carrera y asegura que las respuestas y mensajes Pub/Sub se entreguen
-/// ordenadamente.
+/// - Reutiliza un único hilo de escritura al socket usando un canal (`write_tx`).
+/// - Reenvía mensajes Pub/Sub al mismo hilo de escritura (`pub_tx`).
+/// - Ejecuta comandos RESP y envía respuestas serializadas.
 ///
 /// # Argumentos
-/// - `stream`: Socket TCP abierto con el cliente.
-/// - `client_id`: ID único del cliente.
-/// - `logger`: Referencia al logger compartido.
-/// - `cmd_table`: Tabla de comandos regulares (ej. `GET`, `SET`, etc.).
-/// - `ps_table`: Tabla de comandos Pub/Sub (ej. `SUBSCRIBE`, `PUBLISH`, etc.).
-/// - `registry`: Registro global de suscripciones y patrones Pub/Sub.
+/// - `stream`: Conexión TCP.
+/// - `client_id`: Identificador único del cliente.
+/// - `logger`: Canal para emitir eventos de log.
+/// - `cmd_table`, `ps_table`: Tablas de dispatch para comandos.
+/// - `registry`: Registro de subscripciones Pub/Sub.
+/// - `db`: Base de datos compartida protegida por RwLock.
 fn handle_client(
     mut stream: TcpStream,
     client_id: usize,
-    logger: &FileLogger,
+    logger: Sender<Event>,
     cmd_table: Arc<HashMap<String, CommandHandler>>,
     ps_table: Arc<HashMap<String, PubSubHandler>>,
     registry: Arc<PubSubRegistry>,
+    db: Arc<RwLock<Infrastructure>>,
 ) {
     let (write_tx, write_rx) = mpsc::channel::<String>();
     let (pub_tx, pub_rx) = mpsc::channel::<String>();
 
     let mut my_channels = Vec::new();
     let mut my_patterns = Vec::new();
-    let mut db = Infrastructure::new();
 
+    // Hilo único de escritura
     let mut writer = stream.try_clone().unwrap();
     thread::spawn(move || {
         for msg in write_rx {
@@ -124,6 +196,7 @@ fn handle_client(
         }
     });
 
+    // Reenvío de PubSub al mismo hilo de escritura
     let write_tx_pub = write_tx.clone();
     thread::spawn(move || {
         for msg in pub_rx {
@@ -138,18 +211,19 @@ fn handle_client(
 
     loop {
         match stream.read(&mut tmp) {
-            Ok(0) => break,
+            Ok(0) => {
+                let _ = logger.send(Information(format!("Client {} disconnected", client_id)));
+                break;
+            }
             Ok(n) => {
                 buffer.extend_from_slice(&tmp[..n]);
                 while let Ok(Some(elem)) = parse_element(&mut buffer) {
-                    let cmd = if let Element::List(items) = &elem {
-                        if let Element::RedisString(c) = &items[0] {
-                            c.to_uppercase()
-                        } else {
-                            String::new()
-                        }
-                    } else {
-                        String::new()
+                    let cmd = match &elem {
+                        Element::List(items) => match &items[0] {
+                            Element::RedisString(s) => s.to_uppercase(),
+                            _ => String::new(),
+                        },
+                        _ => String::new(),
                     };
 
                     let mut ps_ctx = PubSubContext {
@@ -160,23 +234,26 @@ fn handle_client(
                         my_patterns: &mut my_patterns,
                     };
 
-                    let reply = if let Some(&h) = ps_table.get(&cmd) {
-                        h(&elem, &mut db, &mut ps_ctx)
-                    } else if let Some(&h) = cmd_table.get(&cmd) {
-                        h(&elem, &mut db)
+                    let reply = if let Some(&handler) = ps_table.get(&cmd) {
+                        handler(&elem, db.clone(), &mut ps_ctx)
+                    } else if let Some(&handler) = cmd_table.get(&cmd) {
+                        handler(&elem, db.clone())
                     } else {
                         Element::ErrorType("ERR unknown command".into())
                     };
 
                     let out = serialize_element(&reply);
                     if let Err(e) = write_tx.send(out) {
-                        logger.error(&format!("Client {} send error: {}", client_id, e));
+                        let _ = logger.send(ErrorEvent(format!(
+                            "Client {} send error: {}",
+                            client_id, e
+                        )));
                         return;
                     }
                 }
             }
             Err(e) => {
-                logger.error(&format!("Client {} read error: {}", client_id, e));
+                let _ = logger.send(ErrorEvent(format!("Client {} read error: {}", client_id, e)));
                 break;
             }
         }

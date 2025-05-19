@@ -5,6 +5,7 @@
 
 use crate::infrastructure::Infrastructure;
 use common::element::Element;
+use std::sync::{Arc, RwLock};
 
 /// Handler del comando `LPUSH`.
 ///
@@ -18,7 +19,7 @@ use common::element::Element;
 /// # Retorna
 /// - `Element::Integer(n)` con la nueva longitud de la lista.
 /// - `Element::ErrorType` en caso de error de formato o tipo.
-pub fn handle_lpush(args: &Element, infra: &mut Infrastructure) -> Element {
+pub fn handle_lpush(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
         Element::List(items) if items.len() >= 2 => {
             let key = if let Element::RedisString(k) = &items[1] {
@@ -27,7 +28,8 @@ pub fn handle_lpush(args: &Element, infra: &mut Infrastructure) -> Element {
                 return Element::ErrorType("ERR key debe ser string".into());
             };
             let vals: Vec<Element> = items[2..].to_vec();
-            let new_len = infra.lpush(key, &vals);
+            let mut database = infra.write().unwrap();
+            let new_len = database.lpush(key, &vals);
             Element::Integer(new_len as i32)
         }
         Element::List(_) => Element::ErrorType("ERR wrong number of args for LPUSH".into()),
@@ -49,14 +51,14 @@ pub fn handle_lpush(args: &Element, infra: &mut Infrastructure) -> Element {
 /// - `Element` extraído.
 /// - `Element::Binary(Vec::new())` si no hay datos.
 /// - `Element::ErrorType` en caso de error.
-pub fn handle_lpop(args: &Element, infra: &mut Infrastructure) -> Element {
+pub fn handle_lpop(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
         Element::List(items) if items.len() == 2 => {
             if let Element::RedisString(key) = &items[1] {
-                match infra.lpop(key) {
-                    Some(elem) => elem,
-                    None => Element::Binary(Vec::new()),
-                }
+                let mut database = infra.write().unwrap();
+                database
+                    .lpop(key)
+                    .unwrap_or_else(|| Element::Binary(Vec::new()))
             } else {
                 Element::ErrorType("ERR key debe ser string".into())
             }
@@ -79,7 +81,7 @@ pub fn handle_lpop(args: &Element, infra: &mut Infrastructure) -> Element {
 /// # Retorna
 /// - `Element::List` con los elementos solicitados.
 /// - `Element::ErrorType` en caso de error de formato o tipo.
-pub fn handle_lrange(args: &Element, infra: &mut Infrastructure) -> Element {
+pub fn handle_lrange(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     match args {
         Element::List(items) if items.len() == 4 => {
             let key = if let Element::RedisString(k) = &items[1] {
@@ -97,7 +99,8 @@ pub fn handle_lrange(args: &Element, infra: &mut Infrastructure) -> Element {
             } else {
                 return Element::ErrorType("ERR stop must be integer".into());
             };
-            let slice = infra.lrange(key, start, stop);
+            let database = infra.read().unwrap();
+            let slice = database.lrange(key, start, stop);
             Element::List(slice)
         }
         Element::List(_) => Element::ErrorType("ERR wrong number of args for LRANGE".into()),

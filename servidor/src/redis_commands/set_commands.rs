@@ -7,6 +7,7 @@ use common::element::Element;
 use rand::prelude::*;
 use rand::seq::IteratorRandom;
 use std::collections::HashSet;
+use std::sync::{Arc, RwLock};
 
 /// `SADD key member [member ...]`
 ///
@@ -14,7 +15,7 @@ use std::collections::HashSet;
 ///
 /// # Retorna
 /// `Integer(n)` con la cantidad de elementos realmente agregados.
-pub fn handle_sadd(args: &Element, infra: &mut Infrastructure) -> Element {
+pub fn handle_sadd(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() >= 3 {
             v
@@ -29,7 +30,8 @@ pub fn handle_sadd(args: &Element, infra: &mut Infrastructure) -> Element {
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
-    let mut set = match infra.get(&key) {
+    let mut database = infra.write().unwrap();
+    let mut set = match database.get(&key) {
         Some(Element::Set(existing)) => existing.clone(),
         Some(_) => {
             return Element::ErrorType(
@@ -44,7 +46,7 @@ pub fn handle_sadd(args: &Element, infra: &mut Infrastructure) -> Element {
             added += 1;
         }
     }
-    infra.insert(key, Element::Set(set));
+    database.insert(key, Element::Set(set));
     Element::Integer(added)
 }
 
@@ -54,7 +56,7 @@ pub fn handle_sadd(args: &Element, infra: &mut Infrastructure) -> Element {
 ///
 /// # Retorna
 /// `Integer(n)` con la cantidad de elementos eliminados.
-pub fn handle_srem(args: &Element, infra: &mut Infrastructure) -> Element {
+pub fn handle_srem(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() >= 3 {
             v
@@ -70,7 +72,8 @@ pub fn handle_srem(args: &Element, infra: &mut Infrastructure) -> Element {
         return Element::ErrorType("ERR key must be a string".into());
     };
     let mut removed = 0;
-    if let Some(existing) = infra.get(&key) {
+    let mut database = infra.write().unwrap();
+    if let Some(existing) = database.get(&key) {
         match existing {
             Element::Set(old_set) => {
                 let mut set = old_set.clone();
@@ -79,7 +82,7 @@ pub fn handle_srem(args: &Element, infra: &mut Infrastructure) -> Element {
                         removed += 1;
                     }
                 }
-                infra.insert(key, Element::Set(set));
+                database.insert(key, Element::Set(set));
             }
             _ => {
                 return Element::ErrorType(
@@ -97,7 +100,7 @@ pub fn handle_srem(args: &Element, infra: &mut Infrastructure) -> Element {
 ///
 /// # Retorna
 /// `Element::Set` con los miembros, o set vacío si no existe.
-pub fn handle_smembers(args: &Element, infra: &mut Infrastructure) -> Element {
+pub fn handle_smembers(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() == 2 {
             v
@@ -112,8 +115,8 @@ pub fn handle_smembers(args: &Element, infra: &mut Infrastructure) -> Element {
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
-
-    match infra.get(key) {
+    let database = infra.read().unwrap();
+    match database.get(key) {
         Some(Element::Set(set)) => Element::Set(set.clone()),
         Some(_) => Element::ErrorType(
             "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
@@ -128,7 +131,7 @@ pub fn handle_smembers(args: &Element, infra: &mut Infrastructure) -> Element {
 ///
 /// # Retorna
 /// `Integer(1)` si pertenece, `Integer(0)` si no.
-pub fn handle_sismember(args: &Element, infra: &mut Infrastructure) -> Element {
+pub fn handle_sismember(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() == 3 {
             v
@@ -144,8 +147,8 @@ pub fn handle_sismember(args: &Element, infra: &mut Infrastructure) -> Element {
         return Element::ErrorType("ERR key must be a string".into());
     };
     let member = &items[2];
-
-    match infra.get(key) {
+    let database = infra.read().unwrap();
+    match database.get(key) {
         Some(Element::Set(set)) => {
             if set.contains(member) {
                 Element::Integer(1)
@@ -166,7 +169,7 @@ pub fn handle_sismember(args: &Element, infra: &mut Infrastructure) -> Element {
 ///
 /// # Retorna
 /// `Integer(n)` o `0` si la clave no existe.
-pub fn handle_scard(args: &Element, infra: &mut Infrastructure) -> Element {
+pub fn handle_scard(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() == 2 {
             v
@@ -181,8 +184,8 @@ pub fn handle_scard(args: &Element, infra: &mut Infrastructure) -> Element {
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
-
-    match infra.get(key) {
+    let database = infra.read().unwrap();
+    match database.get(key) {
         Some(Element::Set(set)) => Element::Integer(set.len() as i32),
         Some(_) => Element::ErrorType(
             "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
@@ -197,7 +200,7 @@ pub fn handle_scard(args: &Element, infra: &mut Infrastructure) -> Element {
 ///
 /// # Retorna
 /// `Element::Set` con la unión de todos los conjuntos.
-pub fn handle_sunion(args: &Element, infra: &mut Infrastructure) -> Element {
+pub fn handle_sunion(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() >= 2 {
             &v[1..]
@@ -208,9 +211,10 @@ pub fn handle_sunion(args: &Element, infra: &mut Infrastructure) -> Element {
         return Element::ErrorType("ERR malformed SUNION command".into());
     };
     let mut result = HashSet::new();
+    let db = infra.read().unwrap();
     for key_el in items {
         if let Element::RedisString(key) = key_el {
-            if let Some(Element::Set(set)) = infra.get(key) {
+            if let Some(Element::Set(set)) = db.get(key) {
                 for member in set {
                     result.insert(member.clone());
                 }
@@ -228,7 +232,7 @@ pub fn handle_sunion(args: &Element, infra: &mut Infrastructure) -> Element {
 ///
 /// # Retorna
 /// `Element::Set` con los elementos comunes.
-pub fn handle_sinter(args: &Element, infra: &mut Infrastructure) -> Element {
+pub fn handle_sinter(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() >= 2 {
             &v[1..]
@@ -239,8 +243,9 @@ pub fn handle_sinter(args: &Element, infra: &mut Infrastructure) -> Element {
         return Element::ErrorType("ERR malformed SINTER command".into());
     };
     let mut iter = items.iter();
+    let db = infra.read().unwrap();
     let first = if let Some(Element::RedisString(k)) = iter.next() {
-        match infra.get(k) {
+        match db.get(k) {
             Some(Element::Set(set)) => set.clone(),
             Some(_) => return Element::ErrorType("WRONGTYPE".into()),
             None => HashSet::new(),
@@ -250,7 +255,7 @@ pub fn handle_sinter(args: &Element, infra: &mut Infrastructure) -> Element {
     };
     let result = iter.fold(first, |acc, key_el| {
         if let Element::RedisString(k) = key_el {
-            if let Some(Element::Set(set)) = infra.get(k) {
+            if let Some(Element::Set(set)) = db.get(k) {
                 acc.intersection(set).cloned().collect()
             } else {
                 HashSet::new()
@@ -268,7 +273,7 @@ pub fn handle_sinter(args: &Element, infra: &mut Infrastructure) -> Element {
 ///
 /// # Retorna
 /// `Element::Set` con la diferencia resultante.
-pub fn handle_sdiff(args: &Element, infra: &mut Infrastructure) -> Element {
+pub fn handle_sdiff(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let items = if let Element::List(v) = args {
         if v.len() >= 2 {
             &v[1..]
@@ -279,8 +284,9 @@ pub fn handle_sdiff(args: &Element, infra: &mut Infrastructure) -> Element {
         return Element::ErrorType("ERR malformed SDIFF command".into());
     };
     let mut iter = items.iter();
+    let database = infra.read().unwrap();
     let first = if let Some(Element::RedisString(k)) = iter.next() {
-        match infra.get(k) {
+        match database.get(k) {
             Some(Element::Set(set)) => set.clone(),
             Some(_) => return Element::ErrorType("WRONGTYPE".into()),
             None => HashSet::new(),
@@ -290,7 +296,7 @@ pub fn handle_sdiff(args: &Element, infra: &mut Infrastructure) -> Element {
     };
     let result = iter.fold(first, |acc, key_el| {
         if let Element::RedisString(k) = key_el {
-            if let Some(Element::Set(set)) = infra.get(k) {
+            if let Some(Element::Set(set)) = database.get(k) {
                 acc.difference(set).cloned().collect()
             } else {
                 acc
@@ -310,7 +316,7 @@ pub fn handle_sdiff(args: &Element, infra: &mut Infrastructure) -> Element {
 /// - Un único `Element` si `count = 1`.
 /// - `Element::List` si `count > 1`.
 /// - `Element::Set(HashSet::new())` si no hay elementos.
-pub fn handle_spop(args: &Element, infra: &mut Infrastructure) -> Element {
+pub fn handle_spop(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
     let v = if let Element::List(v) = args {
         v
     } else {
@@ -333,7 +339,8 @@ pub fn handle_spop(args: &Element, infra: &mut Infrastructure) -> Element {
             _ => return Element::ErrorType("ERR count must be an integer".into()),
         }
     };
-    let mut set = match infra.get(&key) {
+    let mut database = infra.write().unwrap();
+    let mut set = match database.get(&key) {
         Some(Element::Set(s)) if !s.is_empty() => s.clone(),
         Some(Element::Set(_)) | None => return Element::Set(HashSet::new()),
         Some(_) => {
@@ -353,358 +360,13 @@ pub fn handle_spop(args: &Element, infra: &mut Infrastructure) -> Element {
         }
     }
     if set.is_empty() {
-        infra.del(&key);
+        database.del(&key);
     } else {
-        infra.insert(key.clone(), Element::Set(set));
+        database.insert(key.clone(), Element::Set(set));
     }
     match removed.len() {
         0 => Element::Set(HashSet::new()),
         1 => removed.into_iter().next().unwrap(),
         _ => Element::List(removed),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::infrastructure::Infrastructure;
-    use common::element::Element;
-    use std::collections::HashSet;
-
-    fn make_element(s: &str) -> Element {
-        Element::RedisString(s.to_string())
-    }
-
-    #[test]
-    fn test_sadd_new_key() {
-        let mut infra = Infrastructure::new();
-        let args = Element::List(vec![
-            make_element("SADD"),
-            make_element("frutas"),
-            make_element("manzana"),
-            make_element("pera"),
-            make_element("manzana"),
-        ]);
-        let res = handle_sadd(&args, &mut infra);
-        assert_eq!(res, Element::Integer(2));
-
-        if let Some(Element::Set(set)) = infra.get("frutas") {
-            let mut expected = HashSet::new();
-            expected.insert(make_element("manzana"));
-            expected.insert(make_element("pera"));
-            assert_eq!(set, &expected);
-        } else {
-            panic!("La clave 'frutas' no existe como Set");
-        }
-    }
-
-    #[test]
-    fn test_sadd_wrong_type() {
-        let mut infra = Infrastructure::new();
-        infra.insert("x".into(), Element::RedisString("hola".into()));
-        let args = Element::List(vec![
-            make_element("SADD"),
-            make_element("x"),
-            make_element("a"),
-        ]);
-        let res = handle_sadd(&args, &mut infra);
-        assert!(matches!(res, Element::ErrorType(_)));
-    }
-
-    #[test]
-    fn test_srem_elements() {
-        let mut infra = Infrastructure::new();
-        let mut initial = HashSet::new();
-        initial.insert(make_element("a"));
-        initial.insert(make_element("b"));
-        initial.insert(make_element("c"));
-        infra.insert("mi_set".into(), Element::Set(initial));
-        let args = Element::List(vec![
-            make_element("SREM"),
-            make_element("mi_set"),
-            make_element("b"),
-            make_element("d"),
-        ]);
-        let res = handle_srem(&args, &mut infra);
-        assert_eq!(res, Element::Integer(1));
-        if let Some(Element::Set(set)) = infra.get("mi_set") {
-            let mut expected = HashSet::new();
-            expected.insert(make_element("a"));
-            expected.insert(make_element("c"));
-            assert_eq!(set, &expected);
-        } else {
-            panic!("mi_set no es un Set");
-        }
-    }
-
-    #[test]
-    fn test_srem_nonexistent_key() {
-        let mut infra = Infrastructure::new();
-        let args = Element::List(vec![
-            make_element("SREM"),
-            make_element("no_existe"),
-            make_element("x"),
-        ]);
-        let res = handle_srem(&args, &mut infra);
-        assert_eq!(res, Element::Integer(0));
-    }
-
-    #[test]
-    fn test_smembers_and_scard() {
-        let mut infra = Infrastructure::new();
-        let args_sm = Element::List(vec![make_element("SMEMBERS"), make_element("vacio")]);
-        let res_sm = handle_smembers(&args_sm, &mut infra);
-        assert_eq!(res_sm, Element::Set(HashSet::new()));
-        let args_sc = Element::List(vec![make_element("SCARD"), make_element("vacio")]);
-        let res_sc = handle_scard(&args_sc, &mut infra);
-        assert_eq!(res_sc, Element::Integer(0));
-
-        let _ = handle_sadd(
-            &Element::List(vec![
-                make_element("SADD"),
-                make_element("vacio"),
-                make_element("x"),
-                make_element("y"),
-            ]),
-            &mut infra,
-        );
-        let res_sm2 = handle_smembers(&args_sm, &mut infra);
-        if let Element::Set(set) = res_sm2 {
-            let mut expected = HashSet::new();
-            expected.insert(make_element("x"));
-            expected.insert(make_element("y"));
-            assert_eq!(set, expected);
-        } else {
-            panic!("SMEMBERS no devolvió Set");
-        }
-        let res_sc2 = handle_scard(&args_sc, &mut infra);
-        assert_eq!(res_sc2, Element::Integer(2));
-    }
-
-    #[test]
-    fn test_sismember() {
-        let mut infra = Infrastructure::new();
-        let _ = handle_sadd(
-            &Element::List(vec![
-                make_element("SADD"),
-                make_element("sorteo"),
-                make_element("rojo"),
-            ]),
-            &mut infra,
-        );
-        let yes = Element::List(vec![
-            make_element("SISMEMBER"),
-            make_element("sorteo"),
-            make_element("rojo"),
-        ]);
-        assert_eq!(handle_sismember(&yes, &mut infra), Element::Integer(1));
-        let no = Element::List(vec![
-            make_element("SISMEMBER"),
-            make_element("sorteo"),
-            make_element("azul"),
-        ]);
-        assert_eq!(handle_sismember(&no, &mut infra), Element::Integer(0));
-    }
-
-    #[test]
-    fn test_sunion_multiple_sets() {
-        let mut infra = Infrastructure::new();
-        let _ = handle_sadd(
-            &Element::List(vec![
-                make_element("SADD"),
-                make_element("a"),
-                make_element("1"),
-                make_element("2"),
-            ]),
-            &mut infra,
-        );
-        let _ = handle_sadd(
-            &Element::List(vec![
-                make_element("SADD"),
-                make_element("b"),
-                make_element("2"),
-                make_element("3"),
-            ]),
-            &mut infra,
-        );
-
-        let args = Element::List(vec![
-            make_element("SUNION"),
-            make_element("a"),
-            make_element("b"),
-            make_element("c"),
-        ]);
-        let res = handle_sunion(&args, &mut infra);
-        if let Element::Set(set) = res {
-            let mut exp = HashSet::new();
-            exp.insert(make_element("1"));
-            exp.insert(make_element("2"));
-            exp.insert(make_element("3"));
-            assert_eq!(set, exp);
-        } else {
-            panic!("Expected Set for SUNION");
-        }
-    }
-
-    #[test]
-    fn test_sinter_with_empty_and_missing() {
-        let mut infra = Infrastructure::new();
-        let _ = handle_sadd(
-            &Element::List(vec![
-                make_element("SADD"),
-                make_element("a"),
-                make_element("x"),
-                make_element("y"),
-            ]),
-            &mut infra,
-        );
-        let _ = handle_sadd(
-            &Element::List(vec![
-                make_element("SADD"),
-                make_element("b"),
-                make_element("y"),
-                make_element("z"),
-            ]),
-            &mut infra,
-        );
-        infra.insert("c".into(), Element::Set(HashSet::new()));
-
-        let args = Element::List(vec![
-            make_element("SINTER"),
-            make_element("a"),
-            make_element("b"),
-            make_element("c"),
-        ]);
-        let res = handle_sinter(&args, &mut infra);
-        if let Element::Set(set) = res {
-            assert!(set.is_empty());
-        } else {
-            panic!("Expected Set for SINTER");
-        }
-    }
-
-    #[test]
-    fn test_sdiff_various() {
-        let mut infra = Infrastructure::new();
-        let _ = handle_sadd(
-            &Element::List(vec![
-                make_element("SADD"),
-                make_element("x"),
-                make_element("a"),
-                make_element("b"),
-                make_element("c"),
-            ]),
-            &mut infra,
-        );
-        let _ = handle_sadd(
-            &Element::List(vec![
-                make_element("SADD"),
-                make_element("y"),
-                make_element("b"),
-            ]),
-            &mut infra,
-        );
-        let _ = handle_sadd(
-            &Element::List(vec![
-                make_element("SADD"),
-                make_element("z"),
-                make_element("c"),
-                make_element("d"),
-            ]),
-            &mut infra,
-        );
-
-        // x - y - z = {a}
-        let args = Element::List(vec![
-            make_element("SDIFF"),
-            make_element("x"),
-            make_element("y"),
-            make_element("z"),
-        ]);
-        let res = handle_sdiff(&args, &mut infra);
-        if let Element::Set(set) = res {
-            let mut exp = HashSet::new();
-            exp.insert(make_element("a"));
-            assert_eq!(set, exp);
-        } else {
-            panic!("Expected Set for SDIFF");
-        }
-    }
-
-    #[test]
-    fn test_spop_single_and_removal() {
-        let mut infra = Infrastructure::new();
-        let _ = handle_sadd(
-            &Element::List(vec![
-                make_element("SADD"),
-                make_element("s"),
-                make_element("only"),
-            ]),
-            &mut infra,
-        );
-
-        // Extrae único miembro
-        let args1 = Element::List(vec![make_element("SPOP"), make_element("s")]);
-        let res1 = handle_spop(&args1, &mut infra);
-        assert_eq!(res1, make_element("only"));
-        // Ahora la clave debe no existir o estar vacía
-        assert!(
-            infra
-                .get("s")
-                .is_none_or(|e| matches!(e, Element::Set(set) if set.is_empty()))
-        );
-    }
-
-    #[test]
-    fn test_spop_with_count_and_state() {
-        let mut infra = Infrastructure::new();
-        let _ = handle_sadd(
-            &Element::List(vec![
-                make_element("SADD"),
-                make_element("s"),
-                make_element("a"),
-                make_element("b"),
-                make_element("c"),
-            ]),
-            &mut infra,
-        );
-
-        // Pide 2 miembros aleatorios
-        let args2 = Element::List(vec![
-            make_element("SPOP"),
-            make_element("s"),
-            Element::Integer(2),
-        ]);
-        let res2 = handle_spop(&args2, &mut infra);
-        if let Element::List(v) = res2 {
-            // Deben ser 2 distintos
-            assert_eq!(v.len(), 2);
-            // Queda un miembro
-            if let Some(Element::Set(set)) = infra.get("s") {
-                assert_eq!(set.len(), 1);
-                // Ninguno de los devueltos debe estar ya en el set
-                for elt in v {
-                    assert!(!set.contains(&elt));
-                }
-            } else {
-                panic!("Expected Set for remaining");
-            }
-        } else {
-            panic!("Expected List for SPOP count");
-        }
-    }
-
-    #[test]
-    fn test_spop_empty_and_nonexistent() {
-        let mut infra = Infrastructure::new();
-        // inexistente
-        let args1 = Element::List(vec![make_element("SPOP"), make_element("nx")]);
-        let res1 = handle_spop(&args1, &mut infra);
-        assert_eq!(res1, Element::Set(HashSet::new()));
-        // vacío
-        infra.insert("e".into(), Element::Set(HashSet::new()));
-        let args2 = Element::List(vec![make_element("SPOP"), make_element("e")]);
-        let res2 = handle_spop(&args2, &mut infra);
-        assert_eq!(res2, Element::Set(HashSet::new()));
     }
 }

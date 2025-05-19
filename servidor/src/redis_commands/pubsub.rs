@@ -8,6 +8,7 @@
 use crate::infrastructure::Infrastructure;
 use common::element::Element;
 use common::serializer::serialize_element;
+use std::sync::{Arc, RwLock};
 use std::{
     collections::HashMap,
     sync::{Mutex, mpsc},
@@ -170,7 +171,8 @@ pub struct PubSubContext<'a> {
 }
 
 /// Alias para definir la firma de los handlers Pub/Sub.
-pub type PubSubHandler = fn(&Element, &mut Infrastructure, &mut PubSubContext<'_>) -> Element;
+pub type PubSubHandler =
+    fn(&Element, Arc<RwLock<Infrastructure>>, &mut PubSubContext<'_>) -> Element;
 
 /// Crea y retorna la tabla de comandos Pub/Sub disponibles.
 pub fn build_pubsub_table() -> HashMap<String, PubSubHandler> {
@@ -191,7 +193,7 @@ pub fn build_pubsub_table() -> HashMap<String, PubSubHandler> {
 /// Handler para el comando SUBSCRIBE.
 fn handle_subscribe(
     args: &Element,
-    _infra: &mut Infrastructure,
+    _infra: Arc<RwLock<Infrastructure>>,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -216,7 +218,7 @@ fn handle_subscribe(
 /// Handler para el comando UNSUBSCRIBE.
 fn handle_unsubscribe(
     args: &Element,
-    _infra: &mut Infrastructure,
+    _infra: Arc<RwLock<Infrastructure>>,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -239,7 +241,7 @@ fn handle_unsubscribe(
 /// Handler para el comando PSUBSCRIBE.
 fn handle_psubscribe(
     args: &Element,
-    _infra: &mut Infrastructure,
+    _infra: Arc<RwLock<Infrastructure>>,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -264,7 +266,7 @@ fn handle_psubscribe(
 /// Handler para el comando PUNSUBSCRIBE.
 fn handle_punsubscribe(
     args: &Element,
-    _infra: &mut Infrastructure,
+    _infra: Arc<RwLock<Infrastructure>>,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -287,7 +289,7 @@ fn handle_punsubscribe(
 /// Handler para el comando PUBLISH.
 fn handle_publish(
     args: &Element,
-    _infra: &mut Infrastructure,
+    _infra: Arc<RwLock<Infrastructure>>,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
@@ -304,7 +306,7 @@ fn handle_publish(
 /// Handler no implementado para el comando PUBSUB.
 fn handle_pubsub(
     _args: &Element,
-    _infra: &mut Infrastructure,
+    _infra: Arc<RwLock<Infrastructure>>,
     _ctx: &mut PubSubContext<'_>,
 ) -> Element {
     Element::ErrorType("ERR PUBSUB no implementado".into())

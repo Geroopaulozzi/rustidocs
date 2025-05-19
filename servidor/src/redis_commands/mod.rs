@@ -6,10 +6,11 @@
 use crate::infrastructure::Infrastructure;
 use common::element::Element;
 use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
 
 /// Tipo de función que maneja un comando.
 /// Toma un `Element` con los argumentos y una referencia mutable a la base de datos.
-pub type CommandHandler = fn(&Element, &mut Infrastructure) -> Element;
+pub type CommandHandler = fn(&Element, Arc<RwLock<Infrastructure>>) -> Element;
 
 /// Módulo con comandos para listas (`LPUSH`, `LPOP`, `LRANGE`).
 pub mod list_commands;
