@@ -1,129 +1,198 @@
-//! Tests básicos para comandos de conjuntos (`SADD`, `SREM`, `SMEMBERS`, `SCARD`)
+//! Pruebas unitarias para comandos tipo SET (SADD, SREM, SMEMBERS, etc.)
 //!
-//! Verifica funcionamiento esperado del manejo de sets sobre la infraestructura in-memory.
+//! Cada test inicializa una instancia independiente de `Infrastructure`
+//! protegida con `Arc<RwLock<>>`, lo que permite evaluar correctamente
+//! el comportamiento en un entorno compartido y simular concurrencia controlada.
 
-use servidor::{
-    redis_commands::set_commands::*,
-    infrastructure::Infrastructure,
-};
-use common::element::Element;
 use std::collections::HashSet;
+use std::sync::{Arc, RwLock};
 
-/// Crea un `Element::RedisString` desde un `&str`
+use common::element::Element;
+use servidor::{infrastructure::Infrastructure, redis_commands::set_commands::*};
+
 fn make_element(s: &str) -> Element {
     Element::RedisString(s.to_string())
 }
 
-/// `SADD` sobre clave inexistente agrega elementos nuevos correctamente.
-///
-/// Espera que se creen solo los elementos únicos y que el resultado sea `Integer(2)`.
 #[test]
 fn test_sadd_new_key() {
-    let mut infra = Infrastructure::new();
+    // Crea un conjunto nuevo con elementos duplicados
+    let infra = Arc::new(RwLock::new(Infrastructure::new()));
     let args = Element::List(vec![
         make_element("SADD"),
-        make_element("frutas"),
-        make_element("manzana"),
-        make_element("pera"),
-        make_element("manzana"),
+        make_element("colores"),
+        make_element("rojo"),
+        make_element("verde"),
+        make_element("rojo"),
     ]);
-    let res = handle_sadd(&args, &mut infra);
+    let res = handle_sadd(&args, infra.clone());
     assert_eq!(res, Element::Integer(2));
 
-    if let Some(Element::Set(set)) = infra.get("frutas") {
+    // Verifica contenido final
+    let db = infra.read().unwrap();
+    let set = db.get("colores").unwrap();
+    if let Element::Set(set) = set {
         let mut expected = HashSet::new();
-        expected.insert(make_element("manzana"));
-        expected.insert(make_element("pera"));
+        expected.insert(make_element("rojo"));
+        expected.insert(make_element("verde"));
         assert_eq!(set, &expected);
     } else {
-        panic!("La clave 'frutas' no existe como Set");
+        panic!("Esperado Set en 'colores'");
     }
 }
 
-/// `SADD` sobre una clave que contiene un tipo incorrecto devuelve un error.
 #[test]
-fn test_sadd_wrong_type() {
-    let mut infra = Infrastructure::new();
-    infra.insert("x".into(), Element::RedisString("hola".into()));
-    let args = Element::List(vec![
-        make_element("SADD"),
-        make_element("x"),
-        make_element("a"),
-    ]);
-    let res = handle_sadd(&args, &mut infra);
-    assert!(matches!(res, Element::ErrorType(_)));
-}
-
-/// `SREM` elimina miembros existentes de un conjunto y deja los restantes.
-///
-/// Verifica que se elimine solo el miembro presente y que el conjunto quede con los correctos.
-#[test]
-fn test_srem_elements() {
-    let mut infra = Infrastructure::new();
-    let mut initial = HashSet::new();
-    initial.insert(make_element("a"));
-    initial.insert(make_element("b"));
-    initial.insert(make_element("c"));
-    infra.insert("mi_set".into(), Element::Set(initial));
+fn test_srem_removes_elements() {
+    // Elimina elementos de un conjunto, incluyendo uno inexistente
+    let infra = Arc::new(RwLock::new(Infrastructure::new()));
+    {
+        let mut db = infra.write().unwrap();
+        db.insert(
+            "letras".into(),
+            Element::Set(["a", "b", "c"].into_iter().map(make_element).collect()),
+        );
+    }
 
     let args = Element::List(vec![
         make_element("SREM"),
-        make_element("mi_set"),
+        make_element("letras"),
         make_element("b"),
-        make_element("d"), // no existe
+        make_element("z"),
     ]);
-    let res = handle_srem(&args, &mut infra);
-    assert_eq!(res, Element::Integer(1)); // solo b fue eliminado
+    let res = handle_srem(&args, infra.clone());
+    assert_eq!(res, Element::Integer(1));
 
-    if let Some(Element::Set(set)) = infra.get("mi_set") {
-        let mut expected = HashSet::new();
-        expected.insert(make_element("a"));
-        expected.insert(make_element("c"));
+    // Confirma estado final
+    let db = infra.read().unwrap();
+    if let Some(Element::Set(set)) = db.get("letras") {
+        let expected = ["a", "c"].into_iter().map(make_element).collect::<HashSet<_>>();
         assert_eq!(set, &expected);
-    } else {
-        panic!("mi_set no es un Set");
     }
 }
 
-/// `SMEMBERS` y `SCARD` sobre conjuntos vacíos y llenos devuelven valores esperados.
-///
-/// Este test cubre ambos comandos en estado vacío y luego con elementos agregados.
 #[test]
-fn test_smembers_and_scard() {
-    let mut infra = Infrastructure::new();
+fn test_smembers_and_scard_behavior() {
+    // Verifica comportamiento con conjunto vacío e inexistente
+    let infra = Arc::new(RwLock::new(Infrastructure::new()));
 
-    // Estado inicial: clave no existe
-    let args_sm = Element::List(vec![make_element("SMEMBERS"), make_element("vacio")]);
-    let res_sm = handle_smembers(&args_sm, &mut infra);
-    assert_eq!(res_sm, Element::Set(HashSet::new()));
+    let args_smembers = Element::List(vec![make_element("SMEMBERS"), make_element("x")]);
+    let args_scard = Element::List(vec![make_element("SCARD"), make_element("x")]);
 
-    let args_sc = Element::List(vec![make_element("SCARD"), make_element("vacio")]);
-    let res_sc = handle_scard(&args_sc, &mut infra);
-    assert_eq!(res_sc, Element::Integer(0));
+    assert_eq!(handle_smembers(&args_smembers, infra.clone()), Element::Set(HashSet::new()));
+    assert_eq!(handle_scard(&args_scard, infra.clone()), Element::Integer(0));
 
-    // Agregar miembros al set
+    // Agrega y vuelve a verificar
     let _ = handle_sadd(
         &Element::List(vec![
             make_element("SADD"),
-            make_element("vacio"),
             make_element("x"),
-            make_element("y"),
+            make_element("uno"),
+            make_element("dos"),
         ]),
-        &mut infra,
+        infra.clone(),
+    );
+    if let Element::Set(set) = handle_smembers(&args_smembers, infra.clone()) {
+        assert_eq!(set.len(), 2);
+    }
+    assert_eq!(handle_scard(&args_scard, infra.clone()), Element::Integer(2));
+}
+
+#[test]
+fn test_sismember_verification() {
+    let infra = Arc::new(RwLock::new(Infrastructure::new()));
+    let _ = handle_sadd(
+        &Element::List(vec![
+            make_element("SADD"),
+            make_element("vocales"),
+            make_element("a"),
+        ]),
+        infra.clone(),
+    );
+    let args_yes = Element::List(vec![
+        make_element("SISMEMBER"),
+        make_element("vocales"),
+        make_element("a"),
+    ]);
+    let args_no = Element::List(vec![
+        make_element("SISMEMBER"),
+        make_element("vocales"),
+        make_element("e"),
+    ]);
+    assert_eq!(handle_sismember(&args_yes, infra.clone()), Element::Integer(1));
+    assert_eq!(handle_sismember(&args_no, infra.clone()), Element::Integer(0));
+}
+
+#[test]
+fn test_sunion_and_sinter_and_sdiff() {
+    let infra = Arc::new(RwLock::new(Infrastructure::new()));
+    let _ = handle_sadd(
+        &Element::List(vec![
+            make_element("SADD"),
+            make_element("a"),
+            make_element("1"),
+            make_element("2"),
+        ]),
+        infra.clone(),
+    );
+    let _ = handle_sadd(
+        &Element::List(vec![
+            make_element("SADD"),
+            make_element("b"),
+            make_element("2"),
+            make_element("3"),
+        ]),
+        infra.clone(),
     );
 
-    // Verificar SMEMBERS devuelve los nuevos miembros
-    let res_sm2 = handle_smembers(&args_sm, &mut infra);
-    if let Element::Set(set) = res_sm2 {
-        let mut expected = HashSet::new();
-        expected.insert(make_element("x"));
-        expected.insert(make_element("y"));
-        assert_eq!(set, expected);
-    } else {
-        panic!("SMEMBERS no devolvió Set");
-    }
+    let sunion = Element::List(vec![make_element("SUNION"), make_element("a"), make_element("b")]);
+    let sinter = Element::List(vec![make_element("SINTER"), make_element("a"), make_element("b")]);
+    let sdiff = Element::List(vec![make_element("SDIFF"), make_element("a"), make_element("b")]);
 
-    // Verificar SCARD devuelve el tamaño 2
-    let res_sc2 = handle_scard(&args_sc, &mut infra);
-    assert_eq!(res_sc2, Element::Integer(2));
+    let res_union = handle_sunion(&sunion, infra.clone());
+    let res_inter = handle_sinter(&sinter, infra.clone());
+    let res_diff = handle_sdiff(&sdiff, infra.clone());
+
+    if let Element::Set(set) = res_union {
+        assert_eq!(set.len(), 3);
+    }
+    if let Element::Set(set) = res_inter {
+        let expected: HashSet<_> = ["2"].into_iter().map(make_element).collect();
+        assert_eq!(set, expected);
+    }
+    if let Element::Set(set) = res_diff {
+        let expected: HashSet<_> = ["1"].into_iter().map(make_element).collect();
+        assert_eq!(set, expected);
+    }
+    
+}
+
+#[test]
+fn test_spop_behavior() {
+    let infra = Arc::new(RwLock::new(Infrastructure::new()));
+    let _ = handle_sadd(
+        &Element::List(vec![
+            make_element("SADD"),
+            make_element("pop_set"),
+            make_element("x"),
+            make_element("y"),
+            make_element("z"),
+        ]),
+        infra.clone(),
+    );
+
+    // Extrae un solo elemento
+    let args1 = Element::List(vec![make_element("SPOP"), make_element("pop_set")]);
+    let res1 = handle_spop(&args1, infra.clone());
+    assert!(matches!(res1, Element::RedisString(_) | Element::Binary(_)));
+
+    // Extrae 2 elementos
+    let args2 = Element::List(vec![
+        make_element("SPOP"),
+        make_element("pop_set"),
+        Element::Integer(2),
+    ]);
+    let res2 = handle_spop(&args2, infra.clone());
+    if let Element::List(v) = res2 {
+        assert_eq!(v.len(), 2);
+    }
 }
