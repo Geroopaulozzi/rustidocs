@@ -134,8 +134,12 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
         match stream {
             Ok(stream) => {
                 let id = counter.fetch_add(1, Ordering::Relaxed);
-                let peer = stream.peer_addr().map(|p| p.to_string()).unwrap_or("desconocido".into());
-                let _ = logger_sender.send(Information(format!("Client {} connected: {}", id, peer)));
+                let peer = stream
+                    .peer_addr()
+                    .map(|p| p.to_string())
+                    .unwrap_or("desconocido".into());
+                let _ =
+                    logger_sender.send(Information(format!("Client {} connected: {}", id, peer)));
 
                 let db_cl = Arc::clone(&database);
                 let log_cl = logger_sender.clone();
@@ -253,7 +257,10 @@ fn handle_client(
                 }
             }
             Err(e) => {
-                let _ = logger.send(ErrorEvent(format!("Client {} read error: {}", client_id, e)));
+                let _ = logger.send(ErrorEvent(format!(
+                    "Client {} read error: {}",
+                    client_id, e
+                )));
                 break;
             }
         }

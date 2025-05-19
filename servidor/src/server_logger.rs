@@ -71,11 +71,11 @@ impl ServerLogger {
                 Event::Information(msg) => {
                     println!("[INFO] {}", msg);
                     format!("[INFO] {}\n", msg)
-                },
+                }
                 Event::ErrorEvent(msg) => {
                     println!("[ERROR] {}", msg);
                     format!("[ERROR] {}\n", msg)
-                },
+                }
                 Event::Kill => continue,
             };
             if file.write_all(line.as_bytes()).is_err() {

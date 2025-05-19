@@ -3,13 +3,13 @@
 //! Soporta operaciones como `SADD`, `SREM`, `SMEMBERS`, `SISMEMBER`, `SCARD`, `SUNION`, `SINTER`, `SDIFF`, y `SPOP`.
 
 use crate::infrastructure::Infrastructure;
+use crate::server_logger::Event;
 use common::element::Element;
 use rand::prelude::*;
 use rand::seq::IteratorRandom;
 use std::collections::HashSet;
-use std::sync::{Arc, RwLock};
 use std::sync::mpsc::Sender;
-use crate::server_logger::Event;
+use std::sync::{Arc, RwLock};
 
 /// `SADD key member [member ...]`
 ///
@@ -17,8 +17,16 @@ use crate::server_logger::Event;
 ///
 /// # Retorna
 /// `Integer(n)` con la cantidad de elementos realmente agregados.
-pub fn handle_sadd(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a SADD with the arguments: {}", client_id, args)));
+pub fn handle_sadd(
+    args: &Element,
+    infra: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a SADD with the arguments: {}",
+        client_id, args
+    )));
     let items = if let Element::List(v) = args {
         if v.len() >= 3 {
             v
@@ -59,8 +67,16 @@ pub fn handle_sadd(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: S
 ///
 /// # Retorna
 /// `Integer(n)` con la cantidad de elementos eliminados.
-pub fn handle_srem(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a SREM with the arguments: {}", client_id, args)));
+pub fn handle_srem(
+    args: &Element,
+    infra: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a SREM with the arguments: {}",
+        client_id, args
+    )));
     let items = if let Element::List(v) = args {
         if v.len() >= 3 {
             v
@@ -104,8 +120,16 @@ pub fn handle_srem(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: S
 ///
 /// # Retorna
 /// `Element::Set` con los miembros, o set vacío si no existe.
-pub fn handle_smembers(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a SMEMBERS with the arguments: {}", client_id, args)));
+pub fn handle_smembers(
+    args: &Element,
+    infra: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a SMEMBERS with the arguments: {}",
+        client_id, args
+    )));
     let items = if let Element::List(v) = args {
         if v.len() == 2 {
             v
@@ -136,8 +160,16 @@ pub fn handle_smembers(args: &Element, infra: Arc<RwLock<Infrastructure>>, logge
 ///
 /// # Retorna
 /// `Integer(1)` si pertenece, `Integer(0)` si no.
-pub fn handle_sismember(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id:usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a SISMEMBER with the arguments: {}", client_id, args)));
+pub fn handle_sismember(
+    args: &Element,
+    infra: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a SISMEMBER with the arguments: {}",
+        client_id, args
+    )));
     let items = if let Element::List(v) = args {
         if v.len() == 3 {
             v
@@ -175,8 +207,16 @@ pub fn handle_sismember(args: &Element, infra: Arc<RwLock<Infrastructure>>, logg
 ///
 /// # Retorna
 /// `Integer(n)` o `0` si la clave no existe.
-pub fn handle_scard(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a SCARD with the arguments: {}", client_id, args)));
+pub fn handle_scard(
+    args: &Element,
+    infra: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a SCARD with the arguments: {}",
+        client_id, args
+    )));
     let items = if let Element::List(v) = args {
         if v.len() == 2 {
             v
@@ -207,8 +247,16 @@ pub fn handle_scard(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: 
 ///
 /// # Retorna
 /// `Element::Set` con la unión de todos los conjuntos.
-pub fn handle_sunion(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a SUNION with the arguments: {}", client_id, args)));
+pub fn handle_sunion(
+    args: &Element,
+    infra: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a SUNION with the arguments: {}",
+        client_id, args
+    )));
     let items = if let Element::List(v) = args {
         if v.len() >= 2 {
             &v[1..]
@@ -240,8 +288,16 @@ pub fn handle_sunion(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger:
 ///
 /// # Retorna
 /// `Element::Set` con los elementos comunes.
-pub fn handle_sinter(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a SINTER with the arguments: {}", client_id, args)));
+pub fn handle_sinter(
+    args: &Element,
+    infra: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a SINTER with the arguments: {}",
+        client_id, args
+    )));
     let items = if let Element::List(v) = args {
         if v.len() >= 2 {
             &v[1..]
@@ -282,8 +338,16 @@ pub fn handle_sinter(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger:
 ///
 /// # Retorna
 /// `Element::Set` con la diferencia resultante.
-pub fn handle_sdiff(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a SDIFF with the arguments: {}", client_id, args)));
+pub fn handle_sdiff(
+    args: &Element,
+    infra: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a SDIFF with the arguments: {}",
+        client_id, args
+    )));
     let items = if let Element::List(v) = args {
         if v.len() >= 2 {
             &v[1..]
@@ -326,8 +390,16 @@ pub fn handle_sdiff(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: 
 /// - Un único `Element` si `count = 1`.
 /// - `Element::List` si `count > 1`.
 /// - `Element::Set(HashSet::new())` si no hay elementos.
-pub fn handle_spop(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a SPOP with the arguments: {}", client_id, args)));
+pub fn handle_spop(
+    args: &Element,
+    infra: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a SPOP with the arguments: {}",
+        client_id, args
+    )));
     let v = if let Element::List(v) = args {
         v
     } else {

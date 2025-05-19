@@ -7,10 +7,10 @@
 //! Verifican funcionamiento correcto, errores de tipo, claves inexistentes y validación de argumentos.
 
 use common::element::Element;
+use servidor::server_logger::ServerLogger;
 use servidor::{infrastructure::Infrastructure, redis_commands::string_commands::*};
 use std::collections::HashSet;
 use std::sync::{Arc, RwLock};
-use servidor::server_logger::ServerLogger;
 
 fn make_element(s: &str) -> Element {
     Element::RedisString(s.to_string())
@@ -72,7 +72,7 @@ fn test_handle_get_found() {
     }
     let logger = ServerLogger::new("".to_string(), 800);
     let logger_sender = logger.get_sender();
-    let result = handle_get(&args, db,logger_sender, 20);
+    let result = handle_get(&args, db, logger_sender, 20);
     assert_eq!(result, Element::RedisString("value".into()));
 }
 
@@ -86,7 +86,7 @@ fn test_handle_get_not_found() {
     let db = Arc::new(RwLock::new(Infrastructure::new()));
     let logger = ServerLogger::new("".to_string(), 800);
     let logger_sender = logger.get_sender();
-    let result = handle_get(&args, db,logger_sender, 20);
+    let result = handle_get(&args, db, logger_sender, 20);
     assert_eq!(result, Element::Binary(Vec::new()));
 }
 
@@ -148,7 +148,10 @@ fn test_handle_getset_new_key() {
     assert_eq!(res, Element::Binary(Vec::new()));
     // ahora foo == "bar"
     let database_lock = db_clone.read().unwrap();
-    assert_eq!(database_lock.get("foo"), Some(&Element::RedisString("bar".into())));
+    assert_eq!(
+        database_lock.get("foo"),
+        Some(&Element::RedisString("bar".into()))
+    );
 }
 
 /// Retorna el valor anterior si existía.
@@ -172,7 +175,10 @@ fn test_handle_getset_existing() {
     assert_eq!(res, Element::RedisString("old".into()));
     // y ahora es "baz"
     let db_lock = db_clone.read().unwrap();
-    assert_eq!(db_lock.get("foo"), Some(&Element::RedisString("baz".into())));
+    assert_eq!(
+        db_lock.get("foo"),
+        Some(&Element::RedisString("baz".into()))
+    );
 }
 
 /// Falla si la clave tenía un tipo incorrecto.

@@ -4,15 +4,16 @@
 //! y construye una tabla `HashMap<String, CommandHandler>` que permite despachar dinámicamente
 //! el comando solicitado por un cliente.
 use crate::infrastructure::Infrastructure;
+use crate::server_logger::Event;
 use common::element::Element;
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
 use std::sync::mpsc::Sender;
-use crate::server_logger::Event;
+use std::sync::{Arc, RwLock};
 
 /// Tipo de función que maneja un comando.
 /// Toma un `Element` con los argumentos y una referencia mutable a la base de datos.
-pub type CommandHandler = fn(&Element, Arc<RwLock<Infrastructure>>, Sender<Event>, client_id: usize) -> Element;
+pub type CommandHandler =
+    fn(&Element, Arc<RwLock<Infrastructure>>, Sender<Event>, client_id: usize) -> Element;
 
 /// Módulo con comandos para listas (`LPUSH`, `LPOP`, `LRANGE`).
 pub mod list_commands;
@@ -23,7 +24,6 @@ pub mod pubsub;
 pub mod set_commands;
 /// Módulo con comandos de strings (`SET`, `GET`, `DEL`, etc.).
 pub mod string_commands;
-
 
 /// Construye la tabla de comandos disponibles, asociando el nombre (en mayúsculas)
 /// a su handler correspondiente.

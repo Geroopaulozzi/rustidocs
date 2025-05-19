@@ -3,8 +3,8 @@
 //! Verifican la escritura correcta de logs en disco bajo eventos de información
 //! y de error, así como el funcionamiento básico del canal y la finalización con `Kill`.
 
-use servidor::server_logger::{ServerLogger, Event};
 use servidor::server_logger::Event::{Information, Kill};
+use servidor::server_logger::{Event, ServerLogger};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;

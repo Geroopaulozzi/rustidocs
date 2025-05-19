@@ -3,10 +3,10 @@
 //! Incluye comandos: `PING`, `GET`, `SET`, `DEL`, `GETSET`, `STRLEN`, `MGET`, `MSET`.
 
 use crate::infrastructure::Infrastructure;
-use common::element::Element;
-use std::sync::{Arc, RwLock};
-use std::sync::mpsc::Sender;
 use crate::server_logger::Event;
+use common::element::Element;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, RwLock};
 
 /// `PING [message]`
 ///
@@ -15,8 +15,16 @@ use crate::server_logger::Event;
 /// # Ejemplos
 /// - `PING` → `PONG`
 /// - `PING hola` → `hola`
-pub fn handle_ping(args: &Element, _db: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a PING", client_id)));
+pub fn handle_ping(
+    args: &Element,
+    _db: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a PING",
+        client_id
+    )));
     match args {
         Element::List(items) => match items.len() {
             1 => Element::RedisString("PONG".into()),
@@ -40,8 +48,16 @@ pub fn handle_ping(args: &Element, _db: Arc<RwLock<Infrastructure>>, logger: Sen
 /// # Retorna
 /// - `OK` si la operación fue exitosa.
 /// - Error si los argumentos no son strings.
-pub fn handle_set(args: &Element, db: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a SET with the arguments: {}", client_id, args)));
+pub fn handle_set(
+    args: &Element,
+    db: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a SET with the arguments: {}",
+        client_id, args
+    )));
     match args {
         Element::List(items) if items.len() == 3 => {
             if let (Element::RedisString(key), Element::RedisString(val)) = (&items[1], &items[2]) {
@@ -65,8 +81,16 @@ pub fn handle_set(args: &Element, db: Arc<RwLock<Infrastructure>>, logger: Sende
 /// - El valor si existe y es un string.
 /// - `Binary(Vec::new())` si no existe.
 /// - Error si no es un string.
-pub fn handle_get(args: &Element, db: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a GET with the arguments: {}", client_id, args)));
+pub fn handle_get(
+    args: &Element,
+    db: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a GET with the arguments: {}",
+        client_id, args
+    )));
     match args {
         Element::List(items) if items.len() == 2 => {
             if let Element::RedisString(key) = &items[1] {
@@ -92,8 +116,16 @@ pub fn handle_get(args: &Element, db: Arc<RwLock<Infrastructure>>, logger: Sende
 /// # Retorna
 /// - `Integer(1)` si se eliminó.
 /// - `Integer(0)` si no existía.
-pub fn handle_del(args: &Element, db: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a DEL with the arguments: {}", client_id, args)));
+pub fn handle_del(
+    args: &Element,
+    db: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a DEL with the arguments: {}",
+        client_id, args
+    )));
     match args {
         Element::List(items) if items.len() == 2 => {
             if let Element::RedisString(key) = &items[1] {
@@ -115,8 +147,16 @@ pub fn handle_del(args: &Element, db: Arc<RwLock<Infrastructure>>, logger: Sende
 ///
 /// # Retorna
 /// - Valor anterior (o nil si no existía).
-pub fn handle_getset(args: &Element, db: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a GETSET with the arguments: {}", client_id, args)));
+pub fn handle_getset(
+    args: &Element,
+    db: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a GETSET with the arguments: {}",
+        client_id, args
+    )));
     match args {
         Element::List(items) if items.len() == 3 => {
             let key = if let Element::RedisString(k) = &items[1] {
@@ -156,8 +196,16 @@ pub fn handle_getset(args: &Element, db: Arc<RwLock<Infrastructure>>, logger: Se
 /// # Retorna
 /// - `Integer(n)` con la longitud.
 /// - `0` si la clave no existe.
-pub fn handle_strlen(args: &Element, db: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a STRLEN with the arguments: {}", client_id, args)));
+pub fn handle_strlen(
+    args: &Element,
+    db: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a STRLEN with the arguments: {}",
+        client_id, args
+    )));
     match args {
         Element::List(items) if items.len() == 2 => {
             let key = if let Element::RedisString(k) = &items[1] {
@@ -186,8 +234,16 @@ pub fn handle_strlen(args: &Element, db: Arc<RwLock<Infrastructure>>, logger: Se
 /// # Retorna
 /// - `List` con cada valor o `nil` si no existe.
 /// - Error si alguna clave no es string.
-pub fn handle_mget(args: &Element, db: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a MGET with the arguments: {}", client_id, args)));
+pub fn handle_mget(
+    args: &Element,
+    db: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a MGET with the arguments: {}",
+        client_id, args
+    )));
     let database = db.read().unwrap();
     match args {
         Element::List(items) if items.len() >= 2 => {
@@ -217,8 +273,16 @@ pub fn handle_mget(args: &Element, db: Arc<RwLock<Infrastructure>>, logger: Send
 /// # Retorna
 /// - `OK` si todos se asignaron correctamente.
 /// - Error si alguna clave o valor no es string.
-pub fn handle_mset(args: &Element, db: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
-    _ = logger.send(Event::Information(format!("Client: {} sent a MSET with the arguments: {}", client_id, args)));
+pub fn handle_mset(
+    args: &Element,
+    db: Arc<RwLock<Infrastructure>>,
+    logger: Sender<Event>,
+    client_id: usize,
+) -> Element {
+    _ = logger.send(Event::Information(format!(
+        "Client: {} sent a MSET with the arguments: {}",
+        client_id, args
+    )));
     let mut database = db.write().unwrap();
     match args {
         Element::List(items) if items.len() >= 3 && items.len() % 2 == 1 => {

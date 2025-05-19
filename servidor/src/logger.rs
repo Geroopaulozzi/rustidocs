@@ -38,9 +38,9 @@ impl FileLogger {
     /// Agrega el prefijo `[INFO]` y lo escribe al archivo.
     ///
     /// # Ejemplo
-    /// 
+    ///
     /// logger.info("Servidor iniciado en el puerto 6379");
-    /// 
+    ///
     pub fn info(&self, msg: &str) {
         self.write("INFO", msg);
     }
@@ -50,9 +50,9 @@ impl FileLogger {
     /// Agrega el prefijo `[ERROR]` y lo escribe al archivo.
     ///
     /// # Ejemplo
-    /// 
+    ///
     /// logger.error("No se pudo bindear el puerto");
-    /// 
+    ///
     pub fn error(&self, msg: &str) {
         self.write("ERROR", msg);
     }

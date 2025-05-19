@@ -7,15 +7,15 @@ use std::env;
 use std::process::ExitCode;
 
 /// Función principal del programa.
-/// 
+///
 /// # Uso
 /// ```sh
 /// ./tcp-server ./config/redis.conf
 /// ```
-/// 
+///
 /// Lee la ruta del archivo de configuración desde los argumentos, y lanza el servidor.
 /// Si no se proporciona el archivo, o si ocurre un error al iniciar el servidor, retorna un `ExitCode` de error.
-/// 
+///
 /// # Retorna
 /// - `ExitCode::SUCCESS` si el servidor se inicia correctamente.
 /// - `ExitCode::from(1)` si ocurre algún error.
