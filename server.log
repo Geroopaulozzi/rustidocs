@@ -10,3 +10,13 @@
 [INFO] Client 1 disconnected
 [INFO] Server listening on 0.0.0.0:6381
 [INFO] Client 1 connected: 127.0.0.1:58176
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6381
+[INFO] Client 1 connected: 127.0.0.1:37292
+[INFO] 1 sent a SET with the arguments: [set, hola, hola]
+[INFO] Client 1 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6381
+[INFO] Client 1 connected: 127.0.0.1:47286
+[INFO] Client: 1 sent a SET with the arguments: [set, hola, hola]
+[INFO] Client 1 disconnected

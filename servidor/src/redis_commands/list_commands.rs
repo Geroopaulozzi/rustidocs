@@ -6,6 +6,8 @@
 use crate::infrastructure::Infrastructure;
 use common::element::Element;
 use std::sync::{Arc, RwLock};
+use std::sync::mpsc::Sender;
+use crate::server_logger::Event;
 
 /// Handler del comando `LPUSH`.
 ///
@@ -19,7 +21,8 @@ use std::sync::{Arc, RwLock};
 /// # Retorna
 /// - `Element::Integer(n)` con la nueva longitud de la lista.
 /// - `Element::ErrorType` en caso de error de formato o tipo.
-pub fn handle_lpush(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
+pub fn handle_lpush(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
+    _ = logger.send(Event::Information(format!("Client: {} sent a LPUSH with the arguments: {}", client_id, args)));
     match args {
         Element::List(items) if items.len() >= 2 => {
             let key = if let Element::RedisString(k) = &items[1] {
@@ -51,7 +54,8 @@ pub fn handle_lpush(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Eleme
 /// - `Element` extraído.
 /// - `Element::Binary(Vec::new())` si no hay datos.
 /// - `Element::ErrorType` en caso de error.
-pub fn handle_lpop(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
+pub fn handle_lpop(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
+    _ = logger.send(Event::Information(format!("Client: {} sent a LPOP with the arguments: {}", client_id, args)));
     match args {
         Element::List(items) if items.len() == 2 => {
             if let Element::RedisString(key) = &items[1] {
@@ -81,7 +85,8 @@ pub fn handle_lpop(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Elemen
 /// # Retorna
 /// - `Element::List` con los elementos solicitados.
 /// - `Element::ErrorType` en caso de error de formato o tipo.
-pub fn handle_lrange(args: &Element, infra: Arc<RwLock<Infrastructure>>) -> Element {
+pub fn handle_lrange(args: &Element, infra: Arc<RwLock<Infrastructure>>, logger: Sender<Event>, client_id: usize) -> Element {
+    _ = logger.send(Event::Information(format!("Client: {} sent a LRANGE with the arguments: {}", client_id, args)));
     match args {
         Element::List(items) if items.len() == 4 => {
             let key = if let Element::RedisString(k) = &items[1] {

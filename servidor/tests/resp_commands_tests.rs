@@ -10,6 +10,7 @@ use common::element::Element;
 use servidor::{infrastructure::Infrastructure, redis_commands::string_commands::*};
 use std::collections::HashSet;
 use std::sync::{Arc, RwLock};
+use servidor::server_logger::ServerLogger;
 
 fn make_element(s: &str) -> Element {
     Element::RedisString(s.to_string())
@@ -28,7 +29,9 @@ fn test_handle_set_ok() {
         make_element("value"),
     ]);
     let db = Arc::new(RwLock::new(Infrastructure::new()));
-    let result = handle_set(&args, db.clone());
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let result = handle_set(&args, db.clone(), logger_sender, 20);
     assert_eq!(result, Element::RedisString("OK".into()));
     let database = db.read().unwrap();
     match database.get("key") {
@@ -44,8 +47,10 @@ fn test_handle_set_invalid_args() {
         Element::RedisString("SET".into()),
         Element::RedisString("key".into()),
     ]);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
     let db = Arc::new(RwLock::new(Infrastructure::new()));
-    let result = handle_set(&args, db.clone());
+    let result = handle_set(&args, db.clone(), logger_sender, 20);
     assert!(matches!(result, Element::ErrorType(_)));
 }
 
@@ -65,8 +70,9 @@ fn test_handle_get_found() {
         let mut database = db.write().unwrap();
         database.insert("key".into(), Element::RedisString("value".into()));
     }
-
-    let result = handle_get(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let result = handle_get(&args, db,logger_sender, 20);
     assert_eq!(result, Element::RedisString("value".into()));
 }
 
@@ -78,7 +84,9 @@ fn test_handle_get_not_found() {
         Element::RedisString("nonexistent".into()),
     ]);
     let db = Arc::new(RwLock::new(Infrastructure::new()));
-    let result = handle_get(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let result = handle_get(&args, db,logger_sender, 20);
     assert_eq!(result, Element::Binary(Vec::new()));
 }
 
@@ -99,8 +107,9 @@ fn test_handle_del_success() {
         let mut database = db_clone.write().unwrap();
         database.insert("key".into(), Element::RedisString("value".into()));
     }
-
-    let result = handle_del(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let result = handle_del(&args, db, logger_sender, 20);
     assert_eq!(result, Element::Integer(1));
 }
 
@@ -112,7 +121,9 @@ fn test_handle_del_not_found() {
         Element::RedisString("missing".into()),
     ]);
     let db = Arc::new(RwLock::new(Infrastructure::new()));
-    let result = handle_del(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let result = handle_del(&args, db, logger_sender, 20);
     assert_eq!(result, Element::Integer(0));
 }
 
@@ -130,7 +141,9 @@ fn test_handle_getset_new_key() {
     ]);
     let db = Arc::new(RwLock::new(Infrastructure::new()));
     let db_clone = db.clone();
-    let res = handle_getset(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let res = handle_getset(&args, db, logger_sender, 20);
     // no existía → nil
     assert_eq!(res, Element::Binary(Vec::new()));
     // ahora foo == "bar"
@@ -152,7 +165,9 @@ fn test_handle_getset_existing() {
         let mut db_lock = db_clone.write().unwrap();
         db_lock.insert("foo".into(), Element::RedisString("old".into()));
     }
-    let res = handle_getset(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let res = handle_getset(&args, db, logger_sender, 20);
     // devuelve el valor anterior
     assert_eq!(res, Element::RedisString("old".into()));
     // y ahora es "baz"
@@ -174,7 +189,9 @@ fn test_handle_getset_type_error() {
         let mut lock = db.write().unwrap();
         lock.insert("foo".into(), Element::List(vec![make_element("x")]));
     }
-    let res = handle_getset(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let res = handle_getset(&args, db, logger_sender, 20);
     assert!(matches!(res, Element::ErrorType(_)));
 }
 
@@ -191,7 +208,9 @@ fn test_handle_strlen_existing() {
         let mut lock = db.write().unwrap();
         lock.insert("k".into(), Element::RedisString("hello".into()));
     }
-    let res = handle_strlen(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let res = handle_strlen(&args, db, logger_sender, 20);
     assert_eq!(res, Element::Integer(5));
 }
 
@@ -200,7 +219,9 @@ fn test_handle_strlen_existing() {
 fn test_handle_strlen_nonexistent() {
     let args = Element::List(vec![make_element("STRLEN"), make_element("x")]);
     let db = Arc::new(RwLock::new(Infrastructure::new()));
-    let res = handle_strlen(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let res = handle_strlen(&args, db, logger_sender, 20);
     assert_eq!(res, Element::Integer(0));
 }
 
@@ -213,7 +234,9 @@ fn test_handle_strlen_type_error() {
         let mut lock = db.write().unwrap();
         lock.insert("k".into(), Element::Set(HashSet::new()));
     }
-    let res = handle_strlen(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let res = handle_strlen(&args, db, logger_sender, 20);
     assert!(matches!(res, Element::ErrorType(_)));
 }
 
@@ -237,7 +260,9 @@ fn test_handle_mget_mixed() {
         lock.insert("b".into(), Element::List(vec![])); // wrong type
     }
     // c no existe
-    let res = handle_mget(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let res = handle_mget(&args, db, logger_sender, 20);
     if let Element::List(v) = res {
         assert_eq!(v.len(), 3);
         assert_eq!(v[0], make_element("1"));
@@ -256,8 +281,9 @@ fn test_handle_mget_invalid_key_arg() {
         Element::Integer(5), // bad key
     ]);
     let db = Arc::new(RwLock::new(Infrastructure::new()));
-
-    let res = handle_mget(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let res = handle_mget(&args, db, logger_sender, 20);
     // devuelve un ErrorType en la posición
     if let Element::List(v) = res {
         assert!(matches!(v[0], Element::ErrorType(_)));
@@ -282,7 +308,9 @@ fn test_handle_mset_ok() {
     ]);
     let db = Arc::new(RwLock::new(Infrastructure::new()));
     let database = db.clone();
-    let res = handle_mset(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let res = handle_mset(&args, db, logger_sender, 20);
     assert_eq!(res, Element::RedisString("OK".into()));
     let lock = database.read().unwrap();
     assert_eq!(lock.get("x"), Some(&Element::RedisString("1".into())));
@@ -294,7 +322,9 @@ fn test_handle_mset_ok() {
 fn test_handle_mset_invalid_length() {
     let args = Element::List(vec![make_element("MSET"), make_element("x")]);
     let db = Arc::new(RwLock::new(Infrastructure::new()));
-    let res = handle_mset(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let res = handle_mset(&args, db, logger_sender, 20);
     assert!(matches!(res, Element::ErrorType(_)));
 }
 
@@ -309,6 +339,8 @@ fn test_handle_mset_type_error() {
         make_element("z"),
     ]);
     let db = Arc::new(RwLock::new(Infrastructure::new()));
-    let res = handle_mset(&args, db);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let res = handle_mset(&args, db, logger_sender, 20);
     assert!(matches!(res, Element::ErrorType(_)));
 }

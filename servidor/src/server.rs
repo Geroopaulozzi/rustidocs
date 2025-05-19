@@ -237,7 +237,7 @@ fn handle_client(
                     let reply = if let Some(&handler) = ps_table.get(&cmd) {
                         handler(&elem, db.clone(), &mut ps_ctx)
                     } else if let Some(&handler) = cmd_table.get(&cmd) {
-                        handler(&elem, db.clone())
+                        handler(&elem, db.clone(), logger.clone(), client_id)
                     } else {
                         Element::ErrorType("ERR unknown command".into())
                     };

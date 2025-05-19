@@ -6,6 +6,7 @@ use servidor::{
     infrastructure::Infrastructure,
     redis_commands::list_commands::{handle_lpop, handle_lpush, handle_lrange},
 };
+use servidor::server_logger::ServerLogger;
 
 /// Verifica que `LPUSH` agrega correctamente los elementos y devuelve la longitud final.
 /// Luego usa `LRANGE` para confirmar que los elementos están en orden correcto (último primero).
@@ -17,9 +18,11 @@ fn test_lpush_returns_length_and_builds_list() {
         Element::RedisString("a".into()),
         Element::RedisString("b".into()),
     ]);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
     let infra = Arc::new(RwLock::new(Infrastructure::new()));
     let db_clone = infra.clone();
-    let reply = handle_lpush(&args, infra);
+    let reply = handle_lpush(&args, infra, logger_sender, 20);
     assert_eq!(reply, Element::Integer(2));
 
     let args_lr = Element::List(vec![
@@ -28,7 +31,9 @@ fn test_lpush_returns_length_and_builds_list() {
         Element::Integer(0),
         Element::Integer(-1),
     ]);
-    let full = handle_lrange(&args_lr, db_clone);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let full = handle_lrange(&args_lr, db_clone, logger_sender, 20);
     assert_eq!(
         full,
         Element::List(vec![
@@ -50,7 +55,9 @@ fn test_lrange_partial() {
         Element::RedisString("2".into()),
         Element::RedisString("3".into()),
     ]);
-    handle_lpush(&args, infra);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    handle_lpush(&args, infra, logger_sender, 20);
 
     let args_lr = Element::List(vec![
         Element::RedisString("LRANGE".into()),
@@ -58,7 +65,9 @@ fn test_lrange_partial() {
         Element::Integer(1),
         Element::Integer(2),
     ]);
-    let slice = handle_lrange(&args_lr, db_clone);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let slice = handle_lrange(&args_lr, db_clone, logger_sender, 20);
     assert_eq!(
         slice,
         Element::List(vec![
@@ -76,24 +85,29 @@ fn test_lpop_sequence_and_nil() {
     let db_clone = infra.clone();
     let db_clone2 = infra.clone();
     let db_clone3 = infra.clone();
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
     let args_push = Element::List(vec![
         Element::RedisString("LPUSH".into()),
         Element::RedisString("list".into()),
         Element::RedisString("x".into()),
         Element::RedisString("y".into()),
     ]);
-    handle_lpush(&args_push, infra);
+
+    handle_lpush(&args_push, infra, logger_sender, 20);
 
     let args_pop = Element::List(vec![
         Element::RedisString("LPOP".into()),
         Element::RedisString("list".into()),
     ]);
-    let first = handle_lpop(&args_pop, db_clone);
+    let logger = ServerLogger::new("".to_string(), 800);
+    let logger_sender = logger.get_sender();
+    let first = handle_lpop(&args_pop, db_clone, logger_sender.clone(), 20);
     assert_eq!(first, Element::RedisString("y".into()));
 
-    let second = handle_lpop(&args_pop, db_clone2);
+    let second = handle_lpop(&args_pop, db_clone2, logger_sender.clone(), 20);
     assert_eq!(second, Element::RedisString("x".into()));
 
-    let third = handle_lpop(&args_pop, db_clone3);
+    let third = handle_lpop(&args_pop, db_clone3, logger_sender.clone(), 20);
     assert_eq!(third, Element::Binary(Vec::new()));
 }
