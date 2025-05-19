@@ -68,8 +68,14 @@ impl ServerLogger {
 
         while let Some(event) = self.buffer.pop() {
             let line = match event {
-                Event::Information(msg) => format!("[INFO] {}\n", msg),
-                Event::ErrorEvent(msg) => format!("[ERROR] {}\n", msg),
+                Event::Information(msg) => {
+                    println!("[INFO] {}", msg);
+                    format!("[INFO] {}\n", msg)
+                },
+                Event::ErrorEvent(msg) => {
+                    println!("[ERROR] {}", msg);
+                    format!("[ERROR] {}\n", msg)
+                },
                 Event::Kill => continue,
             };
             if file.write_all(line.as_bytes()).is_err() {
