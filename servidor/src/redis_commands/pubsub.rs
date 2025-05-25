@@ -174,16 +174,16 @@ pub struct PubSubContext<'a> {
 pub type PubSubHandler =
     fn(&Element, Arc<RwLock<Infrastructure>>, &mut PubSubContext<'_>) -> Element;
 
-/// Crea y retorna la tabla de comandos Pub/Sub disponibles.
-pub fn build_pubsub_table() -> HashMap<String, PubSubHandler> {
-    let mut table: HashMap<String, PubSubHandler> = HashMap::new();
-    table.insert("SUBSCRIBE".into(), handle_subscribe);
-    table.insert("UNSUBSCRIBE".into(), handle_unsubscribe);
-    table.insert("PSUBSCRIBE".into(), handle_psubscribe);
-    table.insert("PUNSUBSCRIBE".into(), handle_punsubscribe);
-    table.insert("PUBLISH".into(), handle_publish);
-    table.insert("PUBSUB".into(), handle_pubsub);
-    table
+pub fn get_pubsub_handler(command: String) -> Option<PubSubHandler> {
+    match command.as_str() {
+        "SUBSCRIBE" => Some(handle_subscribe),
+        "UNSUBSCRIBE" => Some(handle_unsubscribe),
+        "PSUBSCRIBE" => Some(handle_psubscribe),
+        "PUNSUBSCRIBE" => Some(handle_punsubscribe),
+        "PUBLISH" => Some(handle_publish),
+        "PUBSUB" => Some(handle_pubsub),
+        _ => None,
+    }
 }
 
 // ===============================

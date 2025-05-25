@@ -4,9 +4,9 @@
 //! y construye una tabla `HashMap<String, CommandHandler>` que permite despachar dinámicamente
 //! el comando solicitado por un cliente.
 use crate::infrastructure::Infrastructure;
+use crate::redis_commands::string_commands::{handle_del, handle_get, handle_ping, handle_set};
 use crate::server_logger::Event;
 use common::element::Element;
-use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
 
@@ -25,69 +25,31 @@ pub mod set_commands;
 /// Módulo con comandos de strings (`SET`, `GET`, `DEL`, etc.).
 pub mod string_commands;
 
-/// Construye la tabla de comandos disponibles, asociando el nombre (en mayúsculas)
-/// a su handler correspondiente.
-pub fn build_command_table() -> HashMap<String, CommandHandler> {
-    let mut table: HashMap<String, CommandHandler> = HashMap::new();
-
-    // Strings
-    table.insert(
-        "PING".into(),
-        string_commands::handle_ping as CommandHandler,
-    );
-    table.insert("SET".into(), string_commands::handle_set as CommandHandler);
-    table.insert("GET".into(), string_commands::handle_get as CommandHandler);
-    table.insert("DEL".into(), string_commands::handle_del as CommandHandler);
-    table.insert(
-        "GETSET".into(),
-        string_commands::handle_getset as CommandHandler,
-    );
-    table.insert(
-        "STRLEN".into(),
-        string_commands::handle_strlen as CommandHandler,
-    );
-    table.insert(
-        "MGET".into(),
-        string_commands::handle_mget as CommandHandler,
-    );
-    table.insert(
-        "MSET".into(),
-        string_commands::handle_mset as CommandHandler,
-    );
-
-    // Listas
-    table.insert(
-        "LPUSH".into(),
-        list_commands::handle_lpush as CommandHandler,
-    );
-    table.insert("LPOP".into(), list_commands::handle_lpop as CommandHandler);
-    table.insert(
-        "LRANGE".into(),
-        list_commands::handle_lrange as CommandHandler,
-    );
-
-    // Sets
-    table.insert("SADD".into(), set_commands::handle_sadd as CommandHandler);
-    table.insert("SREM".into(), set_commands::handle_srem as CommandHandler);
-    table.insert(
-        "SMEMBERS".into(),
-        set_commands::handle_smembers as CommandHandler,
-    );
-    table.insert(
-        "SISMEMBER".into(),
-        set_commands::handle_sismember as CommandHandler,
-    );
-    table.insert("SCARD".into(), set_commands::handle_scard as CommandHandler);
-    table.insert(
-        "SUNION".into(),
-        set_commands::handle_sunion as CommandHandler,
-    );
-    table.insert(
-        "SINTER".into(),
-        set_commands::handle_sinter as CommandHandler,
-    );
-    table.insert("SDIFF".into(), set_commands::handle_sdiff as CommandHandler);
-    table.insert("SPOP".into(), set_commands::handle_spop as CommandHandler);
-
-    table
+pub fn get_command_handler(command: String) -> Option<CommandHandler> {
+    match command.as_str() {
+        //strings
+        "PING" => Some(handle_ping),
+        "SET" => Some(handle_set),
+        "GET" => Some(handle_get),
+        "DEL" => Some(handle_del),
+        "GETSET" => Some(string_commands::handle_getset),
+        "STRLEN" => Some(string_commands::handle_strlen),
+        "MGET" => Some(string_commands::handle_mget),
+        "MSET" => Some(string_commands::handle_mset),
+        //listas
+        "LPUSH" => Some(list_commands::handle_lpush),
+        "LPOP" => Some(list_commands::handle_lpop),
+        "LRANGE" => Some(list_commands::handle_lrange),
+        //sets
+        "SADD" => Some(set_commands::handle_sadd),
+        "SREM" => Some(set_commands::handle_srem),
+        "SMEMBERS" => Some(set_commands::handle_smembers),
+        "SISMEMBER" => Some(set_commands::handle_sismember),
+        "SCARD" => Some(set_commands::handle_scard),
+        "SUNION" => Some(set_commands::handle_sunion),
+        "SINTER" => Some(set_commands::handle_sinter),
+        "SDIFF" => Some(set_commands::handle_sdiff),
+        "SPOP" => Some(set_commands::handle_spop),
+        _ => None,
+    }
 }
