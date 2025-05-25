@@ -7,14 +7,15 @@
 //! - Carga una snapshot de infraestructura inicial si está configurada.
 //! - Realiza backups automáticos cada 1 hora con timestamp.
 
+use crate::redis_commands::get_command_handler;
+use crate::redis_commands::pubsub::get_pubsub_handler;
 use crate::server_logger::Event;
 use crate::server_logger::Event::{ErrorEvent, Information};
 use crate::{
     config::Config,
     infrastructure::Infrastructure,
     parser::parse_element,
-    redis_commands::pubsub::{PubSubContext, PubSubHandler, PubSubRegistry, build_pubsub_table},
-    redis_commands::{CommandHandler, build_command_table},
+    redis_commands::pubsub::{PubSubContext, PubSubRegistry},
     server_logger::ServerLogger,
 };
 use chrono::Local;
@@ -25,7 +26,6 @@ use std::fs::File;
 use std::sync::RwLock;
 use std::sync::mpsc::Sender;
 use std::{
-    collections::HashMap,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
     sync::{
@@ -125,8 +125,6 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
         TcpListener::bind(&addr).map_err(|e| format!("Error al bindear {}: {}", addr, e))?;
     let _ = logger_sender.send(Information(format!("Server listening on {}", addr)));
 
-    let cmd_table = Arc::new(build_command_table());
-    let ps_table = Arc::new(build_pubsub_table());
     let counter = Arc::new(AtomicUsize::new(1));
     let registry = Arc::new(PubSubRegistry::new());
 
@@ -143,13 +141,11 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
 
                 let db_cl = Arc::clone(&database);
                 let log_cl = logger_sender.clone();
-                let cmd_cl = Arc::clone(&cmd_table);
-                let ps_cl = Arc::clone(&ps_table);
                 let reg_cl = Arc::clone(&registry);
                 let cnt_cl = Arc::clone(&counter);
 
                 thread::spawn(move || {
-                    handle_client(stream, id, log_cl, cmd_cl, ps_cl, reg_cl, db_cl);
+                    handle_client(stream, id, log_cl, reg_cl, db_cl);
                     cnt_cl.fetch_sub(1, Ordering::Relaxed);
                 });
             }
@@ -179,8 +175,6 @@ fn handle_client(
     mut stream: TcpStream,
     client_id: usize,
     logger: Sender<Event>,
-    cmd_table: Arc<HashMap<String, CommandHandler>>,
-    ps_table: Arc<HashMap<String, PubSubHandler>>,
     registry: Arc<PubSubRegistry>,
     db: Arc<RwLock<Infrastructure>>,
 ) {
@@ -238,9 +232,9 @@ fn handle_client(
                         my_patterns: &mut my_patterns,
                     };
 
-                    let reply = if let Some(&handler) = ps_table.get(&cmd) {
+                    let reply = if let Some(handler) = get_pubsub_handler(cmd.clone()) {
                         handler(&elem, db.clone(), &mut ps_ctx)
-                    } else if let Some(&handler) = cmd_table.get(&cmd) {
+                    } else if let Some(handler) = get_command_handler(cmd.clone()) {
                         handler(&elem, db.clone(), logger.clone(), client_id)
                     } else {
                         Element::ErrorType("ERR unknown command".into())
