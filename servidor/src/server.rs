@@ -14,12 +14,12 @@ use crate::server_logger::Event::{ErrorEvent, Information};
 use crate::{
     config::Config,
     infrastructure::Infrastructure,
-    parser::parse_element,
     redis_commands::pubsub::{PubSubContext, PubSubRegistry},
     server_logger::ServerLogger,
 };
 use chrono::Local;
 use common::element::Element;
+use common::parser::parse_element;
 use common::errors::Error::*;
 use common::serializer::serialize_element;
 use std::fs::File;
