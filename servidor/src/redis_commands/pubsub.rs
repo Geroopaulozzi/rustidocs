@@ -7,7 +7,6 @@
 
 use crate::infrastructure::Infrastructure;
 use common::element::Element;
-use common::serializer::serialize_element;
 use std::sync::{Arc, RwLock};
 use std::{
     collections::HashMap,
@@ -21,7 +20,7 @@ type SubscriptionMap = Mutex<HashMap<String, Subscribers>>;
 ///
 /// Esta función implementa coincidencia básica tipo wildcard (`*`) para
 /// patrones como `"doc:*"` o `"user:*:edit"`.
-fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
+pub fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
     if pattern == "*" {
         return true;
     }
@@ -111,19 +110,14 @@ impl PubSubRegistry {
         }
     }
 
-    /// Publica un mensaje a un canal.
-    ///
-    /// El mensaje se serializa al formato RESP y se envía a todos los `Sender`
-    /// registrados en ese canal o en patrones que coincidan.
-    ///
-    /// Retorna la cantidad de clientes que recibieron el mensaje.
-    pub fn publish(&self, channel: &str, message: &str) -> i32 {
+    /// Método usado solo por el hilo global para distribuir mensajes a clientes.
+    pub fn dispatch(&self, channel: &str, message: &str) -> i32 {
         let payload = Element::List(vec![
             Element::RedisString("message".into()),
             Element::RedisString(channel.into()),
             Element::RedisString(message.into()),
         ]);
-        let serialized = serialize_element(&payload);
+        let serialized = common::serializer::serialize_element(&payload);
 
         let mut count = 0;
         {
@@ -164,7 +158,8 @@ impl Default for PubSubRegistry {
 /// y el `Sender` para enviarle mensajes.
 pub struct PubSubContext<'a> {
     pub client_id: usize,
-    pub pub_tx: &'a mpsc::Sender<String>,
+    pub write_tx: &'a mpsc::Sender<String>,
+    pub global_pub_tx: &'a mpsc::Sender<(String, String)>,
     pub registry: &'a PubSubRegistry,
     pub my_channels: &'a mut Vec<String>,
     pub my_patterns: &'a mut Vec<String>,
@@ -198,9 +193,7 @@ fn handle_subscribe(
 ) -> Element {
     if let Element::List(items) = args {
         if let Element::RedisString(chan) = &items[1] {
-            let count = ctx
-                .registry
-                .subscribe(chan, ctx.client_id, ctx.pub_tx.clone());
+            let count = ctx.registry.subscribe(chan, ctx.client_id, ctx.write_tx.clone());
             ctx.my_channels.push(chan.clone());
             Element::List(vec![
                 Element::RedisString("subscribe".into()),
@@ -223,7 +216,7 @@ fn handle_unsubscribe(
 ) -> Element {
     if let Element::List(items) = args {
         if let Element::RedisString(chan) = &items[1] {
-            let count = ctx.registry.unsubscribe(chan, ctx.client_id);
+            let count = ctx.registry.psubscribe(chan, ctx.client_id, ctx.write_tx.clone());
             ctx.my_channels.retain(|c| c != chan);
             Element::List(vec![
                 Element::RedisString("unsubscribe".into()),
@@ -248,7 +241,7 @@ fn handle_psubscribe(
         if let Element::RedisString(pat) = &items[1] {
             let count = ctx
                 .registry
-                .psubscribe(pat, ctx.client_id, ctx.pub_tx.clone());
+                .psubscribe(pat, ctx.client_id, ctx.write_tx.clone());
             ctx.my_patterns.push(pat.clone());
             Element::List(vec![
                 Element::RedisString("psubscribe".into()),
@@ -294,7 +287,8 @@ fn handle_publish(
 ) -> Element {
     if let Element::List(items) = args {
         if let (Element::RedisString(chan), Element::RedisString(msg)) = (&items[1], &items[2]) {
-            Element::Integer(ctx.registry.publish(chan, msg))
+            let _ = ctx.global_pub_tx.send((chan.clone(), msg.clone()));
+            Element::Integer(1)
         } else {
             Element::ErrorType("ERR PUBLISH argumentos invalidos".into())
         }
