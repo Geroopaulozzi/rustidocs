@@ -4,7 +4,7 @@
 //! Convierte datos en crudo recibidos por TCP en estructuras `Element` para su procesamiento
 //! dentro del servidor.
 
-use common::element::Element;
+use crate::element::Element;
 use std::io::{self, ErrorKind};
 use std::str;
 

@@ -12,7 +12,7 @@ use std::{
 };
 
 use common::element::Element;
-use servidor::parser::parse_element;
+use common::parser::parse_element;
 
 /// Inicia un hilo lector que escucha respuestas del servidor.
 ///
