@@ -2,6 +2,7 @@
 members = [
     "cliente",
     "servidor",
-    "common"
+    "common",
+    "cluster"
     ]
-resolver = "3"
+resolver = "4"
