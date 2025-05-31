@@ -159,6 +159,20 @@ impl Infrastructure {
         }
         Ok(Infrastructure { dict })
     }
+
+    /// Nuevas para cluster
+    pub fn slot_esta_ocupado(&self, slot: u16) -> bool {
+        self.dict.keys().any(|k| calcular_slot(k) == slot)
+    }
+
+    pub fn claves_por_slot(&self, slot: u16) -> Vec<String> {
+        self.dict
+            .keys()
+            .filter(|k| calcular_slot(k) == slot)
+            .cloned()
+            .collect()
+    }
+
 }
 
 impl Default for Infrastructure {

@@ -1,62 +1,43 @@
+use crc16::{State, ARC};
 use crate::nodo::Nodo;
-use crate::nodo_info::NodoInfo;
-use std::net::{IpAddr, Ipv4Addr};
+use std::collections::HashMap;
 
-pub struct Cluster {
-    pub nodos: Vec<Nodo>,
+pub struct RedisCluster {
+    pub nodos: HashMap<String, Nodo>,
+    pub asignacion_slots: HashMap<u16, String>, // slot -> nodo_id
 }
 
-impl Cluster {
-    pub fn inicializar() -> Self {
-        let mut nodos = Vec::new();
-        let base_ip = "127.0.0.1";
-        let base_puerto = 7000;
-
-        for i in 0..3 {
-            let id_master = format!("master-{}", i);
-            let master_info = NodoInfo::new(&id_master, base_ip, base_puerto + i, base_puerto + i + 10000, true);
-            let mut master = Nodo::new(master_info);
-
-            for j in 0..2 {
-                let id_replica = format!("replica-{}-{}", i, j);
-                let replica_info = NodoInfo::new(&id_replica, base_ip, base_puerto + 3 + i * 2 + j, base_puerto + 3 + i * 2 + j + 10000, false);
-                master.agregar_replica(replica_info);
-            }
-
-            nodos.push(master);
-        }
-
-        Cluster { nodos }
-    }
-
-    pub fn imprimir_topologia(&self) {
-        for nodo in &self.nodos {
-            println!(
-                "Nodo {} [{}:{}] MASTER: {}",
-                nodo.info.id, nodo.info.ip, nodo.info.puerto_clientes, nodo.info.es_master
-            );
-            for replica in &nodo.replicas {
-                println!(
-                    "  Replica {} [{}:{}]",
-                    replica.id, replica.ip, replica.puerto_clientes
-                );
-            }
+impl RedisCluster {
+    pub fn new() -> Self {
+        RedisCluster {
+            nodos: HashMap::new(),
+            asignacion_slots: HashMap::new(),
         }
     }
 
-    pub fn conectar_nodos(&self) {
-        for nodo in &self.nodos {
-            crate::bus::iniciar_cluster_bus(nodo.info.puerto_cluster, nodo.info.id.clone());
+    pub fn agregar_nodo(&mut self, id: String, mut nodo: Nodo, slots: Vec<u16>) {
+        for slot in &slots {
+            self.asignacion_slots.insert(*slot, id.clone());
         }
+        nodo.set_slots(slots);
+        self.nodos.insert(id, nodo);
+    }
 
-        std::thread::sleep(std::time::Duration::from_millis(500));
-
-        for nodo in &self.nodos {
-            for otro in &self.nodos {
-                if nodo.info.id != otro.info.id {
-                    crate::peer::enviar_meet("127.0.0.1", otro.info.puerto_cluster, &nodo.info.id);
-                }
+    pub fn ejecutar_comando(&mut self, clave: &str, comando: &str, valor: Option<String>) -> String {
+        let slot = calcular_slot(clave);
+        if let Some(nodo_id) = self.asignacion_slots.get(&slot) {
+            if let Some(nodo) = self.nodos.get_mut(nodo_id) {
+                nodo.manejar_comando(clave, comando, valor)
+            } else {
+                "ERR nodo no encontrado".to_string()
             }
+        } else {
+            "ERR slot sin asignar".to_string()
         }
     }
+}
+
+pub fn calcular_slot(clave: &str) -> u16 {
+    let crc = State::<ARC>::calculate(clave.as_bytes());
+    crc % 16384
 }
