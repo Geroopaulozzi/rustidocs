@@ -77,32 +77,41 @@ impl RedisCluster {
                 iniciar_cluster_bus(puerto_cluster_master, id_clone);
             });
 
-            // Crear réplicas para el master
             for j in 0..2 {
-                let id_replica = format!("replica-{}-{}", i, j);
-                let puerto_clientes_replica = base_puerto + 3 + i * 2 + j;
-                let puerto_cluster_replica = puerto_clientes_replica + 1000;
+            let id_replica = format!("replica-{}-{}", i, j);
+            let puerto_clientes_replica = base_puerto + 3 + i * 2 + j;
+            let puerto_cluster_replica = puerto_clientes_replica + 1000;
 
-                let replica_info = NodoInfo::new(
+            // Crear nodo réplica completo
+            let replica = Nodo::new(
+                &id_replica,
+                base_ip,
+                puerto_clientes_replica,
+                puerto_cluster_replica,
+                false, // <- claramente no es master
+            );
+
+            // Agregar la réplica al cluster global
+            cluster.nodos.insert(id_replica.clone(), replica);
+
+            // Iniciar bus del réplica
+            let id_clone = id_replica.clone();
+            thread::spawn(move || {
+                iniciar_cluster_bus(puerto_cluster_replica, id_clone);
+            });
+
+            // Informar al master que esta es una de sus réplicas
+            if let Some(master_nodo) = cluster.nodos.get_mut(&id_master) {
+                master_nodo.agregar_replica(NodoInfo::new(
                     &id_replica,
                     base_ip,
                     puerto_clientes_replica,
                     puerto_cluster_replica,
                     false,
-                );
-
-                // Iniciar bus del replica
-                let id_clone = id_replica.clone();
-                thread::spawn(move || {
-                    iniciar_cluster_bus(puerto_cluster_replica, id_clone);
-                });
-
-                // Agregar la réplica al master
-                if let Some(master_nodo) = cluster.nodos.get_mut(&id_master) {
-                    master_nodo.agregar_replica(replica_info);
-                } else {
-                    eprintln!("Error: no se encontró el nodo master {} en el cluster", id_master);
-                }
+                ));
+            } else {
+                eprintln!("Error: no se encontró el nodo master {} en el cluster", id_master);
+            }
         }
 
         // Esperamos que todos los buses estén levantados
