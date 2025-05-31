@@ -3,6 +3,5 @@ members = [
     "cliente",
     "servidor",
     "common",
-    "cluster"
     ]
 resolver = "3"

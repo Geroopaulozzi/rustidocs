@@ -11,6 +11,8 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write};
 
+use crate::cluster::redis_cluster::calcular_slot;
+
 /// Representa el almacén principal de claves y valores del servidor.
 ///
 /// Cada valor puede ser un string, lista, entero, set, etc., representado por un `Element`.

@@ -6,3 +6,4 @@ pub mod redis_commands;
 pub mod server;
 pub mod infrastructure;
 pub mod server_logger;
+pub mod cluster;

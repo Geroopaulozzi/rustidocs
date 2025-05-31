@@ -1,5 +1,7 @@
-use servidor::infrastructure::Infrastructure;
-use crate::nodo_info::NodoInfo;
+use crate::infrastructure::Infrastructure;
+use crate::cluster::nodo_info::NodoInfo;
+use std::net::IpAddr;
+use std::str::FromStr;
 
 use common::element::Element;
 
@@ -11,9 +13,9 @@ pub struct Nodo {
 }
 
 impl Nodo {
-    pub fn new(info: NodoInfo) -> Self {
+    pub fn new(id: &str, ip: IpAddr, puerto_clientes: u16, puerto_cluster: u16, es_master: bool) -> Self {
         Nodo {
-            info,
+            info:NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
             replicas: Vec::new(),
             db: Infrastructure::new(),
             slots: Vec::new(),
@@ -39,7 +41,7 @@ impl Nodo {
             }
             "SET" => {
                 if let Some(v) = valor {
-                    self.db.insert(clave.to_string(), Element::Bulk(v));
+                    self.db.insert(clave.to_string(), Element::RedisString(v));
                     "OK".to_string()
                 } else {
                     "ERR missing value".to_string()
@@ -48,4 +50,23 @@ impl Nodo {
             _ => "ERR unknown command".to_string(),
         }
     }
+}
+
+#[test]
+
+fn test_slots_se_asignan_correctamente() {
+    // Arrange
+    let id = "abc123".to_string();
+    let ip_str = "127.0.0.1";
+    let ip = IpAddr::from_str(ip_str).unwrap();
+    let puerto = 7000;
+    let slots = vec![0, 1, 2];
+
+    // Act
+    let mut nodo = Nodo::new(&id, ip, puerto, puerto + 10000, true);
+    nodo.slots = slots.clone(); // Asignás los slots manualmente
+
+    // Assert
+    assert_eq!(nodo.info.id, id);
+    assert_eq!(nodo.slots, slots);
 }
