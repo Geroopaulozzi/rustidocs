@@ -4,7 +4,7 @@
 //! incluyendo casos válidos, nulos, anidados y fragmentados.
 
 use common::element::Element;
-use servidor::parser::parse_element;
+use common::parser::parse_element;
 
 /// Alimenta el parser con una entrada completa y verifica que:
 /// - el `Element` es correctamente parseado,
