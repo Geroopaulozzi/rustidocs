@@ -2,6 +2,7 @@ use crate::infrastructure::Infrastructure;
 use crate::cluster::nodo_info::NodoInfo;
 use std::net::IpAddr;
 use std::str::FromStr;
+use std::collections::HashMap;
 
 use common::element::Element;
 
@@ -10,6 +11,7 @@ pub struct Nodo {
     pub replicas: Vec<NodoInfo>,
     pub db: Infrastructure,
     pub slots: Vec<u16>,
+    pub tabla_nodos: HashMap<String, NodoInfo>,
 }
 
 impl Nodo {
@@ -19,6 +21,7 @@ impl Nodo {
             replicas: Vec::new(),
             db: Infrastructure::new(),
             slots: Vec::new(),
+            tabla_nodos: HashMap::new(),
         }
     }
 

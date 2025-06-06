@@ -3,7 +3,7 @@ use std::net::IpAddr;
 use std::str::FromStr;
 
 #[derive(Clone, Debug, PartialEq)]
-enum Estado {
+pub enum Estado {
     Active,
     Pfail,
     Fail,
