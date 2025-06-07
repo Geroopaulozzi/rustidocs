@@ -19,8 +19,8 @@ use crate::{
 };
 use chrono::Local;
 use common::element::Element;
-use common::parser::parse_element;
 use common::errors::Error::*;
+use common::parser::parse_element;
 use common::serializer::serialize_element;
 use std::fs::File;
 use std::sync::RwLock;
@@ -93,10 +93,7 @@ fn backup_database(database: Arc<RwLock<Infrastructure>>, logger_sender: Sender<
     }
 }
 
-fn start_pubsub_dispatcher(
-    registry: Arc<PubSubRegistry>,
-    rx: mpsc::Receiver<GlobalPubSubMessage>,
-) {
+fn start_pubsub_dispatcher(registry: Arc<PubSubRegistry>, rx: mpsc::Receiver<GlobalPubSubMessage>) {
     thread::spawn(move || {
         for (channel, message) in rx {
             let payload = Element::List(vec![
@@ -263,7 +260,7 @@ fn handle_client(
                         registry: &registry,
                         my_channels: &mut my_channels,
                         my_patterns: &mut my_patterns,
-                    };                    
+                    };
 
                     let reply = if let Some(handler) = get_pubsub_handler(cmd.clone()) {
                         handler(&elem, db.clone(), &mut ps_ctx)

@@ -193,7 +193,9 @@ fn handle_subscribe(
 ) -> Element {
     if let Element::List(items) = args {
         if let Element::RedisString(chan) = &items[1] {
-            let count = ctx.registry.subscribe(chan, ctx.client_id, ctx.write_tx.clone());
+            let count = ctx
+                .registry
+                .subscribe(chan, ctx.client_id, ctx.write_tx.clone());
             ctx.my_channels.push(chan.clone());
             Element::List(vec![
                 Element::RedisString("subscribe".into()),
@@ -297,7 +299,6 @@ fn handle_publish(
         Element::ErrorType("ERR comando mal formado".into())
     }
 }
-
 
 /// Handler no implementado para el comando PUBSUB.
 fn handle_pubsub(
