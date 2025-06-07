@@ -3,6 +3,8 @@ use crate::cluster::nodo_info::NodoInfo;
 use std::net::IpAddr;
 use std::str::FromStr;
 use std::collections::HashMap;
+use crc16::*;
+
 
 use common::element::Element;
 
@@ -35,6 +37,13 @@ impl Nodo {
     }
 
     pub fn manejar_comando(&mut self, clave: &str, comando: &str, valor: Option<String>) -> String {
+        let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
+    
+        if !self.slots.contains(&slot) {
+            // Redireccionamos al cliente (simplificado)
+            return format!("-MOVED {} {}:{}", slot, self.info.ip, self.info.puerto_clientes);
+        }
+    
         match comando {
             "GET" => {
                 if let Some(elem) = self.db.get(clave) {
@@ -54,6 +63,7 @@ impl Nodo {
             _ => "ERR unknown command".to_string(),
         }
     }
+    
 }
 
 #[test]

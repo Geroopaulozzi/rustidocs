@@ -9,6 +9,7 @@ pub enum Mensaje {
     // Gossip: incluye nodo emisor y otros conocidos
     Ping { from: NodoInfo, known_nodes: Vec<NodoInfo> }, 
     Pong { from: NodoInfo },
+    FailoverPromote{ from: NodoInfo },
 }
 
 /// Bus de mensajes entre nodos del cluster.

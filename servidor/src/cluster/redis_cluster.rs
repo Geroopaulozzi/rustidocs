@@ -60,6 +60,28 @@ pub fn inicializar_cluster_con_bus(cant_masters: usize) -> (Bus, Vec<Arc<Mutex<N
         }
     }
 
+    let total_slots = 16384;
+    let masters: Vec<_> = nodos
+        .iter()
+        .filter(|n| n.lock().unwrap().info.es_master)
+        .cloned()
+        .collect();
+
+    let slots_por_nodo = total_slots / masters.len();
+
+    for (i, nodo_arc) in masters.iter().enumerate() {
+        let start = i * slots_por_nodo;
+        let end = if i == masters.len() - 1 {
+            total_slots
+        } else {
+            (i + 1) * slots_por_nodo
+        };
+
+        let mut nodo = nodo_arc.lock().unwrap();
+        nodo.set_slots((start as u16..end as u16).collect());
+    }
+
+
     // Sleep chiquito para que todos los threads arranquen
     thread::sleep(Duration::from_millis(100));
 
