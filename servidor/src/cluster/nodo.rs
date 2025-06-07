@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use common::element::Element;
 
+#[derive(Clone, Debug)]
 pub struct Nodo {
     pub info: NodoInfo,
     pub replicas: Vec<NodoInfo>,

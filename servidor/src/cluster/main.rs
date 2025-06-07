@@ -1,17 +1,11 @@
-mod redis_cluster;
+
+mod bus;
 mod nodo;
 mod nodo_info;
-mod bus;
-mod peer;
-
-use redis_cluster::Cluster;
-
-
+mod cluster;
+mod nodo_thread;
 
 fn main() {
-    let cluster = Cluster::inicializar();
-    cluster.imprimir_topologia();
-    cluster.conectar_nodos();
-
-    std::thread::sleep(std::time::Duration::from_secs(3));
+    let _bus = cluster::inicializar_cluster_con_bus(3);
+    std::thread::sleep(std::time::Duration::from_secs(10)); // para ver el output
 }

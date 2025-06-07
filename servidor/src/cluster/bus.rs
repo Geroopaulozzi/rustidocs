@@ -1,21 +1,14 @@
 use std::collections::HashMap;
-use std::net::IpAddr;
 use std::sync::mpsc::Sender;
-use crate::nodo::NodoInfo;
+use crate::cluster::nodo_info::NodoInfo;
 
-/// Enum que representa los mensajes intercambiados entre nodos
 #[derive(Clone, Debug)]
 pub enum Mensaje {
-    /// Un nodo se presenta a otro (como el comando MEET de Redis)
+    // Se usa para dar a conocer un nodo manualmente
     Meet(NodoInfo),
-    
-    /// Un nodo envía un ping a otro
-    Ping(String), // ID del nodo origen
-    
-    /// Un nodo responde con un pong
-    Pong(String), // ID del nodo que responde
-
-    // Futuro: Gossip(NodoInfo),
+    // Gossip: incluye nodo emisor y otros conocidos
+    Ping { from: NodoInfo, known_nodes: Vec<NodoInfo> }, 
+    Pong { from: NodoInfo },
 }
 
 /// Bus de mensajes entre nodos del cluster.

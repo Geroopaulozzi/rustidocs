@@ -11,8 +11,6 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write};
 
-use crate::cluster::redis_cluster::calcular_slot;
-
 /// Representa el almacén principal de claves y valores del servidor.
 ///
 /// Cada valor puede ser un string, lista, entero, set, etc., representado por un `Element`.
@@ -160,19 +158,6 @@ impl Infrastructure {
             dict.insert(key, value);
         }
         Ok(Infrastructure { dict })
-    }
-
-    /// Nuevas para cluster
-    pub fn slot_esta_ocupado(&self, slot: u16) -> bool {
-        self.dict.keys().any(|k| calcular_slot(k) == slot)
-    }
-
-    pub fn claves_por_slot(&self, slot: u16) -> Vec<String> {
-        self.dict
-            .keys()
-            .filter(|k| calcular_slot(k) == slot)
-            .cloned()
-            .collect()
     }
 
 }
