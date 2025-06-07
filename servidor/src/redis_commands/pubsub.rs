@@ -216,7 +216,7 @@ fn handle_unsubscribe(
 ) -> Element {
     if let Element::List(items) = args {
         if let Element::RedisString(chan) = &items[1] {
-            let count = ctx.registry.psubscribe(chan, ctx.client_id, ctx.write_tx.clone());
+            let count = ctx.registry.unsubscribe(chan, ctx.client_id);
             ctx.my_channels.retain(|c| c != chan);
             Element::List(vec![
                 Element::RedisString("unsubscribe".into()),
@@ -287,8 +287,9 @@ fn handle_publish(
 ) -> Element {
     if let Element::List(items) = args {
         if let (Element::RedisString(chan), Element::RedisString(msg)) = (&items[1], &items[2]) {
-            let _ = ctx.global_pub_tx.send((chan.clone(), msg.clone()));
-            Element::Integer(1)
+            // En lugar de enviar al hilo dispatcher, enviamos directamente usando `dispatch`
+            let count = ctx.registry.dispatch(chan, msg);
+            Element::Integer(count)
         } else {
             Element::ErrorType("ERR PUBLISH argumentos invalidos".into())
         }
@@ -296,6 +297,7 @@ fn handle_publish(
         Element::ErrorType("ERR comando mal formado".into())
     }
 }
+
 
 /// Handler no implementado para el comando PUBSUB.
 fn handle_pubsub(
