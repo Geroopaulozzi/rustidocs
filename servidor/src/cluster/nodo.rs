@@ -1,13 +1,11 @@
-use crate::infrastructure::Infrastructure;
+use crate::cluster::bus::{Bus, Mensaje};
 use crate::cluster::nodo_info::NodoInfo;
-use std::net::IpAddr;
-use std::collections::HashMap;
+use crate::infrastructure::Infrastructure;
 use crc16::*;
+use std::collections::HashMap;
 use std::collections::HashSet;
+use std::net::IpAddr;
 use std::str::FromStr;
-use crate::cluster::bus::{Bus,Mensaje};
-
-
 
 use common::element::Element;
 
@@ -18,13 +16,19 @@ pub struct Nodo {
     pub db: Infrastructure,
     pub slots: Vec<u16>,
     pub tabla_nodos: HashMap<String, NodoInfo>,
-    pub votos_recibidos: HashMap<String, HashSet<String>>,                 
+    pub votos_recibidos: HashMap<String, HashSet<String>>,
 }
 
 impl Nodo {
-    pub fn new(id: &str, ip: IpAddr, puerto_clientes: u16, puerto_cluster: u16, es_master: bool) -> Self {
+    pub fn new(
+        id: &str,
+        ip: IpAddr,
+        puerto_clientes: u16,
+        puerto_cluster: u16,
+        es_master: bool,
+    ) -> Self {
         Nodo {
-            info:NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
+            info: NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
             replicas: Vec::new(),
             db: Infrastructure::new(),
             slots: Vec::new(),
@@ -41,14 +45,23 @@ impl Nodo {
         self.slots = slots;
     }
 
-    pub fn manejar_comando(&mut self, clave: &str, comando: &str, valor: Option<String>,bus: &mut Bus) -> String {
+    pub fn manejar_comando(
+        &mut self,
+        clave: &str,
+        comando: &str,
+        valor: Option<String>,
+        bus: &mut Bus,
+    ) -> String {
         let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
-    
+
         if !self.slots.contains(&slot) {
-            // Redireccionamos al cliente 
-            return format!("-MOVED {} {}:{}", slot, self.info.ip, self.info.puerto_clientes);
+            // Redireccionamos al cliente
+            return format!(
+                "-MOVED {} {}:{}",
+                slot, self.info.ip, self.info.puerto_clientes
+            );
         }
-    
+
         match comando {
             "GET" => {
                 if let Some(elem) = self.db.get(clave) {
@@ -59,13 +72,17 @@ impl Nodo {
             }
             "SET" => {
                 if let Some(v) = valor {
-                    self.db.insert(clave.to_string(), Element::RedisString(v.clone()));
+                    self.db
+                        .insert(clave.to_string(), Element::RedisString(v.clone()));
                     self.info.repl_offset += 1;
                     for replica in &self.replicas {
-                        bus.enviar_a(&replica.id, Mensaje::ReplicaSet {
-                            clave: clave.to_string(),
-                            valor: v.clone(),
-                        });
+                        bus.enviar_a(
+                            &replica.id,
+                            Mensaje::ReplicaSet {
+                                clave: clave.to_string(),
+                                valor: v.clone(),
+                            },
+                        );
                     }
                     "OK".to_string()
                 } else {
@@ -75,7 +92,6 @@ impl Nodo {
             _ => "ERR unknown command".to_string(),
         }
     }
-    
 }
 
 #[test]

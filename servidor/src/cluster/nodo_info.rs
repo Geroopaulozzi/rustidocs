@@ -1,6 +1,6 @@
-use std::time::Instant;
 use std::net::IpAddr;
 use std::str::FromStr;
+use std::time::Instant;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Estado {
     Active,
@@ -21,7 +21,13 @@ pub struct NodoInfo {
 }
 
 impl NodoInfo {
-    pub fn new(id: &str, ip: IpAddr, puerto_clientes: u16, puerto_cluster: u16, es_master: bool) -> Self {
+    pub fn new(
+        id: &str,
+        ip: IpAddr,
+        puerto_clientes: u16,
+        puerto_cluster: u16,
+        es_master: bool,
+    ) -> Self {
         NodoInfo {
             id: id.to_string(),
             ip: ip,
@@ -41,7 +47,7 @@ fn test_nuevo_nodo_info() {
     // Arrange
     let id = "abc123".to_string();
     let ip_str = "127.0.0.1";
-    let ip = IpAddr::from_str(ip_str).unwrap();  // Parseo del string a IpAddr
+    let ip = IpAddr::from_str(ip_str).unwrap(); // Parseo del string a IpAddr
     let puerto = 7000;
 
     // Act

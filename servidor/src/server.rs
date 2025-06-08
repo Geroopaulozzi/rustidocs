@@ -19,8 +19,8 @@ use crate::{
 };
 use chrono::Local;
 use common::element::Element;
-use common::parser::parse_element;
 use common::errors::Error::*;
+use common::parser::parse_element;
 use common::serializer::serialize_element;
 use std::fs::File;
 use std::sync::RwLock;

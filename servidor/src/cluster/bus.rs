@@ -1,17 +1,30 @@
+use crate::cluster::nodo_info::NodoInfo;
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
-use crate::cluster::nodo_info::NodoInfo;
 
 #[derive(Clone, Debug)]
 pub enum Mensaje {
     // Se usa para dar a conocer un nodo manualmente
     Meet(NodoInfo),
     // Gossip: incluye nodo emisor y otros conocidos
-    Ping { from: NodoInfo, known_nodes: Vec<NodoInfo> }, 
-    Pong { from: NodoInfo },
-    FailoverPromote{ from: NodoInfo },
-    VoteFail { voter_id: String, target_id: String },
-    ReplicaSet { clave: String, valor: String },
+    Ping {
+        from: NodoInfo,
+        known_nodes: Vec<NodoInfo>,
+    },
+    Pong {
+        from: NodoInfo,
+    },
+    FailoverPromote {
+        from: NodoInfo,
+    },
+    VoteFail {
+        voter_id: String,
+        target_id: String,
+    },
+    ReplicaSet {
+        clave: String,
+        valor: String,
+    },
 }
 
 /// Bus de mensajes entre nodos del cluster.

@@ -159,7 +159,6 @@ impl Infrastructure {
         }
         Ok(Infrastructure { dict })
     }
-
 }
 
 impl Default for Infrastructure {

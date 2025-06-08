@@ -1,10 +1,10 @@
+use crate::cluster::bus::{Bus, Mensaje};
 use crate::cluster::nodo::Nodo;
 use crate::cluster::nodo_info::NodoInfo;
-use crate::cluster::bus::{Bus, Mensaje};
 use crate::cluster::nodo_thread::run_nodo;
 
 use std::net::{IpAddr, Ipv4Addr};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -44,7 +44,13 @@ fn crear_master_con_replicas(
 ) {
     let master_id = format!("nodo_{}", nodo_id_counter);
     let master_info = NodoInfo::new(&master_id, ip, *port_base, *port_base + 1000, true);
-    let master = Arc::new(Mutex::new(Nodo::new(&master_id, ip, *port_base, *port_base + 1000, true)));
+    let master = Arc::new(Mutex::new(Nodo::new(
+        &master_id,
+        ip,
+        *port_base,
+        *port_base + 1000,
+        true,
+    )));
     let (tx, rx) = mpsc::channel();
 
     bus.registrar_nodo(&master_id, tx);
@@ -60,7 +66,13 @@ fn crear_master_con_replicas(
     for _ in 0..2 {
         let replica_id = format!("nodo_{}", nodo_id_counter);
         let replica_info = NodoInfo::new(&replica_id, ip, *port_base, *port_base + 1000, false);
-        let replica = Arc::new(Mutex::new(Nodo::new(&replica_id, ip, *port_base, *port_base + 1000, false)));
+        let replica = Arc::new(Mutex::new(Nodo::new(
+            &replica_id,
+            ip,
+            *port_base,
+            *port_base + 1000,
+            false,
+        )));
         let (tx_r, rx_r) = mpsc::channel();
 
         bus.registrar_nodo(&replica_id, tx_r);
@@ -77,7 +89,8 @@ fn crear_master_con_replicas(
 
 fn asignar_slots(nodos: &[Arc<Mutex<Nodo>>]) {
     let total_slots = 16384;
-    let masters: Vec<_> = nodos.iter()
+    let masters: Vec<_> = nodos
+        .iter()
         .filter(|n| n.lock().unwrap().info.es_master)
         .cloned()
         .collect();
@@ -86,7 +99,11 @@ fn asignar_slots(nodos: &[Arc<Mutex<Nodo>>]) {
 
     for (i, nodo_arc) in masters.iter().enumerate() {
         let start = i * slots_por_nodo;
-        let end = if i == masters.len() - 1 { total_slots } else { (i + 1) * slots_por_nodo };
+        let end = if i == masters.len() - 1 {
+            total_slots
+        } else {
+            (i + 1) * slots_por_nodo
+        };
         let mut nodo = nodo_arc.lock().unwrap();
         nodo.set_slots((start as u16..end as u16).collect());
     }

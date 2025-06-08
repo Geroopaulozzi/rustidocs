@@ -1,21 +1,20 @@
+use std::str::FromStr;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
-use std::str::FromStr;
 
-use servidor::cluster::redis_cluster::inicializar_cluster_con_bus;
 use servidor::cluster::nodo::Nodo;
+use servidor::cluster::redis_cluster::inicializar_cluster_con_bus;
 use std::collections::HashSet;
 
 use std::net::IpAddr;
 
-use servidor::cluster::nodo_info::NodoInfo;
 use servidor::cluster::bus::{Bus, Mensaje};
+use servidor::cluster::nodo_info::NodoInfo;
 use servidor::cluster::nodo_thread::run_nodo;
 
 use crc16::*;
 use servidor::infrastructure::Infrastructure;
-
 
 #[test]
 fn test_estado_gossip_despues_de_15_segundos() {
@@ -34,17 +33,23 @@ fn test_estado_gossip_despues_de_15_segundos() {
         println!("  Total conocidos: {}", conocidos);
         println!("  Lista de conocidos:");
         for (id, info) in &nodo.tabla_nodos {
-            println!("    - {} (master: {}, estado: {:?})", id, info.es_master, info.estado);
+            println!(
+                "    - {} (master: {}, estado: {:?})",
+                id, info.es_master, info.estado
+            );
         }
         println!();
-        
+
         // Solo ponemos un assert de mínimo para detectar nodos aislados
-        assert!(conocidos >= 8, "Nodo {} conoce muy pocos nodos", nodo.info.id);
+        assert!(
+            conocidos >= 8,
+            "Nodo {} conoce muy pocos nodos",
+            nodo.info.id
+        );
     }
 
     println!("Test completado después de 15 segundos.");
 }
-
 
 #[test]
 fn test_slots_distribuidos_correctamente() {
@@ -66,9 +71,9 @@ fn test_slots_distribuidos_correctamente() {
 }
 #[test]
 fn test_promueve_replica_mas_actualizada() {
-    use servidor::cluster::nodo_info::{NodoInfo, Estado};
-    use servidor::cluster::nodo::Nodo;
     use servidor::cluster::bus::{Bus, Mensaje};
+    use servidor::cluster::nodo::Nodo;
+    use servidor::cluster::nodo_info::{Estado, NodoInfo};
     use servidor::cluster::nodo_thread::run_nodo;
 
     let ip = IpAddr::from([127, 0, 0, 1]);
@@ -92,7 +97,8 @@ fn test_promueve_replica_mas_actualizada() {
     {
         let mut n = r2.lock().unwrap();
         n.replicas.push(master_info.clone());
-        n.tabla_nodos.insert(master_id.to_string(), master_info.clone());
+        n.tabla_nodos
+            .insert(master_id.to_string(), master_info.clone());
         n.tabla_nodos.insert(r1_id.to_string(), r1_info.clone());
         n.tabla_nodos.insert(r2_id.to_string(), r2_info.clone()); // Se incluye a sí mismo
     }
@@ -114,26 +120,27 @@ fn test_promueve_replica_mas_actualizada() {
     // Enviar suficientes votos de fallo para master
     for i in 0..3 {
         let voter_id = format!("peer_{}", i);
-        bus.enviar_a(r2_id, Mensaje::VoteFail {
-            voter_id,
-            target_id: master_id.to_string(),
-        });
+        bus.enviar_a(
+            r2_id,
+            Mensaje::VoteFail {
+                voter_id,
+                target_id: master_id.to_string(),
+            },
+        );
     }
 
     thread::sleep(Duration::from_secs(2));
 
     let mensajes_master: Vec<_> = rx_m.try_iter().collect();
-    let promovio = mensajes_master.iter().any(|msg| {
-        matches!(msg, Mensaje::FailoverPromote { from } if from.id == r2_id)
-    });
+    let promovio = mensajes_master
+        .iter()
+        .any(|msg| matches!(msg, Mensaje::FailoverPromote { from } if from.id == r2_id));
 
     assert!(promovio, "La réplica con mayor offset no fue promovida");
 }
 
 #[test]
 fn test_set_envia_mensaje_a_replicas() {
-
-
     // Setup nodo master
     let ip = IpAddr::from_str("127.0.0.1").unwrap();
     let mut nodo = Nodo::new("master", ip, 7000, 17000, true);
