@@ -10,6 +10,8 @@ pub enum Mensaje {
     Ping { from: NodoInfo, known_nodes: Vec<NodoInfo> }, 
     Pong { from: NodoInfo },
     FailoverPromote{ from: NodoInfo },
+    VoteFail { voter_id: String, target_id: String },
+    ReplicaSet { clave: String, valor: String },
 }
 
 /// Bus de mensajes entre nodos del cluster.

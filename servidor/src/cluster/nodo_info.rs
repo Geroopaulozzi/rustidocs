@@ -1,7 +1,6 @@
 use std::time::Instant;
 use std::net::IpAddr;
 use std::str::FromStr;
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Estado {
     Active,
@@ -18,6 +17,7 @@ pub struct NodoInfo {
     pub es_master: bool,
     pub estado: Estado,
     pub ultimo_ping: Instant,
+    pub repl_offset: u64,
 }
 
 impl NodoInfo {
@@ -30,6 +30,7 @@ impl NodoInfo {
             es_master,
             estado: Estado::Active,
             ultimo_ping: Instant::now(),
+            repl_offset: 0,
         }
     }
 }
