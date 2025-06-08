@@ -1,5 +1,6 @@
 //! Biblioteca del servidor Redis
 
+pub mod cluster;
 pub mod config;
 pub mod infrastructure;
 pub mod logger;
