@@ -19,8 +19,8 @@ use crate::{
 };
 use chrono::Local;
 use common::element::Element;
-use common::parser::parse_element;
 use common::errors::Error::*;
+use common::parser::parse_element;
 use common::serializer::serialize_element;
 use std::fs::File;
 use std::sync::RwLock;
@@ -35,6 +35,8 @@ use std::{
     },
     thread,
 };
+
+type GlobalPubSubMessage = (String, String);
 
 /// Carga el estado de infraestructura desde un archivo de snapshot (si está configurado).
 ///
@@ -91,6 +93,39 @@ fn backup_database(database: Arc<RwLock<Infrastructure>>, logger_sender: Sender<
     }
 }
 
+fn start_pubsub_dispatcher(registry: Arc<PubSubRegistry>, rx: mpsc::Receiver<GlobalPubSubMessage>) {
+    thread::spawn(move || {
+        for (channel, message) in rx {
+            let payload = Element::List(vec![
+                Element::RedisString("message".into()),
+                Element::RedisString(channel.clone()),
+                Element::RedisString(message.clone()),
+            ]);
+            let serialized = serialize_element(&payload);
+
+            {
+                let ch = registry.channels.lock().unwrap();
+                if let Some(list) = ch.get(&channel) {
+                    for (_id, tx) in list {
+                        let _ = tx.send(serialized.clone());
+                    }
+                }
+            }
+
+            {
+                let pat = registry.patterns.lock().unwrap();
+                for (pattern, list) in pat.iter() {
+                    if crate::redis_commands::pubsub::matches_simple_pattern(pattern, &channel) {
+                        for (_id, tx) in list {
+                            let _ = tx.send(serialized.clone());
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
 /// Inicia el servidor TCP, el logger, y los hilos de backup y manejo de conexiones.
 ///
 /// # Flujo:
@@ -127,6 +162,9 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
 
     let counter = Arc::new(AtomicUsize::new(1));
     let registry = Arc::new(PubSubRegistry::new());
+    let (global_pub_tx, global_pub_rx) = mpsc::channel::<GlobalPubSubMessage>();
+
+    start_pubsub_dispatcher(Arc::clone(&registry), global_pub_rx);
 
     for stream in listener.incoming() {
         match stream {
@@ -143,9 +181,10 @@ pub fn start(cfg_path: &str) -> Result<(), String> {
                 let log_cl = logger_sender.clone();
                 let reg_cl = Arc::clone(&registry);
                 let cnt_cl = Arc::clone(&counter);
+                let tx_cl = global_pub_tx.clone();
 
                 thread::spawn(move || {
-                    handle_client(stream, id, log_cl, reg_cl, db_cl);
+                    handle_client(stream, id, log_cl, reg_cl, db_cl, tx_cl);
                     cnt_cl.fetch_sub(1, Ordering::Relaxed);
                 });
             }
@@ -177,9 +216,9 @@ fn handle_client(
     logger: Sender<Event>,
     registry: Arc<PubSubRegistry>,
     db: Arc<RwLock<Infrastructure>>,
+    global_pub_tx: mpsc::Sender<GlobalPubSubMessage>,
 ) {
     let (write_tx, write_rx) = mpsc::channel::<String>();
-    let (pub_tx, pub_rx) = mpsc::channel::<String>();
 
     let mut my_channels = Vec::new();
     let mut my_patterns = Vec::new();
@@ -189,16 +228,6 @@ fn handle_client(
     thread::spawn(move || {
         for msg in write_rx {
             if writer.write_all(msg.as_bytes()).is_err() {
-                break;
-            }
-        }
-    });
-
-    // Reenvío de PubSub al mismo hilo de escritura
-    let write_tx_pub = write_tx.clone();
-    thread::spawn(move || {
-        for msg in pub_rx {
-            if write_tx_pub.send(msg).is_err() {
                 break;
             }
         }
@@ -226,7 +255,8 @@ fn handle_client(
 
                     let mut ps_ctx = PubSubContext {
                         client_id,
-                        pub_tx: &pub_tx,
+                        write_tx: &write_tx,
+                        global_pub_tx: &global_pub_tx,
                         registry: &registry,
                         my_channels: &mut my_channels,
                         my_patterns: &mut my_patterns,

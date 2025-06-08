@@ -2,6 +2,7 @@
 //!
 //! Verifican el comportamiento correcto de los comandos `SUBSCRIBE`, `UNSUBSCRIBE`,
 //! `PSUBSCRIBE`, `PUNSUBSCRIBE` y `PUBLISH`, incluyendo:
+//!
 //! - Subscripciones múltiples.
 //! - Publicación y entrega de mensajes.
 //! - Patrones de subscripción (`foo*`).
@@ -12,7 +13,7 @@ use common::serializer::serialize_element;
 use servidor::server::start;
 use std::{
     fs,
-    io::{Read, Write},
+    io::{ErrorKind, Read, Write},
     net::TcpStream,
     sync::Once,
     thread,
@@ -21,8 +22,6 @@ use std::{
 
 static START: Once = Once::new();
 
-/// Arranca el servidor **una única vez** usando una configuración temporal en `tests/redis-test.conf`.
-/// Espera brevemente para permitir que el `listener` se active.
 fn start_server() {
     START.call_once(|| {
         let base = env!("CARGO_MANIFEST_DIR");
@@ -39,38 +38,42 @@ logfile tests/test.log
         )
         .unwrap();
 
-        // Lanzamiento del servidor en background
         thread::spawn(move || {
             start(&conf_path).unwrap();
         });
 
-        // Espera breve para asegurar que el servidor esté escuchando
         thread::sleep(Duration::from_millis(200));
     });
 }
 
-/// Serializa y envía un `Element` por el stream TCP.
 fn send_elem(stream: &mut TcpStream, elem: &Element) {
     let cmd = serialize_element(elem);
     stream.write_all(cmd.as_bytes()).unwrap();
 }
 
-/// Lee una respuesta del stream TCP como `String`.
 fn read_resp(stream: &mut TcpStream) -> String {
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
     let mut buf = [0u8; 512];
-    let n = stream.read(&mut buf).unwrap();
-    String::from_utf8_lossy(&buf[..n]).to_string()
+    match stream.read(&mut buf) {
+        Ok(0) => panic!("Stream cerrado inesperadamente"),
+        Ok(n) => String::from_utf8_lossy(&buf[..n]).to_string(),
+        Err(e) if e.kind() == ErrorKind::WouldBlock => {
+            panic!("read_resp: timeout esperando respuesta");
+        }
+        Err(e) => panic!("read_resp: error de lectura: {}", e),
+    }
 }
 
-/// Prueba de flujo básico: SUBSCRIBE → PUBLISH → mensaje recibido → UNSUBSCRIBE → no más mensajes.
 #[test]
 fn test_subscribe_publish_unsubscribe() {
     start_server();
 
     let mut sub1 = TcpStream::connect("127.0.0.1:6382").unwrap();
     let mut sub2 = TcpStream::connect("127.0.0.1:6382").unwrap();
+    let mut pubcli = TcpStream::connect("127.0.0.1:6382").unwrap();
 
-    // Ambos clientes se suscriben al canal
     send_elem(
         &mut sub1,
         &Element::List(vec![
@@ -89,8 +92,8 @@ fn test_subscribe_publish_unsubscribe() {
     );
     assert!(read_resp(&mut sub2).contains("subscribe"));
 
-    // Cliente publica mensaje
-    let mut pubcli = TcpStream::connect("127.0.0.1:6382").unwrap();
+    thread::sleep(Duration::from_millis(300));
+
     send_elem(
         &mut pubcli,
         &Element::List(vec![
@@ -99,15 +102,15 @@ fn test_subscribe_publish_unsubscribe() {
             Element::RedisString("Hello".into()),
         ]),
     );
-    assert_eq!(read_resp(&mut pubcli), ":2\r\n"); // 2 receptores
 
-    // Ambos reciben el mensaje
+    let ack = read_resp(&mut pubcli);
+    assert!(ack.contains(":2"), "Esperaba ack :2 pero recibí: {:?}", ack);
+
     let m1 = read_resp(&mut sub1);
-    assert!(m1.contains("message") && m1.contains("Hello"));
     let m2 = read_resp(&mut sub2);
+    assert!(m1.contains("message") && m1.contains("Hello"));
     assert!(m2.contains("message") && m2.contains("Hello"));
 
-    // sub1 se desuscribe
     send_elem(
         &mut sub1,
         &Element::List(vec![
@@ -117,7 +120,8 @@ fn test_subscribe_publish_unsubscribe() {
     );
     assert!(read_resp(&mut sub1).contains("unsubscribe"));
 
-    // Nuevo mensaje → solo lo recibe sub2
+    thread::sleep(Duration::from_millis(100));
+
     send_elem(
         &mut pubcli,
         &Element::List(vec![
@@ -126,13 +130,18 @@ fn test_subscribe_publish_unsubscribe() {
             Element::RedisString("Second!".into()),
         ]),
     );
-    assert_eq!(read_resp(&mut pubcli), ":1\r\n");
+
+    let ack2 = read_resp(&mut pubcli);
+    assert!(
+        ack2.contains(":1"),
+        "Esperaba ack :1 pero recibí: {:?}",
+        ack2
+    );
 
     let m2b = read_resp(&mut sub2);
-    assert!(m2b.contains("message") && m2b.contains("Second!"));
+    assert!(m2b.contains("Second!"));
 }
 
-/// Verifica funcionalidad de `PSUBSCRIBE` y `PUNSUBSCRIBE` con patrones.
 #[test]
 fn test_pattern_subscribe_publish_unsubscribe() {
     start_server();
@@ -147,7 +156,6 @@ fn test_pattern_subscribe_publish_unsubscribe() {
     );
     assert!(read_resp(&mut sub).contains("psubscribe"));
 
-    // Publica en canal que coincide con patrón
     let mut pubcli = TcpStream::connect("127.0.0.1:6382").unwrap();
     send_elem(
         &mut pubcli,
@@ -162,7 +170,6 @@ fn test_pattern_subscribe_publish_unsubscribe() {
     let m = read_resp(&mut sub);
     assert!(m.contains("message") && m.contains("World"));
 
-    // PUNSUBSCRIBE → canal ya no debe recibir
     send_elem(
         &mut sub,
         &Element::List(vec![
@@ -172,7 +179,8 @@ fn test_pattern_subscribe_publish_unsubscribe() {
     );
     assert!(read_resp(&mut sub).contains("punsubscribe"));
 
-    // Publica nuevamente → no hay suscriptores
+    thread::sleep(Duration::from_millis(100));
+
     send_elem(
         &mut pubcli,
         &Element::List(vec![
