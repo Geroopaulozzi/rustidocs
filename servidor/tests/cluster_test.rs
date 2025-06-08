@@ -1,15 +1,14 @@
+use servidor::cluster::bus::{Bus, Mensaje};
+use servidor::cluster::nodo::Nodo;
+use servidor::cluster::nodo_info::NodoInfo;
+use servidor::cluster::nodo_thread::run_nodo;
+use servidor::cluster::redis_cluster::inicializar_cluster_con_bus;
+use std::collections::HashSet;
+use std::net::IpAddr;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
-use servidor::cluster::nodo::Nodo;
-use servidor::cluster::redis_cluster::inicializar_cluster_con_bus;
-use std::collections::HashSet;
-use std::net::IpAddr;
-use servidor::cluster::bus::{Bus, Mensaje};
-use servidor::cluster::nodo_thread::run_nodo;
-use servidor::cluster::nodo_info::NodoInfo;
-
 
 use crc16::*;
 
@@ -68,8 +67,6 @@ fn test_slots_distribuidos_correctamente() {
 }
 #[test]
 fn test_promueve_replica_mas_actualizada() {
-
-
     let ip = IpAddr::from([127, 0, 0, 1]);
 
     // Master

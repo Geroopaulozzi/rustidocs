@@ -171,8 +171,8 @@ fn ejecutar_gossip(
                 .tabla_nodos
                 .values()
                 .filter(|info| info.id != n.info.id && info.id != destino.id)
-                .cloned()
                 .take(3)
+                .cloned()
                 .collect();
 
             println!("[{}] Enviando PING a {}", n.info.id, destino.id);

@@ -64,7 +64,7 @@ impl Nodo {
         match comando {
             "GET" => {
                 if let Some(elem) = self.db.get(clave) {
-                    format!("{}", elem.to_string())
+                    elem.to_string()
                 } else {
                     "(nil)".to_string()
                 }

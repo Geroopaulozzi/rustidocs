@@ -29,7 +29,7 @@ impl NodoInfo {
     ) -> Self {
         NodoInfo {
             id: id.to_string(),
-            ip: ip,
+            ip,
             puerto_clientes,
             puerto_cluster,
             es_master,
