@@ -1,5 +1,4 @@
 use std::net::IpAddr;
-use std::str::FromStr;
 use std::time::Instant;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Estado {
@@ -47,7 +46,7 @@ fn test_nuevo_nodo_info() {
     // Arrange
     let id = "abc123".to_string();
     let ip_str = "127.0.0.1";
-    let ip = IpAddr::from_str(ip_str).unwrap(); // Parseo del string a IpAddr
+    let ip: IpAddr = ip_str.parse().unwrap();
     let puerto = 7000;
 
     // Act

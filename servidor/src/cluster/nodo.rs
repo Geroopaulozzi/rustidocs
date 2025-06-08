@@ -5,7 +5,6 @@ use crc16::*;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::net::IpAddr;
-use std::str::FromStr;
 
 use common::element::Element;
 
@@ -99,7 +98,7 @@ impl Nodo {
 fn test_slots_se_asignan_correctamente() {
     let id = "abc123".to_string();
     let ip_str = "127.0.0.1";
-    let ip = IpAddr::from_str(ip_str).unwrap();
+    let ip: IpAddr = ip_str.parse().unwrap();
     let puerto = 7000;
     let slots = vec![0, 1, 2];
 

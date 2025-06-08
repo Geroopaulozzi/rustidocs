@@ -8,11 +8,10 @@ use std::collections::HashSet;
 use std::net::IpAddr;
 use servidor::cluster::bus::{Bus, Mensaje};
 use servidor::cluster::nodo_thread::run_nodo;
-use servidor::cluster::nodo_info::{Estado, NodoInfo};
+use servidor::cluster::nodo_info::NodoInfo;
 
 
 use crc16::*;
-use servidor::infrastructure::Infrastructure;
 
 #[test]
 fn test_estado_gossip_despues_de_15_segundos() {
