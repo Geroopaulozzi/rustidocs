@@ -192,7 +192,7 @@ fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &mut 
     // Leer quorum y estado
     {
         let n = nodo.lock().unwrap();
-        quorum = (n.tabla_nodos.len() + 1) / 2;
+        quorum = (n.tabla_nodos.len() + 1).div_ceil(2);
         estado_actual = n.tabla_nodos.get(target).map(|t| t.estado.clone());
     }
 

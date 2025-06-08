@@ -57,5 +57,5 @@ fn test_nuevo_nodo_info() {
     assert_eq!(nodo_info.ip, ip); // Comparás IpAddr con IpAddr
     assert_eq!(nodo_info.puerto_cluster, puerto + 10000);
     assert_eq!(nodo_info.estado, Estado::Active);
-    assert_eq!(nodo_info.es_master, true);
+    assert!(nodo_info.es_master);
 }
