@@ -2,12 +2,13 @@ use std::collections::{HashMap, HashSet};
 use std::io::Result;
 use std::time::SystemTime;
 use std::net::TcpStream;
+use std::sync::{Mutex, Arc};
 
 
 #[derive(Clone)]
 pub struct ClienteRedis {
     pub documentos: HashMap<String, Documento>,      // canal/documento → contenido y usuarios
-    pub nodos: HashMap<String, ConexionNodo>,        // nodo_id → conexión TCP (simulada por ahora)
+    pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,      // nodo_id → conexión TCP (simulada por ahora)
 }
 #[derive(Clone)]
 pub struct Documento {
@@ -39,11 +40,11 @@ impl ClienteRedis {
         let stream = TcpStream::connect(direccion)?;
         self.nodos.insert(
             id.to_string(),
-            ConexionNodo {
+            Arc::new(Mutex::new(ConexionNodo {
                 id: id.to_string(),
                 direccion: direccion.to_string(),
                 stream: Some(stream),
-            },
+            })),
         );
         Ok(())
     }

@@ -26,3 +26,48 @@
 [INFO] Client: 1 sent a SET with the arguments: [set, hola, buenas_buenas]
 [INFO] Client: 1 sent a GET with the arguments: [get, hola]
 [INFO] Client 1 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6381
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:46990
+[ERROR] Client 1 read error: Connection reset by peer (os error 104)
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:42340
+[INFO] Client 1 disconnected
+[INFO] Client 1 connected: 127.0.0.1:36612
+[INFO] Client 1 disconnected
+[INFO] Client 1 connected: 127.0.0.1:48182
+[INFO] Client 1 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:37832
+[INFO] Client: 1 sent a SET with the arguments: [set, hola]
+[INFO] Client: 1 sent a SET with the arguments: [set, h, h]
+[INFO] Client 2 connected: 127.0.0.1:51626
+[INFO] Client 2 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:42592
+[ERROR] Client 1 read error: Connection reset by peer (os error 104)
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:48494
+[INFO] Client 1 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:53826
+[INFO] Client 1 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:50996
+[INFO] Client 1 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:50486
+[INFO] Client 1 disconnected

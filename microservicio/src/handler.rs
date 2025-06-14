@@ -2,11 +2,9 @@ use common::cliente_redis::{ClienteRedis, ContenidoDocumento};
 use common::element::Element;
 use common::parser::parse_element;
 use common::serializer::serialize_element;
-use std::thread;
-
-
 use std::io::{Read, Write};
-use std::time::{Duration, SystemTime};
+use std::thread;
+use std::time::Duration;
 
 pub struct Microservicio {
     pub cliente: ClienteRedis,
@@ -18,119 +16,157 @@ impl Microservicio {
             cliente: ClienteRedis::nuevo(),
         }
     }
+
     pub fn iniciar(&mut self) {
         let nodo_id = "nodo1";
         let direccion = "127.0.0.1:6379";
-        let canal = "doc:1".to_string();
+        let canal_control = "canal_control";
 
-        self.inicializar_conexion_y_suscripcion(nodo_id, direccion, &canal);
-        self.lanzar_loop_de_persistencia();
-
-        self.escuchar_mensajes(nodo_id, canal);
-    }
-    
-    fn inicializar_conexion_y_suscripcion(&mut self, nodo_id: &str, direccion: &str, canal: &str) {
+        println!("[DEBUG] Conectando al nodo '{}'", direccion);
         self.cliente
             .conectar_a_nodo(nodo_id, direccion)
             .expect("No se pudo conectar al nodo");
 
-        self.cliente.suscribirse_a_documento(canal);
-
-        let sub_cmd = Element::List(vec![
-            Element::RedisString("SUBSCRIBE".into()),
-            Element::RedisString(canal.to_string()),
-        ]);
-
-        let serialized = serialize_element(&sub_cmd);
-
-        let stream = self
-            .cliente
-            .nodos
-            .get_mut(nodo_id)
-            .expect("Nodo no encontrado")
-            .stream
-            .as_mut()
-            .expect("Conexión no disponible");
-
-        stream
-            .write_all(serialized.as_bytes())
-            .expect("Error enviando SUBSCRIBE");
+        println!("[DEBUG] Suscribiéndose a '{}'", canal_control);
+        Self::suscribirse(&mut self.cliente, nodo_id, canal_control);
+        Self::lanzar_loop_control(self.cliente.clone(), nodo_id.to_string(), canal_control.to_string());
+        Self::lanzar_loop_persistencia(self.cliente.clone());
+        loop {
+            std::thread::sleep(Duration::from_secs(60));
+        }
     }
 
-    fn escuchar_mensajes(&mut self, nodo_id: &str, canal: String) {
-        let mut stream = self
-            .cliente
-            .nodos
-            .get_mut(nodo_id)
-            .expect("Nodo no encontrado")
-            .stream
-            .as_ref()
-            .expect("Conexión no disponible")
-            .try_clone()
-            .expect("No se pudo clonar el stream");
+    fn suscribirse(cliente: &mut ClienteRedis, nodo_id: &str, canal: &str) {
+        let sub_cmd = Element::List(vec![
+            Element::RedisString("SUBSCRIBE".into()),
+            Element::RedisString(canal.into()),
+        ]);
+        let serialized = serialize_element(&sub_cmd);
+        println!("[DEBUG] Enviando SUBSCRIBE:\n{}", serialized);
 
-        let mut buffer = Vec::new();
-        let mut tmp = [0u8; 512];
-
-        loop {
-            match stream.read(&mut tmp) {
-                Ok(0) => {
-                    println!("Servidor cerró la conexión.");
-                    break;
+        if let Some(nodo_arc) = cliente.nodos.get(nodo_id) {
+            if let Ok(mut nodo) = nodo_arc.lock() {
+                if let Some(stream) = nodo.stream.as_mut() {
+                    let _ = stream.write_all(serialized.as_bytes());
                 }
-                Ok(n) => {
-                    buffer.extend_from_slice(&tmp[..n]);
+            }
+        }
+    }
 
-                    let mensaje_opt = {
-                        let mut mensaje = None;
+    fn lanzar_loop_control(cliente: ClienteRedis, nodo_id: String, canal: String) {
+        thread::spawn(move || {
+            let mut buffer = Vec::new();
+            let mut tmp = [0u8; 512];
+            let mut stream = Self::obtener_stream(&cliente, &nodo_id);
+
+            loop {
+                match stream.read(&mut tmp) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        buffer.extend_from_slice(&tmp[..n]);
 
                         while let Ok(Some(elem)) = parse_element(&mut buffer) {
+                            println!("[DEBUG] Mensaje recibido: {:?}", elem);
+
                             if let Element::List(parts) = elem {
                                 if parts.len() == 3 {
-                                    if let (
-                                        Element::RedisString(typ),
-                                        Element::RedisString(_chan),
-                                        Element::RedisString(payload),
-                                    ) = (&parts[0], &parts[1], &parts[2])
-                                    {
-                                        if typ == "message" {
-                                            mensaje = Some(payload.clone());
+                                    if let Element::RedisString(payload) = &parts[2] {
+                                        println!("[DEBUG] Payload recibido: '{}'", payload);
+
+                                        if let Some(doc_id) = payload.strip_prefix("NUEVO|") {
+                                            println!("[DEBUG] Documento nuevo detectado: '{}'", doc_id);
+                                            Self::manejar_nuevo_documento(&cliente, &nodo_id, doc_id);
                                         }
                                     }
                                 }
                             }
                         }
-
-                        mensaje
-                    };
-
-                    if let Some(mensaje) = mensaje_opt {
-                        self.manejar_mensaje(&canal, &mensaje);
+                    }
+                    Err(e) => {
+                        eprintln!("[ERROR] Fallo leyendo stream: {}", e);
+                        break;
                     }
                 }
-                Err(e) => {
-                    eprintln!("Error leyendo del servidor: {e}");
-                    break;
-                }
-            }
 
-            thread::sleep(Duration::from_millis(100));
+                thread::sleep(Duration::from_millis(50));
+            }
+        });
+    }
+
+    fn manejar_nuevo_documento(cliente: &ClienteRedis, nodo_id: &str, canal: &str) {
+        if !cliente.documentos.contains_key(canal) {
+            let mut cliente = cliente.clone();
+            cliente.suscribirse_a_documento(canal);
+            Self::suscribirse(&mut cliente, nodo_id, canal);
+            Self::lanzar_loop_documento(cliente, nodo_id.to_string(), canal.to_string());
+        } else {
+            println!("[DEBUG] Documento '{}' ya estaba registrado", canal);
         }
     }
 
-    fn lanzar_loop_de_persistencia(&self) {
-        let cliente_clon = self.cliente.clone();
+    fn lanzar_loop_documento(cliente: ClienteRedis, nodo_id: String, canal: String) {
+        thread::spawn(move || {
+            let mut buffer = Vec::new();
+            let mut tmp = [0u8; 512];
+            let mut stream = Self::obtener_stream(&cliente, &nodo_id);
 
+            loop {
+                match stream.read(&mut tmp) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        buffer.extend_from_slice(&tmp[..n]);
+
+                        while let Ok(Some(elem)) = parse_element(&mut buffer) {
+
+                            if let Element::List(parts) = elem {
+                                if parts.len() == 3 {
+                                    if let Element::RedisString(payload) = &parts[2] {
+                                        Self::manejar_mensaje_documento(&cliente, &canal, payload);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("[ERROR] Error en stream del canal '{}': {}", canal, e);
+                        break;
+                    }
+                }
+
+                thread::sleep(Duration::from_millis(50));
+            }
+        });
+    }
+
+    fn manejar_mensaje_documento(cliente: &ClienteRedis, canal: &str, payload: &str) {
+        let mut cliente = cliente.clone();
+        cliente.manejar_mensaje(canal, payload);
+
+        if payload.starts_with("JOIN|") {
+            if let Some(doc) = cliente.obtener_estado(canal) {
+                let contenido = match &doc.contenido {
+                    ContenidoDocumento::Texto(t) => t.clone(),
+                    _ => "<planilla>".to_string(),
+                };
+                let usuarios: Vec<String> = doc.usuarios.iter().cloned().collect();
+                let respuesta = format!("STATE|{}|{:?}", contenido, usuarios);
+                let _ = cliente.publicar(canal, &respuesta);
+            } else {
+                println!("[WARN] No se encontró documento '{}' para responder STATE", canal);
+            }
+        }
+    }
+
+    fn lanzar_loop_persistencia(cliente: ClienteRedis) {
         thread::spawn(move || loop {
-            for (canal, doc) in &cliente_clon.documentos {
+            for (canal, doc) in &cliente.documentos {
                 if let ContenidoDocumento::Texto(texto) = &doc.contenido {
-                    let comando = format!("SET {} {}\r\n", canal, texto);
-                    for (_id, nodo) in &cliente_clon.nodos {
-                        if let Some(stream) = nodo.stream.as_ref() {
-                            if let Err(e) = stream.write_all(comando.as_bytes()) {
-                                eprintln!("[ERROR] Al guardar '{}': {}", canal, e);
-                            } else {
-                                println!("[INFO] Guardado '{}': '{}'", canal, texto);
+                    let cmd = format!("SET {} {}\r\n", canal, texto);
+                    for (_id, nodo_arc) in &cliente.nodos {
+                        if let Ok(mut nodo) = nodo_arc.lock() {
+                            if let Some(stream) = nodo.stream.as_mut() {
+                                let _ = stream.write_all(cmd.as_bytes());
+                                println!("[DEBUG] Persistido '{}': '{}'", canal, texto);
                             }
                         }
                     }
@@ -140,60 +176,89 @@ impl Microservicio {
         });
     }
 
-    pub fn manejar_mensaje(&mut self, canal: &str, mensaje: &str) {
-        self.cliente.manejar_mensaje(canal, mensaje);
-
-        if let Some(doc) = self.cliente.documentos.get_mut(canal) {
-            doc.ultima_actualizacion = SystemTime::now();
-        }
-
-        if mensaje.starts_with("JOIN|") {
-            self.responder_estado(canal);
-        }
-    }
-
-    fn responder_estado(&self, canal: &str) {
-        if let Some(doc) = self.cliente.obtener_estado(canal) {
-            let contenido = match &doc.contenido {
-                ContenidoDocumento::Texto(t) => t.clone(),
-                ContenidoDocumento::Planilla(_) => "<planilla>".to_string(),
-            };
-
-            let usuarios: Vec<String> = doc.usuarios.iter().cloned().collect();
-            let respuesta = format!("STATE|{}|{:?}", contenido, usuarios);
-
-            let _ = self.cliente.publicar(canal, &respuesta);
-        }
+    fn obtener_stream(cliente: &ClienteRedis, nodo_id: &str) -> std::net::TcpStream {
+        cliente.nodos
+            .get(nodo_id)
+            .and_then(|a| a.lock().ok())
+            .and_then(|n| n.stream.as_ref().and_then(|s| s.try_clone().ok()))
+            .expect("No se pudo clonar el stream")
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use common::cliente_redis::ContenidoDocumento;
+#[test]
+fn test_join_dispara_state() {
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+    use std::time::Duration;
+    use std::io::{Read, Write};
 
-    #[test]
-    fn test_manejar_mensaje_join_y_edit() {
-        let mut micro = Microservicio::nuevo();
-        let canal = "doc:test";
+    let listener = TcpListener::bind("127.0.0.1:6379").expect("Puerto ocupado");
 
-        // Simulamos suscripción
-        micro.cliente.suscribirse_a_documento(canal);
+    // Canal para capturar los mensajes publicados
+    let published = Arc::new(Mutex::new(Vec::new()));
+    let published_clon = published.clone();
 
-        // JOIN
-        micro.manejar_mensaje(canal, "JOIN|alice");
-        let doc = micro.cliente.obtener_estado(canal).unwrap();
-        assert!(doc.usuarios.contains("alice"));
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            if let Ok(mut stream) = stream {
+                let mut buf = [0u8; 512];
+                let mut recibido = String::new();
 
-        // EDIT
-        micro.manejar_mensaje(canal, "EDIT|Hola mundo");
-        let doc = micro.cliente.obtener_estado(canal).unwrap();
-        match &doc.contenido {
-            ContenidoDocumento::Texto(t) => assert_eq!(t, "Hola mundo"),
-            _ => panic!("Esperado texto"),
+                loop {
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    let msg = String::from_utf8_lossy(&buf[..n]);
+                    recibido.push_str(&msg);
+
+                    if recibido.contains("PING") {
+                        let _ = stream.write_all(b"+PONG\r\n");
+                    }
+
+                    if recibido.contains("SUBSCRIBE\r\ncanal_control") {
+                        let nuevo = "*3\r\n$7\r\nmessage\r\n$14\r\ncanal_control\r\n$17\r\nNUEVO|doc123\r\n";
+                        let _ = stream.write_all(nuevo.as_bytes());
+                        recibido.clear();
+                    }
+
+                    if recibido.contains("SUBSCRIBE\r\ndoc123") {
+                        let join = "*3\r\n$7\r\nmessage\r\n$6\r\ndoc123\r\n$10\r\nJOIN|tania\r\n";
+                        let _ = stream.write_all(join.as_bytes());
+                        recibido.clear();
+                    }
+
+                    // Captura cualquier SET doc123 ...
+                    if recibido.starts_with("SET doc123") || recibido.contains("STATE|") {
+                        let mut pub_vec = published_clon.lock().unwrap();
+                        pub_vec.push(recibido.clone());
+                        break;
+                    }
+                }
+            }
         }
+    });
 
-        // Verificamos que tenga timestamp actualizado
-        assert!(doc.ultima_actualizacion.elapsed().unwrap().as_secs() < 5);
+    // Ejecutamos el microservicio
+    let mut micro = super::Microservicio::nuevo();
+    micro.iniciar();
+
+    // Esperamos el mensaje publicado
+    for i in 0..50 {
+        let pub_msgs = published.lock().unwrap();
+        for linea in pub_msgs.iter() {
+            if linea.contains("STATE|") && linea.contains("tania") {
+                println!("[TEST] Mensaje STATE detectado: {}", linea);
+                return;
+            }
+        }
+        drop(pub_msgs);
+        println!("[TEST] Esperando intento {}...", i);
+        thread::sleep(Duration::from_millis(100));
     }
+
+    panic!("No se recibió el mensaje STATE esperado");
 }
+
+
