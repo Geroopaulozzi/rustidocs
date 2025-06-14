@@ -29,7 +29,11 @@ impl Microservicio {
 
         println!("[DEBUG] Suscribiéndose a '{}'", canal_control);
         Self::suscribirse(&mut self.cliente, nodo_id, canal_control);
-        Self::lanzar_loop_control(self.cliente.clone(), nodo_id.to_string(), canal_control.to_string());
+        Self::lanzar_loop_control(
+            self.cliente.clone(),
+            nodo_id.to_string(),
+            canal_control.to_string(),
+        );
         Self::lanzar_loop_persistencia(self.cliente.clone());
         loop {
             std::thread::sleep(Duration::from_secs(60));
@@ -53,7 +57,7 @@ impl Microservicio {
         }
     }
 
-    fn lanzar_loop_control(cliente: ClienteRedis, nodo_id: String, canal: String) {
+    fn lanzar_loop_control(cliente: ClienteRedis, nodo_id: String, _canal: String) {
         thread::spawn(move || {
             let mut buffer = Vec::new();
             let mut tmp = [0u8; 512];
@@ -74,8 +78,13 @@ impl Microservicio {
                                         println!("[DEBUG] Payload recibido: '{}'", payload);
 
                                         if let Some(doc_id) = payload.strip_prefix("NUEVO|") {
-                                            println!("[DEBUG] Documento nuevo detectado: '{}'", doc_id);
-                                            Self::manejar_nuevo_documento(&cliente, &nodo_id, doc_id);
+                                            println!(
+                                                "[DEBUG] Documento nuevo detectado: '{}'",
+                                                doc_id
+                                            );
+                                            Self::manejar_nuevo_documento(
+                                                &cliente, &nodo_id, doc_id,
+                                            );
                                         }
                                     }
                                 }
@@ -117,7 +126,6 @@ impl Microservicio {
                         buffer.extend_from_slice(&tmp[..n]);
 
                         while let Ok(Some(elem)) = parse_element(&mut buffer) {
-
                             if let Element::List(parts) = elem {
                                 if parts.len() == 3 {
                                     if let Element::RedisString(payload) = &parts[2] {
@@ -152,38 +160,41 @@ impl Microservicio {
                 let respuesta = format!("STATE|{}|{:?}", contenido, usuarios);
                 let _ = cliente.publicar(canal, &respuesta);
             } else {
-                println!("[WARN] No se encontró documento '{}' para responder STATE", canal);
+                println!(
+                    "[WARN] No se encontró documento '{}' para responder STATE",
+                    canal
+                );
             }
         }
     }
 
     fn lanzar_loop_persistencia(cliente: ClienteRedis) {
-        thread::spawn(move || loop {
-            for (canal, doc) in &cliente.documentos {
-                if let ContenidoDocumento::Texto(texto) = &doc.contenido {
-                    let cmd = format!("SET {} {}\r\n", canal, texto);
-                    for (_id, nodo_arc) in &cliente.nodos {
-                        if let Ok(mut nodo) = nodo_arc.lock() {
-                            if let Some(stream) = nodo.stream.as_mut() {
-                                let _ = stream.write_all(cmd.as_bytes());
-                                println!("[DEBUG] Persistido '{}': '{}'", canal, texto);
+        thread::spawn(move || {
+            loop {
+                for (canal, doc) in &cliente.documentos {
+                    if let ContenidoDocumento::Texto(texto) = &doc.contenido {
+                        let cmd = format!("SET {} {}\r\n", canal, texto);
+                        for nodo_arc in cliente.nodos.values() {
+                            if let Ok(mut nodo) = nodo_arc.lock() {
+                                if let Some(stream) = nodo.stream.as_mut() {
+                                    let _ = stream.write_all(cmd.as_bytes());
+                                    println!("[DEBUG] Persistido '{}': '{}'", canal, texto);
+                                }
                             }
                         }
                     }
                 }
+                thread::sleep(Duration::from_secs(30));
             }
-            thread::sleep(Duration::from_secs(30));
         });
     }
 
     fn obtener_stream(cliente: &ClienteRedis, nodo_id: &str) -> std::net::TcpStream {
-        cliente.nodos
+        cliente
+            .nodos
             .get(nodo_id)
             .and_then(|a| a.lock().ok())
             .and_then(|n| n.stream.as_ref().and_then(|s| s.try_clone().ok()))
             .expect("No se pudo clonar el stream")
     }
 }
-
-
-

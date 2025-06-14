@@ -1,26 +1,25 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Result;
-use std::time::SystemTime;
 use std::net::TcpStream;
-use std::sync::{Mutex, Arc};
-
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 #[derive(Clone)]
 pub struct ClienteRedis {
-    pub documentos: HashMap<String, Documento>,      
-    pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,      
+    pub documentos: HashMap<String, Documento>,
+    pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,
 }
 #[derive(Clone)]
 pub struct Documento {
-    pub nombre: String,              
-    pub contenido: ContenidoDocumento,  
-    pub usuarios: HashSet<String>,  
+    pub nombre: String,
+    pub contenido: ContenidoDocumento,
+    pub usuarios: HashSet<String>,
     pub ultima_actualizacion: SystemTime,
 }
 #[derive(Clone)]
 pub enum ContenidoDocumento {
     Texto(String),
-    Planilla(Vec<Vec<String>>), 
+    Planilla(Vec<Vec<String>>),
 }
 pub struct ConexionNodo {
     pub id: String,
