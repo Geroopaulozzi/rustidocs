@@ -2,6 +2,7 @@
 members = [
     "cliente",
     "servidor",
-    "common",
+    "common", 
+    "microservicio",
     ]
 resolver = "3"
