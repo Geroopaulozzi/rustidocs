@@ -7,20 +7,20 @@ use std::sync::{Mutex, Arc};
 
 #[derive(Clone)]
 pub struct ClienteRedis {
-    pub documentos: HashMap<String, Documento>,      // canal/documento → contenido y usuarios
-    pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,      // nodo_id → conexión TCP (simulada por ahora)
+    pub documentos: HashMap<String, Documento>,      
+    pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,      
 }
 #[derive(Clone)]
 pub struct Documento {
-    pub nombre: String,              // nombre del documento (ej: "doc1")
-    pub contenido: ContenidoDocumento,  // contenido del documento (texto, planilla, etc.)
-    pub usuarios: HashSet<String>,   // usuarios conectados
+    pub nombre: String,              
+    pub contenido: ContenidoDocumento,  
+    pub usuarios: HashSet<String>,  
     pub ultima_actualizacion: SystemTime,
 }
 #[derive(Clone)]
 pub enum ContenidoDocumento {
     Texto(String),
-    Planilla(Vec<Vec<String>>), // En el futuro
+    Planilla(Vec<Vec<String>>), 
 }
 pub struct ConexionNodo {
     pub id: String,
