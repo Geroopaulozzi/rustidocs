@@ -1,14 +1,15 @@
 use crate::cluster::bus::{Bus, Mensaje};
 use crate::cluster::nodo_info::NodoInfo;
+use crate::redis_commands::pubsub::PubSubRegistry;
 use crate::infrastructure::Infrastructure;
 use crc16::*;
-use std::collections::HashMap;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use common::element::Element;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Nodo {
     pub info: NodoInfo,
     pub replicas: Vec<NodoInfo>,
@@ -16,6 +17,7 @@ pub struct Nodo {
     pub slots: Vec<u16>,
     pub tabla_nodos: HashMap<String, NodoInfo>,
     pub votos_recibidos: HashMap<String, HashSet<String>>,
+    pub pubsub_registry: Arc<PubSubRegistry>,
 }
 
 impl Nodo {
@@ -33,6 +35,7 @@ impl Nodo {
             slots: Vec::new(),
             tabla_nodos: HashMap::new(),
             votos_recibidos: HashMap::new(),
+            pubsub_registry: Arc::new(PubSubRegistry::new()),
         }
     }
 
@@ -53,8 +56,7 @@ impl Nodo {
     ) -> String {
         let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
 
-        if !self.slots.contains(&slot) {
-            // Redireccionamos al cliente
+        if !self.slots.contains(&(slot as u16)) {
             return format!(
                 "-MOVED {} {}:{}",
                 slot, self.info.ip, self.info.puerto_clientes
@@ -94,7 +96,6 @@ impl Nodo {
 }
 
 #[test]
-
 fn test_slots_se_asignan_correctamente() {
     let id = "abc123".to_string();
     let ip_str = "127.0.0.1";
@@ -103,7 +104,7 @@ fn test_slots_se_asignan_correctamente() {
     let slots = vec![0, 1, 2];
 
     let mut nodo = Nodo::new(&id, ip, puerto, puerto + 10000, true);
-    nodo.slots = slots.clone(); // Asignás los slots manualmente
+    nodo.slots = slots.clone();
 
     assert_eq!(nodo.info.id, id);
     assert_eq!(nodo.slots, slots);

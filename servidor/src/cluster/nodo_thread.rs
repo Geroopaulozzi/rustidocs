@@ -5,6 +5,8 @@ use common::element::Element;
 use rand::seq::SliceRandom;
 use std::sync::{Arc, Mutex, mpsc::Receiver};
 use std::time::{Duration, Instant};
+use crate::cluster::nodo_server::iniciar_tcp_server;
+use std::thread;
 
 const TIMEOUT_MS: u128 = 3000;
 const INTERVALO_GOSSIP_MS: u64 = 100;
@@ -13,6 +15,21 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>, mut bus: Bus) {
     let mut ultimo_gossip = Instant::now();
     let intervalo_gossip = Duration::from_millis(INTERVALO_GOSSIP_MS);
 
+    {
+        let nodo_clonado = Arc::clone(&nodo);
+        let bus_clonado = bus.clone_bus();
+        let puerto = nodo_clonado.lock().unwrap().info.puerto_clientes;
+
+        let registry_clonado = {
+            let nodo_guard = nodo_clonado.lock().unwrap();
+            Arc::clone(&nodo_guard.pubsub_registry)
+        };
+
+        thread::spawn(move || {
+            iniciar_tcp_server(nodo_clonado, puerto, bus_clonado, registry_clonado);
+        });
+    }
+
     loop {
         procesar_mensajes(&nodo, &rx, &mut bus);
         verificar_fallos(&nodo, &mut bus);
@@ -20,6 +37,7 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>, mut bus: Bus) {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
 
 fn procesar_mensajes(nodo: &Arc<Mutex<Nodo>>, rx: &Receiver<Mensaje>, bus: &mut Bus) {
     while let Ok(msg) = rx.try_recv() {
