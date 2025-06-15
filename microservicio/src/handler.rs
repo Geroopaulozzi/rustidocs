@@ -10,8 +10,6 @@ use std::sync::{Arc, Mutex};
 use common::interprete::Interpretable;
 use std::net::TcpStream;
 
-
-
 pub struct Microservicio {
     pub cliente: ClienteRedis,
 }
@@ -41,9 +39,9 @@ impl Microservicio {
         }));
 
         Self::lanzar_loop_control(
-            Arc::clone(&micro),
             nodo_id.to_string(),
             canal_control.to_string(),
+            Arc::clone(&micro),
         );
 
         Self::lanzar_loop_persistencia(Arc::clone(&micro));
@@ -70,7 +68,7 @@ impl Microservicio {
 
     fn lanzar_loop_control(
         nodo_id: String,
-        canal: String,
+        _canal: String,
         microservicio: Arc<Mutex<Microservicio>>,
     ) {
         thread::spawn(move || {
@@ -158,7 +156,13 @@ impl Microservicio {
                 let guard = microservicio.lock().unwrap();
                 guard.cliente.clone()
             };
-            let mut stream = Self::obtener_stream(&cliente, &nodo_id_clon);
+            let mut stream = match Self::obtener_stream(&cliente, &nodo_id_clon) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("[ERROR] No se pudo obtener el stream: {}", e);
+                    return;
+                }
+            };
 
             loop {
                 match stream.read(&mut tmp) {
@@ -230,6 +234,9 @@ impl Interpretable for Microservicio {
         if let Some(msg) = MensajeRecibido::parsear(mensaje) {
             match msg {
                 MensajeRecibido::Join { usuario } => {
+                    if !self.cliente.documentos.contains_key(canal) {
+                        self.cliente.suscribirse_a_documento(canal);
+                    }
                     self.cliente.agregar_usuario(canal, &usuario);
                     self.responder_estado(canal);
                 }
@@ -245,5 +252,30 @@ impl Interpretable for Microservicio {
                 }
             }
         }
+    }
+}
+
+
+
+#[test]
+fn test_join_envia_state() {
+    let mut ms = Microservicio::nuevo();
+    let canal = "doc_prueba";
+    let usuario = "user123";
+
+    // Simular recibir un mensaje JOIN
+    let mensaje = format!("JOIN|{}", usuario);
+    ms.interpretar_mensaje(canal, &mensaje);
+
+    // Verificar que el documento fue creado
+    assert!(ms.cliente.documentos.contains_key(canal));
+
+    let doc = ms.cliente.documentos.get(canal).unwrap();
+    assert!(doc.usuarios.contains(usuario));
+
+    // Verificar contenido del documento
+    match &doc.contenido {
+        Element::RedisString(s) => assert!(s.is_empty()),
+        _ => panic!("Esperado RedisString vacío"),
     }
 }

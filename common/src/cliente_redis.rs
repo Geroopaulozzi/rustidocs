@@ -135,3 +135,66 @@ impl Documento {
         matches!(self.contenido, Element::List(_))
     }
 }
+
+#[test]
+fn test_nuevo_cliente_esta_vacio() {
+    let cliente = ClienteRedis::nuevo();
+    assert!(cliente.documentos.is_empty());
+    assert!(cliente.nodos.is_empty());
+}
+
+#[test]
+fn test_suscribirse_a_documento_crea_documento() {
+    let mut cliente = ClienteRedis::nuevo();
+    let canal = "doc1";
+    cliente.suscribirse_a_documento(canal);
+
+    assert!(cliente.documentos.contains_key(canal));
+    let doc = cliente.documentos.get(canal).unwrap();
+    assert_eq!(doc.nombre, canal);
+    assert_eq!(doc.usuarios.len(), 0);
+    match &doc.contenido {
+        Element::RedisString(s) => assert!(s.is_empty()),
+        _ => panic!("Contenido no es RedisString vacío"),
+    }
+}
+
+#[test]
+fn test_actualizar_contenido_total() {
+    let mut cliente = ClienteRedis::nuevo();
+    let canal = "doc1";
+    cliente.suscribirse_a_documento(canal);
+    cliente.actualizar_contenido(canal, "hola mundo");
+
+    let doc = cliente.documentos.get(canal).unwrap();
+    match &doc.contenido {
+        Element::RedisString(s) => assert_eq!(s, "hola mundo"),
+        _ => panic!("Contenido no es RedisString"),
+    }
+}
+
+#[test]
+fn test_actualizar_contenido_parcial() {
+    let mut cliente = ClienteRedis::nuevo();
+    let canal = "doc1";
+    cliente.suscribirse_a_documento(canal);
+    cliente.actualizar_contenido(canal, "hola mundo");
+    cliente.actualizar_contenido_parcial(canal, 5, 10, "Rust");
+
+    let doc = cliente.documentos.get(canal).unwrap();
+    match &doc.contenido {
+        Element::RedisString(s) => assert_eq!(s, "hola Rust"),
+        _ => panic!("Contenido no es RedisString"),
+    }
+}
+
+#[test]
+fn test_agregar_usuario() {
+    let mut cliente = ClienteRedis::nuevo();
+    let canal = "doc1";
+    cliente.suscribirse_a_documento(canal);
+    cliente.agregar_usuario(canal, "user1");
+
+    let doc = cliente.documentos.get(canal).unwrap();
+    assert!(doc.usuarios.contains("user1"));
+}
