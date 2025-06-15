@@ -1,109 +1,81 @@
-//! Interfaz gráfica del cliente Redis usando `egui` y `eframe`.
-//!
-//! Este módulo define el layout de la interfaz, conexión al servidor y la interacción del usuario
-//! con el cliente (entrada de comandos, log, y canales Pub/Sub).
+use eframe::egui;
+use crate::app::{RedisApp, Vista};
+use common::element::Element;
 
-use eframe::{Frame, egui};
-use std::io::Write;
-use std::net::TcpStream;
-use std::sync::{Arc, Mutex};
 
-use common::serializer::serialize_element;
+pub fn render_ui(app: &mut RedisApp, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    egui::CentralPanel::default().show(ctx, |ui| match app.vista {
+        Vista::Selector => {
+            ui.heading("Cliente Redis - Selección de Documento");
 
-use crate::app::RedisApp;
-use crate::utils;
+            if !app.conectado {
+                ui.label("Conectar al servidor disponible:");
+                if ui.button("🔌 Conectar a 127.0.0.1:6379").clicked() {
+                    app.conectar();
+                }
 
-/// Renderiza la interfaz principal del cliente.
-///
-/// - Permite conectarse a un servidor Redis TCP.
-/// - Envía comandos escritos manualmente.
-/// - Muestra logs globales y mensajes Pub/Sub por canal.
-///
-/// # Argumentos
-/// * `app` - Estado compartido del cliente.
-/// * `ctx` - Contexto de `egui`.
-/// * `_frame` - Frame actual (no se utiliza).
-pub fn render_ui(app: &mut RedisApp, ctx: &egui::Context, _frame: &mut Frame) {
-    egui::CentralPanel::default().show(ctx, |ui| {
-        ui.heading("Cliente Redis");
+                if let Some(error) = &app.mensaje_error {
+                    ui.colored_label(egui::Color32::RED, error);
+                }
+                return;
+            }
 
-        // Conexión
-        if !app.connected {
             ui.horizontal(|ui| {
-                ui.label("Host:");
-                ui.text_edit_singleline(&mut app.address);
-                ui.label("Puerto:");
-                ui.text_edit_singleline(&mut app.port);
-                if ui.button("Conectar").clicked() {
-                    let endpoint = format!("{}:{}", app.address, app.port);
-                    match TcpStream::connect(&endpoint) {
-                        Ok(stream) => {
-                            stream.set_nonblocking(true).unwrap();
-                            app.stream = Some(Arc::new(Mutex::new(stream)));
-                            app.global_log
-                                .lock()
-                                .unwrap()
-                                .push_str(&format!("[INFO] Conectado a {}\n", endpoint));
-                        }
-                        Err(e) => {
-                            app.global_log
-                                .lock()
-                                .unwrap()
-                                .push_str(&format!("[ERROR] {}\n", e));
-                        }
-                    }
+                ui.label("Nombre del nuevo documento:");
+                ui.text_edit_singleline(&mut app.campo_doc);
+
+                if ui.button("📄 Crear").clicked() {
+                    app.crear_documento();
                 }
             });
-        } else {
-            ui.label(format!("Conectado a {}:{}", app.address, app.port));
+
+            // Documentos existentes (esto requiere que los nodos los informen)
+            ui.separator();
+            ui.label("Documentos disponibles (por ahora vacíos):");
+
+            // Más adelante, podrías llenar esto con un comando LIST
+
+            if let Some(error) = &app.mensaje_error {
+                ui.colored_label(egui::Color32::RED, error);
+            }
         }
 
-        ui.separator();
+        Vista::Editor => {
+            ui.heading("Editor de Documento");
 
-        // Entrada de comando manual
-        ui.horizontal(|ui| {
-            ui.label("Comando:");
-            ui.text_edit_singleline(&mut app.input);
-            if ui.button("Enviar").clicked() {
-                if let Some(stream_arc) = &app.stream {
-                    let elem = utils::parse_input_to_element(&app.input);
-                    let msg = serialize_element(&elem);
-                    let _ = stream_arc.lock().unwrap().write_all(msg.as_bytes());
-                    app.input.clear();
+            ui.horizontal(|ui| {
+                ui.label("Usuario:");
+                ui.monospace(&app.usuario);
+                ui.label("Documento:");
+                if let Some(canal) = &app.canal_actual {
+                    ui.monospace(canal);
                 }
-            }
-        });
-
-        ui.separator();
-
-        // Log global colapsable
-        egui::CollapsingHeader::new("Log global")
-            .default_open(false)
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(150.0)
-                    .show(ui, |ui| {
-                        let log = app.global_log.lock().unwrap();
-                        ui.label(log.as_str());
-                    });
             });
 
-        ui.separator();
+            ui.separator();
+            let contenido = app.obtener_contenido_actual();
+            let mut nuevo_contenido = contenido.clone();
 
-        // Canales Pub/Sub
-        let chans = app.channels.lock().unwrap();
-        for (chan, msgs) in chans.iter() {
-            egui::CollapsingHeader::new(format!("Canal: {}", chan))
-                .default_open(true)
-                .show(ui, |ui| {
-                    egui::ScrollArea::vertical()
-                        .max_height(200.0)
-                        .show(ui, |ui| {
-                            for m in msgs {
-                                ui.label(m);
-                            }
-                        });
-                });
+            if ui.text_edit_multiline(&mut nuevo_contenido).changed() {
+                let (inicio, fin) = diferencia_indices(&contenido, &nuevo_contenido);
+                let reemplazo = &nuevo_contenido[inicio..fin];
+                app.enviar_edicion(inicio, fin, reemplazo);
+            }
+
+            ui.separator();
+            ui.label("Usuarios conectados:");
+            for u in app.obtener_usuarios() {
+                ui.monospace(format!("{} ", u));
+            }
         }
     });
+}
+
+fn diferencia_indices(a: &str, b: &str) -> (usize, usize) {
+    let start = a.chars()
+        .zip(b.chars())
+        .position(|(ac, bc)| ac != bc)
+        .unwrap_or_else(|| a.len().min(b.len()));
+    let end = b.len().max(a.len());
+    (start, end)
 }

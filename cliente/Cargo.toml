@@ -8,3 +8,5 @@ common = {path= "../common"}
 servidor = {path= "../servidor"}
 eframe = "0.25"
 
+rand = "0.8"
+

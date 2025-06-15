@@ -1,62 +1,103 @@
-//! Módulo principal de estado de la aplicación cliente Redis.
-//!
-//! Contiene la estructura `RedisApp` que mantiene el estado de conexión,
-//! logs, input del usuario y suscripciones a canales. Implementa `eframe::App`
-//! para renderizar la interfaz gráfica con `egui`.
+use common::cliente_redis::ClienteRedis;
+use rand::{distributions::Alphanumeric, Rng};
+use common::element::Element;
 
-use eframe::{App, Frame, egui};
-use std::{
-    collections::HashMap,
-    net::TcpStream,
-    sync::{Arc, Mutex},
-};
 
-use crate::{network, ui};
-
-/// Estructura que representa el estado de la aplicación cliente Redis.
-pub struct RedisApp {
-    /// Dirección IP del servidor Redis.
-    pub address: String,
-    /// Puerto del servidor Redis.
-    pub port: String,
-    /// Comando actual ingresado por el usuario.
-    pub input: String,
-    /// Log global compartido entre hilos.
-    pub global_log: Arc<Mutex<String>>,
-    /// Indica si el cliente está conectado al servidor.
-    pub connected: bool,
-    /// Stream TCP hacia el servidor Redis.
-    pub stream: Option<Arc<Mutex<TcpStream>>>,
-    /// Suscripciones activas: canal → mensajes.
-    pub channels: Arc<Mutex<HashMap<String, Vec<String>>>>,
+pub enum Vista {
+    Selector,
+    Editor,
 }
 
-impl Default for RedisApp {
-    fn default() -> Self {
+pub struct RedisApp {
+    pub conectado: bool,
+    pub cliente: ClienteRedis,
+    pub usuario: String,
+    pub campo_doc: String,
+    pub vista: Vista,
+    pub mensaje_error: Option<String>,
+    pub canal_actual: Option<String>,
+}
+
+impl RedisApp {
+    pub fn new() -> Self {
+        let usuario_id: String = format!(
+            "usr_{}",
+            rand::thread_rng()
+                .sample_iter(&Alphanumeric)
+                .take(6)
+                .map(char::from)
+                .collect::<String>()
+        );
+
         Self {
-            address: "127.0.0.1".into(),
-            port: "6381".into(),
-            input: String::new(),
-            global_log: Arc::new(Mutex::new(String::new())),
-            connected: false,
-            stream: None,
-            channels: Arc::new(Mutex::new(HashMap::new())),
+            conectado: false,
+            cliente: ClienteRedis::nuevo(),
+            usuario: usuario_id,
+            campo_doc: String::new(),
+            vista: Vista::Selector,
+            mensaje_error: None,
+            canal_actual: None,
         }
     }
-}
 
-impl App for RedisApp {
-    /// Método principal que actualiza la aplicación por frame.
-    ///
-    /// Si hay un `stream` pero aún no se ha iniciado la lectura, lanza un hilo
-    /// que escucha mensajes del servidor y actualiza el log o los canales.
-    fn update(&mut self, ctx: &egui::Context, frame: &mut Frame) {
-        if !self.connected && self.stream.is_some() {
-            let stream = self.stream.as_ref().unwrap().clone();
-            network::start_reader_thread(stream, self.global_log.clone(), self.channels.clone());
-            self.connected = true;
+    pub fn conectar(&mut self) {
+        match self.cliente.conectar_a_nodo("nodo1", "127.0.0.1:6379") {
+            Ok(_) => {
+                self.conectado = true;
+                self.mensaje_error = None;
+            }
+            Err(e) => {
+                self.mensaje_error = Some(format!("Error de conexión: {}", e));
+            }
+        }
+    }
+
+    pub fn crear_documento(&mut self) {
+        let canal = self.campo_doc.trim();
+        if canal.is_empty() {
+            self.mensaje_error = Some("El nombre del documento no puede estar vacío.".into());
+            return;
         }
 
-        ui::render_ui(self, ctx, frame);
+        self.cliente.suscribirse("nodo1", canal);
+        self.cliente.suscribirse_a_documento(canal);
+        self.cliente.agregar_usuario(canal, &self.usuario);
+        self.vista = Vista::Editor;
+        self.canal_actual = Some(canal.to_string());
+    }
+
+    pub fn unirse_a_documento(&mut self, canal: &str) {
+        self.cliente.suscribirse("nodo1", canal);
+        self.cliente.suscribirse_a_documento(canal);
+        self.cliente.agregar_usuario(canal, &self.usuario);
+        self.vista = Vista::Editor;
+        self.canal_actual = Some(canal.to_string());
+    }
+
+    pub fn enviar_edicion(&mut self, inicio: usize, fin: usize, nuevo: &str) {
+        if let Some(canal) = &self.canal_actual {
+            self.cliente
+                .actualizar_contenido_parcial(canal, inicio, fin, nuevo);
+        }
+    }
+
+    pub fn obtener_contenido_actual(&self) -> String {
+        if let Some(canal) = &self.canal_actual {
+            if let Some(doc) = self.cliente.obtener_estado(canal) {
+                if let Element::RedisString(s) = &doc.contenido {
+                    return s.clone();
+                }
+            }
+        }
+        String::new()
+    }
+
+    pub fn obtener_usuarios(&self) -> Vec<String> {
+        if let Some(canal) = &self.canal_actual {
+            if let Some(doc) = self.cliente.obtener_estado(canal) {
+                return doc.usuarios.iter().cloned().collect();
+            }
+        }
+        vec![]
     }
 }
