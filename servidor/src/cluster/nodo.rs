@@ -1,10 +1,13 @@
 use crate::cluster::nodo_info::NodoInfo;
-use crate::infrastructure::Infrastructure;
-use crate::infrastructure::Infrastructure;
 use crate::redis_commands::pubsub::PubSubRegistry;
+use crate::infrastructure::Infrastructure;
+use crc16::*;
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::Arc;
+
+use common::element::Element;
+
 #[derive(Clone)]
 pub struct Nodo {
     pub info: NodoInfo,
@@ -12,7 +15,7 @@ pub struct Nodo {
     pub db: Arc<RwLock<Infrastructure>>,
     pub tabla_nodos: HashMap<String, NodoInfo>,
     pub votos_recibidos: HashMap<String, HashSet<String>>,
-    
+    pub pubsub_registry: Arc<PubSubRegistry>,
 }
 
 impl Nodo {
@@ -29,7 +32,7 @@ impl Nodo {
             db: Arc::new(RwLock::new(Infrastructure::new())),
             tabla_nodos: HashMap::new(),
             votos_recibidos: HashMap::new(),
-            pfail_reportados: HashSet::new(),
+            pubsub_registry: Arc::new(PubSubRegistry::new()),
             pubsub_registry: Arc::new(PubSubRegistry::new()),
         }
     }
@@ -51,12 +54,12 @@ impl Nodo {
     // ) -> String {
     //     let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
 
-    //     if !self.slots.contains(&(slot)) {
-    //         return format!(
-    //             "-MOVED {} {}:{}",
-    //             slot, self.info.ip, self.info.puerto_clientes
-    //         );
-    //     }
+        if !self.slots.contains(&(slot as u16)) {
+            return format!(
+                "-MOVED {} {}:{}",
+                slot, self.info.ip, self.info.puerto_clientes
+            );
+        }
 
     //     match comando {
     //         "GET" => {
@@ -98,8 +101,9 @@ fn test_slots_se_asignan_correctamente() {
     let puerto = 7000;
     let slots = vec![0, 1, 2];
 
-//     let mut nodo = Nodo::new(&id, ip, puerto, puerto + 10000, true);
-//     nodo.slots = slots.clone();
+    let mut nodo = Nodo::new(&id, ip, puerto, puerto + 10000, true);
+    nodo.slots = slots.clone();
+    nodo.slots = slots.clone();
 
 //     assert_eq!(nodo.info.id, id);
 //     assert_eq!(nodo.slots, slots);

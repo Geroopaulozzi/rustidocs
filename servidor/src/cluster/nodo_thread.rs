@@ -7,6 +7,8 @@ use rand::seq::SliceRandom;
 use std::sync::{Arc, Mutex, mpsc::Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
+use crate::cluster::nodo_server::iniciar_tcp_server;
+use std::thread;
 
 const TIMEOUT_MS: u128 = 3000;
 const INTERVALO_GOSSIP_MS: u64 = 150;
@@ -17,24 +19,16 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>,  bus: Arc<Mutex<B
 
     {
         let nodo_clonado = Arc::clone(&nodo);
-        // Obtenemos el puerto de forma segura
-        let puerto = if let Ok(nodo_guard) = nodo_clonado.lock() {
-            nodo_guard.info.puerto_clientes
-        } else {
-            eprintln!("Error: no se pudo obtener el lock de Nodo para obtener el puerto");
-            return;
-        };
+        let bus_clonado = bus.clone_bus();
+        let puerto = nodo_clonado.lock().unwrap().info.puerto_clientes;
 
-        // Obtenemos el pubsub_registry de forma segura
-        let registry_clonado = if let Ok(nodo_guard) = nodo_clonado.lock() {
+        let registry_clonado = {
+            let nodo_guard = nodo_clonado.lock().unwrap();
             Arc::clone(&nodo_guard.pubsub_registry)
-        } else {
-            eprintln!("Error: no se pudo obtener el lock de Nodo para obtener pubsub_registry");
-            return;
         };
 
         thread::spawn(move || {
-            iniciar_tcp_server(nodo_clonado, puerto, registry_clonado);
+            iniciar_tcp_server(nodo_clonado, puerto, bus_clonado, registry_clonado);
         });
     }
 
@@ -46,7 +40,8 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>,  bus: Arc<Mutex<B
     }
 }
 
-fn procesar_mensajes(nodo: &Arc<Mutex<Nodo>>, rx: &Receiver<Mensaje>, bus: &Arc<Mutex<Bus>>) {
+
+fn procesar_mensajes(nodo: &Arc<Mutex<Nodo>>, rx: &Receiver<Mensaje>, bus: &mut Bus) {
     while let Ok(msg) = rx.try_recv() {
         match msg {
             Mensaje::Meet(info) => manejar_meet(nodo, info),
