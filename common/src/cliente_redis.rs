@@ -3,24 +3,25 @@ use std::io::Result;
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
+use crate::element::Element;
+use crate::serializer::serialize_element;
+use std::io::Write;
+
 
 #[derive(Clone)]
 pub struct ClienteRedis {
     pub documentos: HashMap<String, Documento>,
     pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,
 }
+
 #[derive(Clone)]
 pub struct Documento {
     pub nombre: String,
-    pub contenido: ContenidoDocumento,
+    pub contenido: Element,              
     pub usuarios: HashSet<String>,
     pub ultima_actualizacion: SystemTime,
 }
-#[derive(Clone)]
-pub enum ContenidoDocumento {
-    Texto(String),
-    Planilla(Vec<Vec<String>>),
-}
+
 pub struct ConexionNodo {
     pub id: String,
     pub direccion: String,
@@ -48,6 +49,23 @@ impl ClienteRedis {
         Ok(())
     }
 
+    pub fn suscribirse(&mut self, nodo_id: &str, canal: &str) {
+        let sub_cmd = Element::List(vec![
+            Element::RedisString("SUBSCRIBE".into()),
+            Element::RedisString(canal.into()),
+        ]);
+        let serialized = serialize_element(&sub_cmd);
+        println!("[DEBUG] Enviando SUBSCRIBE:\n{}", serialized);
+
+        if let Some(nodo_arc) = self.nodos.get(nodo_id) {
+            if let Ok(mut nodo) = nodo_arc.lock() {
+                if let Some(stream) = nodo.stream.as_mut() {
+                    let _ = stream.write_all(serialized.as_bytes());
+                }
+            }
+        }
+    }
+
     pub fn suscribirse_a_documento(&mut self, canal: &str) {
         self.documentos
             .entry(canal.to_string())
@@ -59,21 +77,26 @@ impl ClienteRedis {
         Ok(())
     }
 
-    pub fn manejar_mensaje(&mut self, canal: &str, mensaje: &str) {
-        if mensaje.starts_with("JOIN|") {
-            let usuario = mensaje.trim_start_matches("JOIN|");
-            self.agregar_usuario(canal, usuario);
-        } else if mensaje.starts_with("EDIT|") {
-            let nuevo = mensaje.trim_start_matches("EDIT|");
-            self.actualizar_contenido(canal, nuevo);
-        } else if mensaje.starts_with("STATE|") {
-            println!("[INFO] Estado recibido por {}: {}", canal, mensaje);
-        }
-    }
-
     pub fn actualizar_contenido(&mut self, canal: &str, nuevo_contenido: &str) {
         if let Some(doc) = self.documentos.get_mut(canal) {
             doc.actualizar_contenido(nuevo_contenido);
+        }
+    }
+
+    pub fn actualizar_contenido_parcial(&mut self, canal: &str, inicio: usize, fin: usize, nuevo: &str) {
+        if let Some(doc) = self.documentos.get_mut(canal) {
+            if let Element::RedisString(ref mut actual) = doc.contenido {
+                if inicio <= actual.len() && fin <= actual.len() && inicio <= fin {
+                    actual.replace_range(inicio..fin, nuevo);
+                    doc.ultima_actualizacion = SystemTime::now();
+                }
+            }
+        }
+    }
+
+    pub fn reemplazar_contenido(&mut self, canal: &str, nuevo: &str) {
+        if let Some(doc) = self.documentos.get_mut(canal) {
+            doc.actualizar_contenido(nuevo);
         }
     }
 
@@ -92,19 +115,23 @@ impl Documento {
     pub fn nuevo(nombre: &str) -> Self {
         Self {
             nombre: nombre.to_string(),
-            contenido: ContenidoDocumento::Texto(String::new()),
+            contenido: Element::RedisString(String::new()), // Por defecto: texto
             usuarios: HashSet::new(),
-            ultima_actualizacion: SystemTime::now(),
+            ultima_actualizacion: SystemTime::UNIX_EPOCH,
         }
     }
 
     pub fn actualizar_contenido(&mut self, nuevo: &str) {
-        self.contenido = ContenidoDocumento::Texto(nuevo.to_string());
+        self.contenido = Element::RedisString(nuevo.to_string());
         self.ultima_actualizacion = SystemTime::now();
     }
 
     pub fn agregar_usuario(&mut self, usuario: &str) {
         self.usuarios.insert(usuario.to_string());
         self.ultima_actualizacion = SystemTime::now();
+    }
+
+    pub fn es_planilla(&self) -> bool {
+        matches!(self.contenido, Element::List(_))
     }
 }
