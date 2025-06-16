@@ -16,6 +16,7 @@ pub struct Nodo {
     pub slots: Vec<u16>,
     pub tabla_nodos: HashMap<String, NodoInfo>,
     pub votos_recibidos: HashMap<String, HashSet<String>>,
+    
 }
 
 impl Nodo {
