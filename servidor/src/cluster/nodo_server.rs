@@ -1,25 +1,23 @@
-use crate::cluster::bus::Bus;
 use crate::cluster::nodo::Nodo;
-use crate::redis_commands::{get_command_handler};
-use crate::redis_commands::pubsub::{get_pubsub_handler, PubSubContext, PubSubRegistry};
+use crate::redis_commands::get_command_handler;
+use crate::redis_commands::pubsub::{PubSubContext, PubSubRegistry, get_pubsub_handler};
+use common::element::Element;
 use common::parser::parse_element;
 use common::serializer::serialize_element;
-use common::element::Element;
 use crc16::{State, XMODEM};
 
-use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex, RwLock, mpsc, atomic::{AtomicUsize, Ordering}};
-use std::thread;
 use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{
+    Arc, Mutex, RwLock,
+    atomic::{AtomicUsize, Ordering},
+    mpsc,
+};
+use std::thread;
 
 type GlobalPubSubMessage = (String, String);
 
-pub fn iniciar_tcp_server(
-    nodo: Arc<Mutex<Nodo>>, 
-    puerto: u16, 
-    bus: Arc<Mutex<Bus>>, 
-    registry: Arc<PubSubRegistry>
-) {
+pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<PubSubRegistry>) {
     let addr = format!("0.0.0.0:{}", puerto);
     let listener = match TcpListener::bind(&addr) {
         Ok(l) => l,
@@ -49,18 +47,16 @@ pub fn iniciar_tcp_server(
                 let client_id = counter.fetch_add(1, Ordering::Relaxed);
 
                 let nodo_clonado = Arc::clone(&nodo);
-                let bus_clonado = Arc::clone(&bus); // Simplemente clonamos el Arc
                 let registry_clonado = Arc::clone(&registry);
                 let pub_tx_clonado = global_pub_tx.clone();
 
                 thread::spawn(move || {
                     manejar_cliente(
-                        stream, 
-                        nodo_clonado, 
-                        bus_clonado, 
-                        registry_clonado, 
-                        pub_tx_clonado, 
-                        client_id
+                        stream,
+                        nodo_clonado,
+                        registry_clonado,
+                        pub_tx_clonado,
+                        client_id,
                     );
                 });
             }
@@ -69,14 +65,12 @@ pub fn iniciar_tcp_server(
     }
 }
 
-
 fn manejar_cliente(
     mut stream: TcpStream,
     nodo: Arc<Mutex<Nodo>>,
-    bus: Arc<Mutex<Bus>>,
     registry: Arc<PubSubRegistry>,
     global_pub_tx: mpsc::Sender<GlobalPubSubMessage>,
-    client_id: usize
+    client_id: usize,
 ) {
     let (write_tx, write_rx) = mpsc::channel::<String>();
     let mut my_channels = Vec::new();
@@ -110,7 +104,7 @@ fn manejar_cliente(
                 buffer.extend_from_slice(&tmp[..n]);
                 while let Ok(Some(elem)) = parse_element(&mut buffer) {
                     let cmd = match &elem {
-                        Element::List(items) => match &items.get(0) {
+                        Element::List(items) => match &items.first() {
                             Some(Element::RedisString(s)) => s.to_uppercase(),
                             _ => "".to_string(),
                         },
@@ -136,13 +130,16 @@ fn manejar_cliente(
                         let (clave, slot_mio) = extraer_slot(&elem, &nodo);
                         if !slot_mio {
                             generar_moved(&nodo, &clave)
+                        } else if let Ok(n) = nodo.lock() {
+                            cmd_handler(
+                                &elem,
+                                Arc::new(RwLock::new(n.db.clone())),
+                                dummy_logger(),
+                                client_id,
+                            )
                         } else {
-                            if let Ok(n) = nodo.lock() {
-                                cmd_handler(&elem, Arc::new(RwLock::new(n.db.clone())), dummy_logger(), client_id)
-                            } else {
-                                eprintln!("Error obteniendo lock de nodo en command handler");
-                                Element::ErrorType("INTERNAL ERROR".into())
-                            }
+                            eprintln!("Error obteniendo lock de nodo en command handler");
+                            Element::ErrorType("INTERNAL ERROR".into())
                         }
                     } else {
                         Element::ErrorType("ERR unknown command".into())
@@ -162,14 +159,13 @@ fn manejar_cliente(
     }
 }
 
-
 fn extraer_slot(elem: &Element, nodo: &Arc<Mutex<Nodo>>) -> (String, bool) {
     if let Element::List(items) = elem {
         if items.len() >= 2 {
             if let Element::RedisString(clave) = &items[1] {
                 let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
                 let nodo_guard = nodo.lock().unwrap();
-                return (clave.clone(), nodo_guard.slots.contains(&(slot as u16)));
+                return (clave.clone(), nodo_guard.slots.contains(&(slot)));
             }
         }
     }
@@ -181,9 +177,7 @@ fn generar_moved(nodo: &Arc<Mutex<Nodo>>, clave: &str) -> Element {
     let nodo_guard = nodo.lock().unwrap();
     Element::ErrorType(format!(
         "MOVED {} {}:{}",
-        slot,
-        nodo_guard.info.ip,
-        nodo_guard.info.puerto_clientes
+        slot, nodo_guard.info.ip, nodo_guard.info.puerto_clientes
     ))
 }
 

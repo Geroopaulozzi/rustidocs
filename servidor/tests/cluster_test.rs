@@ -1,20 +1,13 @@
-use servidor::cluster::bus::{Bus, Mensaje};
-use servidor::cluster::nodo::Nodo;
-use servidor::cluster::nodo_info::NodoInfo;
-use servidor::cluster::nodo_thread::run_nodo;
 use servidor::cluster::redis_cluster::inicializar_cluster_con_bus;
-use std::collections::HashSet;
-use std::net::IpAddr;
-use std::str::FromStr;
-use std::sync::{Arc, Mutex, mpsc};
+// use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use crc16::*;
+// use crc16::*;
 
 #[test]
 fn test_estado_gossip_despues_de_15_segundos() {
-    let (_bus, nodos) = inicializar_cluster_con_bus(3);  // Suponiendo 3 nodos
+    let (_bus, nodos) = inicializar_cluster_con_bus(3); // Suponiendo 3 nodos
 
     println!("Cluster inicializado, esperando 5 segundos para gossip...");
     thread::sleep(Duration::from_secs(5));
@@ -51,7 +44,6 @@ fn test_estado_gossip_despues_de_15_segundos() {
 
     println!("Test completado después de 5 segundos.");
 }
-
 
 // #[test]
 // fn test_slots_distribuidos_correctamente() {
