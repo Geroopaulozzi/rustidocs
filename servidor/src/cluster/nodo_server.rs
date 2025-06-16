@@ -29,7 +29,6 @@ pub fn iniciar_tcp_server(
 
     start_pubsub_dispatcher(Arc::clone(&registry), global_pub_rx);
 
-    // ✅ Contador de clientes
     let counter = Arc::new(AtomicUsize::new(1));
 
     let archivo = format!("{}_ultimo.bkp", nodo_id);
