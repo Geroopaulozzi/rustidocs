@@ -1,15 +1,16 @@
-use crate::cluster::backup::{iniciar_backup_periodico, restaurar_backup_desde_archivo};
-use crate::cluster::new_command_handler::new_command_handler;
 use crate::cluster::nodo::Nodo;
+use crate::redis_commands::get_command_handler;
 use crate::redis_commands::pubsub::{PubSubContext, PubSubRegistry, get_pubsub_handler};
 use common::element::Element;
 use common::parser::parse_element;
 use common::serializer::serialize_element;
+use crc16::{State, XMODEM};
 
+use std::io::{Read, Write};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, RwLock,
     atomic::{AtomicUsize, Ordering},
     mpsc,
 };
@@ -17,6 +18,7 @@ use std::thread;
 
 type GlobalPubSubMessage = (String, String);
 
+pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<PubSubRegistry>) {
 pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<PubSubRegistry>) {
     let addr = format!("0.0.0.0:{}", puerto);
     let listener = match TcpListener::bind(&addr) {
@@ -77,6 +79,11 @@ pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<Pub
                         registry_clonado,
                         pub_tx_clonado,
                         client_id,
+                        stream,
+                        nodo_clonado,
+                        registry_clonado,
+                        pub_tx_clonado,
+                        client_id,
                     );
                 });
             }
@@ -90,6 +97,7 @@ fn manejar_cliente(
     nodo: Arc<Mutex<Nodo>>,
     registry: Arc<PubSubRegistry>,
     global_pub_tx: mpsc::Sender<GlobalPubSubMessage>,
+    client_id: usize,
     client_id: usize,
 ) {
     let (write_tx, write_rx) = mpsc::channel::<String>();
@@ -125,6 +133,7 @@ fn manejar_cliente(
                 while let Ok(Some(elem)) = parse_element(&mut buffer) {
                     let cmd = match &elem {
                         Element::List(items) => match &items.first() {
+                        Element::List(items) => match &items.first() {
                             Some(Element::RedisString(s)) => s.to_uppercase(),
                             _ => "".to_string(),
                         },
@@ -146,6 +155,21 @@ fn manejar_cliente(
                             eprintln!("Error obteniendo lock de nodo en pubsub handler");
                             Element::ErrorType("INTERNAL ERROR".into())
                         }
+                    } else if let Some(cmd_handler) = get_command_handler(cmd.clone()) {
+                        let (clave, slot_mio) = extraer_slot(&elem, &nodo);
+                        if !slot_mio {
+                            generar_moved(&nodo, &clave)
+                        } else if let Ok(n) = nodo.lock() {
+                            cmd_handler(
+                                &elem,
+                                Arc::new(RwLock::new(n.db.clone())),
+                                dummy_logger(),
+                                client_id,
+                            )
+                        } else {
+                            eprintln!("Error obteniendo lock de nodo en command handler");
+                            Element::ErrorType("INTERNAL ERROR".into())
+                        }
                     } else {
                         new_command_handler(&elem, &nodo)
                     };
@@ -164,27 +188,27 @@ fn manejar_cliente(
     }
 }
 
-// fn extraer_slot(elem: &Element, nodo: &Arc<Mutex<Nodo>>) -> (String, bool) {
-//     if let Element::List(items) = elem {
-//         if items.len() >= 2 {
-//             if let Element::RedisString(clave) = &items[1] {
-//                 let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
-//                 let nodo_guard = nodo.lock().unwrap();
-//                 return (clave.clone(), nodo_guard.slots.contains(&(slot)));
-//             }
-//         }
-//     }
-//     ("".to_string(), true)
-// }
+fn extraer_slot(elem: &Element, nodo: &Arc<Mutex<Nodo>>) -> (String, bool) {
+    if let Element::List(items) = elem {
+        if items.len() >= 2 {
+            if let Element::RedisString(clave) = &items[1] {
+                let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
+                let nodo_guard = nodo.lock().unwrap();
+                return (clave.clone(), nodo_guard.slots.contains(&(slot)));
+            }
+        }
+    }
+    ("".to_string(), true)
+}
 
-// fn generar_moved(nodo: &Arc<Mutex<Nodo>>, clave: &str) -> Element {
-//     let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
-//     let nodo_guard = nodo.lock().unwrap();
-//     Element::ErrorType(format!(
-//         "MOVED {} {}:{}",
-//         slot, nodo_guard.info.ip, nodo_guard.info.puerto_clientes
-//     ))
-// }
+fn generar_moved(nodo: &Arc<Mutex<Nodo>>, clave: &str) -> Element {
+    let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
+    let nodo_guard = nodo.lock().unwrap();
+    Element::ErrorType(format!(
+        "MOVED {} {}:{}",
+        slot, nodo_guard.info.ip, nodo_guard.info.puerto_clientes
+    ))
+}
 
 fn start_pubsub_dispatcher(registry: Arc<PubSubRegistry>, rx: mpsc::Receiver<GlobalPubSubMessage>) {
     thread::spawn(move || {

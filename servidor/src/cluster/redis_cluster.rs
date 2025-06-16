@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-pub fn inicializar_cluster_con_bus(cant_masters: usize) -> (Arc<Mutex<Bus>>, Vec<Arc<Mutex<Nodo>>>) {
+pub fn inicializar_cluster_con_bus(
+    cant_masters: usize,
+) -> (Arc<Mutex<Bus>>, Vec<Arc<Mutex<Nodo>>>) {
     let bus = Arc::new(Mutex::new(Bus::new()));
     let mut nodos = Vec::new();
     let mut nodos_info = Vec::new();
@@ -56,7 +58,10 @@ fn crear_master_con_replicas(
     if let Ok(mut bus_guard) = bus.lock() {
         bus_guard.registrar_nodo(&master_id, tx);
     } else {
-        eprintln!("Error: no se pudo obtener lock del Bus al registrar el master {}", master_id);
+        eprintln!(
+            "Error: no se pudo obtener lock del Bus al registrar el master {}",
+            master_id
+        );
         return;
     }
 
@@ -84,7 +89,10 @@ fn crear_master_con_replicas(
         if let Ok(mut bus_guard) = bus.lock() {
             bus_guard.registrar_nodo(&replica_id, tx_r);
         } else {
-            eprintln!("Error: no se pudo obtener lock del Bus al registrar la réplica {}", replica_id);
+            eprintln!(
+                "Error: no se pudo obtener lock del Bus al registrar la réplica {}",
+                replica_id
+            );
             continue;
         }
 
