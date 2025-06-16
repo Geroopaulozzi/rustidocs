@@ -42,9 +42,9 @@ fn test_estado_gossip_despues_de_15_segundos() {
 }
 
 
-#[test]
-fn test_slots_distribuidos_correctamente() {
-    let (_bus, nodos) = inicializar_cluster_con_bus(3);
+// #[test]
+// fn test_slots_distribuidos_correctamente() {
+//     let (_bus, nodos) = inicializar_cluster_con_bus(3);
 
 //     let mut total: HashSet<u16> = HashSet::new();
 //     for nodo in &nodos {

@@ -8,9 +8,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-pub fn inicializar_cluster_con_bus(
-    cant_masters: usize,
-) -> (Arc<Mutex<Bus>>, Vec<Arc<Mutex<Nodo>>>) {
+pub fn inicializar_cluster_con_bus(cant_masters: usize) -> (Arc<Mutex<Bus>>, Vec<Arc<Mutex<Nodo>>>) {
     let bus = Arc::new(Mutex::new(Bus::new()));
     let mut nodos = Vec::new();
     let mut nodos_info = Vec::new();
@@ -20,6 +18,7 @@ pub fn inicializar_cluster_con_bus(
 
     for _ in 0..cant_masters {
         crear_master_con_replicas(
+            &bus,
             &bus,
             &mut nodos,
             &mut nodos_info,
@@ -37,6 +36,7 @@ pub fn inicializar_cluster_con_bus(
 }
 
 fn crear_master_con_replicas(
+    bus: &Arc<Mutex<Bus>>,
     bus: &Arc<Mutex<Bus>>,
     nodos: &mut Vec<Arc<Mutex<Nodo>>>,
     nodos_info: &mut Vec<NodoInfo>,
@@ -58,16 +58,14 @@ fn crear_master_con_replicas(
     if let Ok(mut bus_guard) = bus.lock() {
         bus_guard.registrar_nodo(&master_id, tx);
     } else {
-        eprintln!(
-            "Error: no se pudo obtener lock del Bus al registrar el master {}",
-            master_id
-        );
+        eprintln!("Error: no se pudo obtener lock del Bus al registrar el master {}", master_id);
         return;
     }
 
     nodos.push(master.clone());
     nodos_info.push(master_info.clone());
 
+    let bus_clonado = Arc::clone(bus);
     let bus_clonado = Arc::clone(bus);
     thread::spawn(move || run_nodo(master, rx, bus_clonado));
 
@@ -89,16 +87,14 @@ fn crear_master_con_replicas(
         if let Ok(mut bus_guard) = bus.lock() {
             bus_guard.registrar_nodo(&replica_id, tx_r);
         } else {
-            eprintln!(
-                "Error: no se pudo obtener lock del Bus al registrar la réplica {}",
-                replica_id
-            );
+            eprintln!("Error: no se pudo obtener lock del Bus al registrar la réplica {}", replica_id);
             continue;
         }
 
         nodos.push(replica.clone());
         nodos_info.push(replica_info.clone());
 
+        let bus_clonado = Arc::clone(bus);
         let bus_clonado = Arc::clone(bus);
         thread::spawn(move || run_nodo(replica, rx_r, bus_clonado));
 
@@ -123,7 +119,24 @@ fn asignar_slots(nodos: &[Arc<Mutex<Nodo>>]) {
                 None
             }
         })
+        .filter_map(|n| {
+            if let Ok(guard) = n.lock() {
+                if guard.info.es_master {
+                    Some(n.clone())
+                } else {
+                    None
+                }
+            } else {
+                eprintln!("Error: no se pudo lockear un nodo al asignar slots");
+                None
+            }
+        })
         .collect();
+
+    if masters.is_empty() {
+        eprintln!("Error: no hay masters disponibles para asignar slots");
+        return;
+    }
 
     if masters.is_empty() {
         eprintln!("Error: no hay masters disponibles para asignar slots");
@@ -145,6 +158,12 @@ fn asignar_slots(nodos: &[Arc<Mutex<Nodo>>]) {
         } else {
             eprintln!("Error: no se pudo lockear el master al asignar slots");
         }
+
+        if let Ok(mut nodo) = nodo_arc.lock() {
+            nodo.set_slots((start as u16..end as u16).collect());
+        } else {
+            eprintln!("Error: no se pudo lockear el master al asignar slots");
+        }
     }
 }
 
@@ -157,8 +176,19 @@ fn enviar_meet_inicial(bus: &Arc<Mutex<Bus>>, nodos_info: &[NodoInfo]) {
                         eprintln!("Error enviando Meet a {}: {}", id, e);
                     }
                 }
+fn enviar_meet_inicial(bus: &Arc<Mutex<Bus>>, nodos_info: &[NodoInfo]) {
+    if let Ok(bus_guard) = bus.lock() {
+        for (id, tx) in &bus_guard.txs {
+            for info in nodos_info {
+                if &info.id != id {
+                    if let Err(e) = tx.send(Mensaje::Meet(info.clone())) {
+                        eprintln!("Error enviando Meet a {}: {}", id, e);
+                    }
+                }
             }
         }
+    } else {
+        eprintln!("Error: no se pudo obtener lock del Bus en enviar_meet_inicial");
     } else {
         eprintln!("Error: no se pudo obtener lock del Bus en enviar_meet_inicial");
     }
