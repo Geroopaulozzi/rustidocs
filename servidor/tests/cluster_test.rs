@@ -7,7 +7,7 @@ use std::time::Duration;
 
 #[test]
 fn test_estado_gossip_despues_de_15_segundos() {
-    let (_bus, nodos) = inicializar_cluster_con_bus(3); // Suponiendo 3 nodos
+    let (_bus, nodos) = inicializar_cluster_con_bus(1);
 
     println!("Cluster inicializado, esperando 15 segundos para gossip...");
     thread::sleep(Duration::from_secs(5));

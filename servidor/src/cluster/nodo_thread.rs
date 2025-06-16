@@ -12,6 +12,7 @@ use std::thread;
 
 const TIMEOUT_MS: u128 = 3000;
 const INTERVALO_GOSSIP_MS: u64 = 150;
+const INTERVALO_GOSSIP_MS: u64 = 150;
 
 pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>,  bus: Arc<Mutex<Bus>>) {
     let mut ultimo_gossip = Instant::now();
@@ -80,7 +81,7 @@ fn manejar_ping(
             let mut nuevo = from.clone();
             nuevo.ultimo_ping = Instant::now();
             n.tabla_nodos.insert(from.id.clone(), nuevo);
-        }
+        }        
 
         for otro in known_nodes {
             if otro.id != n.info.id && !n.tabla_nodos.contains_key(&otro.id) {
@@ -92,16 +93,15 @@ fn manejar_ping(
             }
         }
 
-        if let Ok(bus) = bus.lock() {
-            bus.enviar_a(
-                &from.id,
-                Mensaje::Pong {
-                    from: n.info.clone(),
-                },
-            );
-        }
+        bus.enviar_a(
+            &from.id,
+            Mensaje::Pong {
+                from: n.info.clone(),
+            },
+        );
     }
 }
+
 
 fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
     if let Ok(mut n) = nodo.lock() {
@@ -301,86 +301,54 @@ fn aplicar_replicacion(nodo: &Arc<Mutex<Nodo>>, clave: String, valor: String) {
     }
 }
 
-// #[cfg(test)]
-// mod tests {
-// use super::*;
-// use std::net::IpAddr;
-// use std::sync::{Arc, Mutex};
-// use std::thread;
-// use std::time::{Duration, Instant};
 
-// #[test]
-// fn test_actualizacion_ultimo_ping() {
-//     // Arrange: creamos dos nodos
-//     let ip: IpAddr = "127.0.0.1".parse().unwrap();
-//     let nodo_a = Arc::new(Mutex::new(Nodo::new("A", ip, 7000, 17000, true)));
-//     let nodo_b = Arc::new(Mutex::new(Nodo::new("B", ip, 7001, 17001, true)));
 
-//     // Nodo A conoce a Nodo B (para simular que ya lo conoce)
-//     let initial_ultimo_ping;
-//     {
-//         let mut a = nodo_a.lock().unwrap();
-//         let info_b = nodo_b.lock().unwrap().info.clone();
-//         initial_ultimo_ping = info_b.ultimo_ping;
-//         a.tabla_nodos.insert("B".to_string(), info_b);
-//     }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::thread;
+    use std::time::{Duration, Instant};
+    use std::net::IpAddr;
+    use std::sync::{Arc, Mutex};
 
-//     println!("Esperando 5 segundos...");
-//     thread::sleep(Duration::from_secs(5));
+    #[test]
+    fn test_actualizacion_ultimo_ping() {
+        // Arrange: creamos dos nodos
+        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let nodo_a = Arc::new(Mutex::new(Nodo::new("A", ip, 7000, 17000, true)));
+        let nodo_b = Arc::new(Mutex::new(Nodo::new("B", ip, 7001, 17001, true)));
 
-//     // Act: simulamos recibir un PING de B en A
-//     let from_b = nodo_b.lock().unwrap().info.clone();
-//     let known_nodes = vec![];
-//     let mut dummy_bus = Bus::new();
+        // Nodo A conoce a Nodo B (para simular que ya lo conoce)
+        let initial_ultimo_ping;
+        {
+            let mut a = nodo_a.lock().unwrap();
+            let info_b = nodo_b.lock().unwrap().info.clone();
+            initial_ultimo_ping = info_b.ultimo_ping;
+            a.tabla_nodos.insert("B".to_string(), info_b);
+        }
 
-//     manejar_ping(&nodo_a, from_b, known_nodes, &mut dummy_bus);
+        println!("Esperando 5 segundos...");
+        thread::sleep(Duration::from_secs(5));
 
-//     // Assert: verificamos que el ultimo_ping de B en A se haya actualizado
-//     let a = nodo_a.lock().unwrap();
-//     if let Some(info_b) = a.tabla_nodos.get("B") {
-//         // ✅ Verificamos que efectivamente cambió
-//         assert!(info_b.ultimo_ping > initial_ultimo_ping, "El ultimo_ping no fue actualizado");
+        // Act: simulamos recibir un PING de B en A
+        let from_b = nodo_b.lock().unwrap().info.clone();
+        let known_nodes = vec![];
+        let mut dummy_bus = Bus::new();
 
-//         // ✅ Verificamos que el nuevo último ping es reciente (aprox ahora)
-//         let elapsed = info_b.ultimo_ping.elapsed();
-//         println!("Tiempo desde nuevo ultimo_ping de B: {:.3} segundos", elapsed.as_secs_f64());
-//         assert!(elapsed.as_secs_f64() < 1.0, "El nuevo ultimo_ping no es reciente");
-//     } else {
-//         panic!("Nodo B no encontrado en tabla de nodos de A");
-//     }
-// }
+        manejar_ping(&nodo_a, from_b, known_nodes, &mut dummy_bus);
 
-// #[test]
-// fn test_verificar_fallos_actualiza_estado_correctamente() {
-//     // Arrange
-//     let ip: IpAddr = "127.0.0.1".parse().unwrap();
-//     let nodo_principal = Arc::new(Mutex::new(Nodo::new("A", ip, 7000, 17000, true)));
+        // Assert: verificamos que el ultimo_ping de B en A se haya actualizado
+        let a = nodo_a.lock().unwrap();
+        if let Some(info_b) = a.tabla_nodos.get("B") {
+            // ✅ Verificamos que efectivamente cambió
+            assert!(info_b.ultimo_ping > initial_ultimo_ping, "El ultimo_ping no fue actualizado");
 
-//     // Creamos nodo B con ultimo_ping dentro del TIMEOUT
-//     let mut nodo_b = NodoInfo::new("B", ip, 7001, 17001, false);
-//     nodo_b.ultimo_ping = Instant::now() - Duration::from_millis(TIMEOUT_MS as u64 - 100); // reciente
-
-//     // Creamos nodo C con ultimo_ping viejo (simulamos fallo)
-//     let mut nodo_c = NodoInfo::new("C", ip, 7002, 17002, false);
-//     nodo_c.ultimo_ping = Instant::now() - Duration::from_millis(TIMEOUT_MS as u64 + 100); // ya debería ser Pfail
-
-//     {
-//         let mut nodo = nodo_principal.lock().unwrap();
-//         nodo.tabla_nodos.insert("B".to_string(), nodo_b);
-//         nodo.tabla_nodos.insert("C".to_string(), nodo_c);
-//     }
-
-//     let mut dummy_bus = Bus::new();
-
-//     // Act
-//     verificar_fallos(&nodo_principal, &mut dummy_bus);
-
-//     // Assert
-//     let nodo = nodo_principal.lock().unwrap();
-//     let estado_b = nodo.tabla_nodos.get("B").unwrap().estado.clone();
-//     let estado_c = nodo.tabla_nodos.get("C").unwrap().estado.clone();
-
-//     assert_eq!(estado_b, Estado::Active, "Nodo B no debería estar en Pfail");
-//     assert_eq!(estado_c, Estado::Pfail, "Nodo C debería estar en Pfail");
-// }
-// }
+            // ✅ Verificamos que el nuevo último ping es reciente (aprox ahora)
+            let elapsed = info_b.ultimo_ping.elapsed();
+            println!("Tiempo desde nuevo ultimo_ping de B: {:.3} segundos", elapsed.as_secs_f64());
+            assert!(elapsed.as_secs_f64() < 1.0, "El nuevo ultimo_ping no es reciente");
+        } else {
+            panic!("Nodo B no encontrado en tabla de nodos de A");
+        }
+    }
+}
