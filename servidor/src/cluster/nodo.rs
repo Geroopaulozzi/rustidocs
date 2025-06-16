@@ -1,14 +1,10 @@
-use crate::cluster::bus::{Bus, Mensaje};
 use crate::cluster::nodo_info::NodoInfo;
 use crate::infrastructure::Infrastructure;
-use crc16::*;
-use std::collections::HashMap;
-use std::collections::HashSet;
+use crate::redis_commands::pubsub::PubSubRegistry;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
-
-use common::element::Element;
-
-#[derive(Clone, Debug)]
+use std::sync::Arc;
+#[derive(Clone)]
 pub struct Nodo {
     pub info: NodoInfo,
     pub replicas: Vec<NodoInfo>,
@@ -16,6 +12,7 @@ pub struct Nodo {
     pub slots: Vec<u16>,
     pub tabla_nodos: HashMap<String, NodoInfo>,
     pub votos_recibidos: HashMap<String, HashSet<String>>,
+    pub pubsub_registry: Arc<PubSubRegistry>,
 }
 
 impl Nodo {
@@ -33,6 +30,7 @@ impl Nodo {
             slots: Vec::new(),
             tabla_nodos: HashMap::new(),
             votos_recibidos: HashMap::new(),
+            pubsub_registry: Arc::new(PubSubRegistry::new()),
         }
     }
 
@@ -44,57 +42,55 @@ impl Nodo {
         self.slots = slots;
     }
 
-    pub fn manejar_comando(
-        &mut self,
-        clave: &str,
-        comando: &str,
-        valor: Option<String>,
-        bus: &mut Bus,
-    ) -> String {
-        let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
+    // pub fn manejar_comando(
+    //     &mut self,
+    //     clave: &str,
+    //     comando: &str,
+    //     valor: Option<String>,
+    //     bus: &mut Bus,
+    // ) -> String {
+    //     let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
 
-        if !self.slots.contains(&slot) {
-            // Redireccionamos al cliente
-            return format!(
-                "-MOVED {} {}:{}",
-                slot, self.info.ip, self.info.puerto_clientes
-            );
-        }
+    //     if !self.slots.contains(&(slot)) {
+    //         return format!(
+    //             "-MOVED {} {}:{}",
+    //             slot, self.info.ip, self.info.puerto_clientes
+    //         );
+    //     }
 
-        match comando {
-            "GET" => {
-                if let Some(elem) = self.db.get(clave) {
-                    elem.to_string()
-                } else {
-                    "(nil)".to_string()
-                }
-            }
-            "SET" => {
-                if let Some(v) = valor {
-                    self.db
-                        .insert(clave.to_string(), Element::RedisString(v.clone()));
-                    self.info.repl_offset += 1;
-                    for replica in &self.replicas {
-                        bus.enviar_a(
-                            &replica.id,
-                            Mensaje::ReplicaSet {
-                                clave: clave.to_string(),
-                                valor: v.clone(),
-                            },
-                        );
-                    }
-                    "OK".to_string()
-                } else {
-                    "ERR missing value".to_string()
-                }
-            }
-            _ => "ERR unknown command".to_string(),
-        }
-    }
+    //     match comando {
+    //         "GET" => {
+    //             if let Some(elem) = self.db.get(clave) {
+    //                 elem.to_string()
+    //             } else {
+    //                 "(nil)".to_string()
+    //             }
+    //         }
+    //         "SET" => {
+    //             if let Some(v) = valor {
+    //                 self.db
+    //                     .insert(clave.to_string(), Element::RedisString(v.clone()));
+    //                 self.info.repl_offset += 1;
+    //                 for replica in &self.replicas {
+    //                     bus.enviar_a(
+    //                         &replica.id,
+    //                         Mensaje::ReplicaSet {
+    //                             clave: clave.to_string(),
+    //                             valor: v.clone(),
+    //                         },
+    //                     );
+    //                 }
+    //                 "OK".to_string()
+    //             } else {
+    //                 "ERR missing value".to_string()
+    //             }
+    //         }
+    //         _ => "ERR unknown command".to_string(),
+    //     }
+    // }
 }
 
 #[test]
-
 fn test_slots_se_asignan_correctamente() {
     let id = "abc123".to_string();
     let ip_str = "127.0.0.1";
@@ -103,7 +99,7 @@ fn test_slots_se_asignan_correctamente() {
     let slots = vec![0, 1, 2];
 
     let mut nodo = Nodo::new(&id, ip, puerto, puerto + 10000, true);
-    nodo.slots = slots.clone(); // Asignás los slots manualmente
+    nodo.slots = slots.clone();
 
     assert_eq!(nodo.info.id, id);
     assert_eq!(nodo.slots, slots);
