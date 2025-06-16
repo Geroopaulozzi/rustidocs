@@ -12,8 +12,7 @@ pub struct Nodo {
     pub db: Arc<RwLock<Infrastructure>>,
     pub tabla_nodos: HashMap<String, NodoInfo>,
     pub votos_recibidos: HashMap<String, HashSet<String>>,
-    pub pfail_reportados: HashSet<String>,
-    pub pubsub_registry: Arc<PubSubRegistry>,
+    
 }
 
 impl Nodo {
