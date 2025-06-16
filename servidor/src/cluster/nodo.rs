@@ -1,9 +1,13 @@
 use crate::cluster::nodo_info::NodoInfo;
 use crate::infrastructure::Infrastructure;
 use crate::redis_commands::pubsub::PubSubRegistry;
+use common::errors::Error;
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::net::IpAddr;
+use std::path::Path;
 use std::sync::Arc;
+
 #[derive(Clone)]
 pub struct Nodo {
     pub info: NodoInfo,
@@ -34,6 +38,27 @@ impl Nodo {
         }
     }
 
+    /// Nuevo constructor con soporte de backup
+    pub fn new_con_backup(
+        id: &str,
+        ip: IpAddr,
+        puerto_clientes: u16,
+        puerto_cluster: u16,
+        es_master: bool,
+    ) -> Self {
+        let db = cargar_backup_infrastructure(id).unwrap_or_else(|_| Infrastructure::new());
+
+        Nodo {
+            info: NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
+            replicas: Vec::new(),
+            db,
+            slots: Vec::new(),
+            tabla_nodos: HashMap::new(),
+            votos_recibidos: HashMap::new(),
+            pubsub_registry: Arc::new(PubSubRegistry::new()),
+        }
+    }
+
     pub fn agregar_replica(&mut self, replica: NodoInfo) {
         self.replicas.push(replica);
     }
@@ -41,53 +66,17 @@ impl Nodo {
     pub fn set_slots(&mut self, slots: Vec<u16>) {
         self.slots = slots;
     }
+}
 
-    // pub fn manejar_comando(
-    //     &mut self,
-    //     clave: &str,
-    //     comando: &str,
-    //     valor: Option<String>,
-    //     bus: &mut Bus,
-    // ) -> String {
-    //     let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
+/// Helper para cargar infraestructura desde backup
+fn cargar_backup_infrastructure(id: &str) -> Result<Infrastructure, Error> {
+    let file_path = format!("{}_ultimo.bkp", id);
+    if !Path::new(&file_path).exists() {
+        return Err(Error::InvalidPath);
+    }
 
-    //     if !self.slots.contains(&(slot)) {
-    //         return format!(
-    //             "-MOVED {} {}:{}",
-    //             slot, self.info.ip, self.info.puerto_clientes
-    //         );
-    //     }
-
-    //     match comando {
-    //         "GET" => {
-    //             if let Some(elem) = self.db.get(clave) {
-    //                 elem.to_string()
-    //             } else {
-    //                 "(nil)".to_string()
-    //             }
-    //         }
-    //         "SET" => {
-    //             if let Some(v) = valor {
-    //                 self.db
-    //                     .insert(clave.to_string(), Element::RedisString(v.clone()));
-    //                 self.info.repl_offset += 1;
-    //                 for replica in &self.replicas {
-    //                     bus.enviar_a(
-    //                         &replica.id,
-    //                         Mensaje::ReplicaSet {
-    //                             clave: clave.to_string(),
-    //                             valor: v.clone(),
-    //                         },
-    //                     );
-    //                 }
-    //                 "OK".to_string()
-    //             } else {
-    //                 "ERR missing value".to_string()
-    //             }
-    //         }
-    //         _ => "ERR unknown command".to_string(),
-    //     }
-    // }
+    let mut file = File::open(&file_path).map_err(|_| Error::CouldntReadFile)?;
+    Infrastructure::load(&mut file)
 }
 
 #[test]

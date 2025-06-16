@@ -2,6 +2,7 @@ use crate::cluster::bus::{Bus, Mensaje};
 use crate::cluster::nodo::Nodo;
 use crate::cluster::nodo_info::NodoInfo;
 use crate::cluster::nodo_thread::run_nodo;
+use crate::cluster::backup::iniciar_backup_periodico;
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex, mpsc};
@@ -10,12 +11,13 @@ use std::time::Duration;
 
 pub fn inicializar_cluster_con_bus(
     cant_masters: usize,
+    port_base_inicial: u16,
 ) -> (Arc<Mutex<Bus>>, Vec<Arc<Mutex<Nodo>>>) {
     let bus = Arc::new(Mutex::new(Bus::new()));
     let mut nodos = Vec::new();
     let mut nodos_info = Vec::new();
     let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
-    let mut port_base = 7000;
+    let mut port_base = port_base_inicial;
     let mut nodo_id_counter = 0;
 
     for _ in 0..cant_masters {
@@ -46,7 +48,7 @@ fn crear_master_con_replicas(
 ) {
     let master_id = format!("nodo_{}", nodo_id_counter);
     let master_info = NodoInfo::new(&master_id, ip, *port_base, *port_base + 1000, true);
-    let master = Arc::new(Mutex::new(Nodo::new(
+    let master = Arc::new(Mutex::new(Nodo::new_con_backup(
         &master_id,
         ip,
         *port_base,
@@ -68,8 +70,12 @@ fn crear_master_con_replicas(
     nodos.push(master.clone());
     nodos_info.push(master_info.clone());
 
+    let nodo_clonado_para_thread = Arc::clone(&master);
     let bus_clonado = Arc::clone(bus);
-    thread::spawn(move || run_nodo(master, rx, bus_clonado));
+    thread::spawn(move || run_nodo(nodo_clonado_para_thread, rx, bus_clonado));
+
+    let nodo_clonado_para_backup = Arc::clone(&master);
+    iniciar_backup_periodico(nodo_clonado_para_backup);
 
     *nodo_id_counter += 1;
     *port_base += 1;
@@ -77,7 +83,7 @@ fn crear_master_con_replicas(
     for _ in 0..2 {
         let replica_id = format!("nodo_{}", nodo_id_counter);
         let replica_info = NodoInfo::new(&replica_id, ip, *port_base, *port_base + 1000, false);
-        let replica = Arc::new(Mutex::new(Nodo::new(
+        let replica = Arc::new(Mutex::new(Nodo::new_con_backup(
             &replica_id,
             ip,
             *port_base,
@@ -99,13 +105,19 @@ fn crear_master_con_replicas(
         nodos.push(replica.clone());
         nodos_info.push(replica_info.clone());
 
+        let nodo_clonado_para_thread = Arc::clone(&replica);
         let bus_clonado = Arc::clone(bus);
-        thread::spawn(move || run_nodo(replica, rx_r, bus_clonado));
+        thread::spawn(move || run_nodo(nodo_clonado_para_thread, rx_r, bus_clonado));
+
+        let nodo_clonado_para_backup = Arc::clone(&replica);
+        iniciar_backup_periodico(nodo_clonado_para_backup);
 
         *nodo_id_counter += 1;
         *port_base += 1;
     }
 }
+
+
 
 fn asignar_slots(nodos: &[Arc<Mutex<Nodo>>]) {
     let total_slots = 16384;

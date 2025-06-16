@@ -1,6 +1,15 @@
 use servidor::cluster;
+use servidor::config::Config;
+
 fn main() {
-    let (_bus, _nodos) = cluster::inicializar_cluster_con_bus(3);
+    let config = Config::load("redis.conf").expect("Error cargando config");
+
+    println!("Iniciando cluster con {} masters desde puerto base {}", config.cantidad_masters, config.port_base);
+
+    let (_bus, _nodos) = cluster::redis_cluster::inicializar_cluster_con_bus(
+        config.cantidad_masters, 
+        config.port_base
+    );
 
     loop {
         std::thread::park();
