@@ -136,10 +136,19 @@ fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &Arc<Mutex<Bus>>) {
                 let elapsed = now.duration_since(info.ultimo_ping);
                 let segundos = elapsed.as_secs();
                 let millis = elapsed.subsec_millis();
+                
 
                 if now.duration_since(info.ultimo_ping).as_millis() > TIMEOUT_MS
                     && info.estado != Estado::Fail
                 {
+                    println!(
+                        "[{}] Evaluando nodo {}: último ping hace {}s {}ms",
+                        id_nodo_actual, id, segundos, millis
+                    );
+                    println!(
+                        "[{}] Evaluando nodo {}: último ping hace {}s {}ms",
+                        id_nodo_actual, id, segundos, millis
+                    );
                     println!("[{}] Marca {} como PFAIL", id_nodo_actual, id);
                     info.estado = Estado::Pfail;
                     tmp.push(id.clone());
@@ -351,4 +360,40 @@ mod tests {
             panic!("Nodo B no encontrado en tabla de nodos de A");
         }
     }
+
+
+    #[test]
+    fn test_verificar_fallos_actualiza_estado_correctamente() {
+        // Arrange
+        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let nodo_principal = Arc::new(Mutex::new(Nodo::new("A", ip, 7000, 17000, true)));
+
+        // Creamos nodo B con ultimo_ping dentro del TIMEOUT
+        let mut nodo_b = NodoInfo::new("B", ip, 7001, 17001, false);
+        nodo_b.ultimo_ping = Instant::now() - Duration::from_millis(TIMEOUT_MS as u64 - 100); // reciente
+
+        // Creamos nodo C con ultimo_ping viejo (simulamos fallo)
+        let mut nodo_c = NodoInfo::new("C", ip, 7002, 17002, false);
+        nodo_c.ultimo_ping = Instant::now() - Duration::from_millis(TIMEOUT_MS as u64 + 100); // ya debería ser Pfail
+
+        {
+            let mut nodo = nodo_principal.lock().unwrap();
+            nodo.tabla_nodos.insert("B".to_string(), nodo_b);
+            nodo.tabla_nodos.insert("C".to_string(), nodo_c);
+        }
+
+        let mut dummy_bus = Bus::new();
+
+        // Act
+        verificar_fallos(&nodo_principal, &mut dummy_bus);
+
+        // Assert
+        let nodo = nodo_principal.lock().unwrap();
+        let estado_b = nodo.tabla_nodos.get("B").unwrap().estado.clone();
+        let estado_c = nodo.tabla_nodos.get("C").unwrap().estado.clone();
+
+        assert_eq!(estado_b, Estado::Active, "Nodo B no debería estar en Pfail");
+        assert_eq!(estado_c, Estado::Pfail, "Nodo C debería estar en Pfail");
+    }
 }
+

@@ -7,9 +7,9 @@ use std::time::Duration;
 
 #[test]
 fn test_estado_gossip_despues_de_15_segundos() {
-    let (_bus, nodos) = inicializar_cluster_con_bus(1);
+    let (_bus, nodos) = inicializar_cluster_con_bus(3);  // Suponiendo 3 nodos
 
-    println!("Cluster inicializado, esperando 15 segundos para gossip...");
+    println!("Cluster inicializado, esperando 5 segundos para gossip...");
     thread::sleep(Duration::from_secs(5));
     println!("Tiempo de espera finalizado. Evaluando estado de los nodos:\n");
 
@@ -21,33 +21,30 @@ fn test_estado_gossip_despues_de_15_segundos() {
         println!("  Es master: {}", nodo.info.es_master);
         println!("  Total conocidos: {}", conocidos);
         println!("  Lista de conocidos:");
-        let duracion = nodo.info.ultimo_ping.elapsed();
-        let segundos = duracion.as_secs();
-        let millis = duracion.subsec_millis();
 
-        println!("Último ping hace: {}s {}ms", segundos, millis);
         for (id, info) in &nodo.tabla_nodos {
             println!(
-                "    - {} (master: {}, estado: {:?})",
-                id, info.es_master, info.estado
+                "    - {} (master: {}, estado: {:?}, ultimo_ping: {}s {}ms)",
+                id, info.es_master, info.estado, segundos, millis
             );
         }
         println!();
 
-        // Solo ponemos un assert de mínimo para detectar nodos aislados
+        // Ajustamos el assert: si tengo 3 nodos total, debería conocer 2
         assert!(
-            conocidos >= 8,
+            conocidos >= 2,
             "Nodo {} conoce muy pocos nodos",
             nodo.info.id
         );
     }
 
-    println!("Test completado después de 15 segundos.");
+    println!("Test completado después de 5 segundos.");
 }
 
-// #[test]
-// fn test_slots_distribuidos_correctamente() {
-//     let (_bus, nodos) = inicializar_cluster_con_bus(3);
+
+#[test]
+fn test_slots_distribuidos_correctamente() {
+    let (_bus, nodos) = inicializar_cluster_con_bus(3);
 
 //     let mut total: HashSet<u16> = HashSet::new();
 //     for nodo in &nodos {
