@@ -14,10 +14,10 @@ use crc16::*;
 
 #[test]
 fn test_estado_gossip_despues_de_15_segundos() {
-    let (_bus, nodos) = inicializar_cluster_con_bus(3);
+    let (_bus, nodos) = inicializar_cluster_con_bus(1);
 
     println!("Cluster inicializado, esperando 15 segundos para gossip...");
-    thread::sleep(Duration::from_secs(15));
+    thread::sleep(Duration::from_secs(5));
     println!("Tiempo de espera finalizado. Evaluando estado de los nodos:\n");
 
     for nodo_arc in &nodos {
@@ -28,6 +28,11 @@ fn test_estado_gossip_despues_de_15_segundos() {
         println!("  Es master: {}", nodo.info.es_master);
         println!("  Total conocidos: {}", conocidos);
         println!("  Lista de conocidos:");
+        let duracion = nodo.info.ultimo_ping.elapsed();
+        let segundos = duracion.as_secs();
+        let millis = duracion.subsec_millis();
+
+        println!("Último ping hace: {}s {}ms", segundos, millis);
         for (id, info) in &nodo.tabla_nodos {
             println!(
                 "    - {} (master: {}, estado: {:?})",

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, mpsc::Receiver};
 use std::time::{Duration, Instant};
 
 const TIMEOUT_MS: u128 = 3000;
-const INTERVALO_GOSSIP_MS: u64 = 100;
+const INTERVALO_GOSSIP_MS: u64 = 150;
 
 pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>, mut bus: Bus) {
     let mut ultimo_gossip = Instant::now();
@@ -52,7 +52,15 @@ fn manejar_ping(
 ) {
     if let Ok(mut n) = nodo.lock() {
         println!("[{}] Recibí PING de {}", n.info.id, from.id);
-        n.tabla_nodos.insert(from.id.clone(), from.clone());
+
+        if let Some(entry) = n.tabla_nodos.get_mut(&from.id) {
+            entry.ultimo_ping = Instant::now();
+            entry.estado = Estado::Active;
+        } else {
+            let mut nuevo = from.clone();
+            nuevo.ultimo_ping = Instant::now();
+            n.tabla_nodos.insert(from.id.clone(), nuevo);
+        }        
 
         for otro in known_nodes {
             if otro.id != n.info.id && !n.tabla_nodos.contains_key(&otro.id) {
@@ -72,6 +80,7 @@ fn manejar_ping(
         );
     }
 }
+
 
 fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
     if let Ok(mut n) = nodo.lock() {
@@ -258,5 +267,57 @@ fn aplicar_replicacion(nodo: &Arc<Mutex<Nodo>>, clave: String, valor: String) {
         n.db.insert(clave.clone(), Element::RedisString(valor.clone()));
         n.info.repl_offset += 1;
         println!("[{}] ReplicaSet aplicado: {} = {}", n.info.id, clave, valor);
+    }
+}
+
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::thread;
+    use std::time::{Duration, Instant};
+    use std::net::IpAddr;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn test_actualizacion_ultimo_ping() {
+        // Arrange: creamos dos nodos
+        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let nodo_a = Arc::new(Mutex::new(Nodo::new("A", ip, 7000, 17000, true)));
+        let nodo_b = Arc::new(Mutex::new(Nodo::new("B", ip, 7001, 17001, true)));
+
+        // Nodo A conoce a Nodo B (para simular que ya lo conoce)
+        let initial_ultimo_ping;
+        {
+            let mut a = nodo_a.lock().unwrap();
+            let info_b = nodo_b.lock().unwrap().info.clone();
+            initial_ultimo_ping = info_b.ultimo_ping;
+            a.tabla_nodos.insert("B".to_string(), info_b);
+        }
+
+        println!("Esperando 5 segundos...");
+        thread::sleep(Duration::from_secs(5));
+
+        // Act: simulamos recibir un PING de B en A
+        let from_b = nodo_b.lock().unwrap().info.clone();
+        let known_nodes = vec![];
+        let mut dummy_bus = Bus::new();
+
+        manejar_ping(&nodo_a, from_b, known_nodes, &mut dummy_bus);
+
+        // Assert: verificamos que el ultimo_ping de B en A se haya actualizado
+        let a = nodo_a.lock().unwrap();
+        if let Some(info_b) = a.tabla_nodos.get("B") {
+            // ✅ Verificamos que efectivamente cambió
+            assert!(info_b.ultimo_ping > initial_ultimo_ping, "El ultimo_ping no fue actualizado");
+
+            // ✅ Verificamos que el nuevo último ping es reciente (aprox ahora)
+            let elapsed = info_b.ultimo_ping.elapsed();
+            println!("Tiempo desde nuevo ultimo_ping de B: {:.3} segundos", elapsed.as_secs_f64());
+            assert!(elapsed.as_secs_f64() < 1.0, "El nuevo ultimo_ping no es reciente");
+        } else {
+            panic!("Nodo B no encontrado en tabla de nodos de A");
+        }
     }
 }
