@@ -15,20 +15,20 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>, mut bus: Bus) {
     let mut ultimo_gossip = Instant::now();
     let intervalo_gossip = Duration::from_millis(INTERVALO_GOSSIP_MS);
 
-    {
-        let nodo_clonado = Arc::clone(&nodo);
-        let bus_clonado = bus.clone_bus();
-        let puerto = nodo_clonado.lock().unwrap().info.puerto_clientes;
+    // {
+    //     let nodo_clonado = Arc::clone(&nodo);
+    //     let bus_clonado = bus.clone_bus();
+    //     let puerto = nodo_clonado.lock().unwrap().info.puerto_clientes;
 
-        let registry_clonado = {
-            let nodo_guard = nodo_clonado.lock().unwrap();
-            Arc::clone(&nodo_guard.pubsub_registry)
-        };
+    //     let registry_clonado = {
+    //         let nodo_guard = nodo_clonado.lock().unwrap();
+    //         Arc::clone(&nodo_guard.pubsub_registry)
+    //     };
 
-        thread::spawn(move || {
-            iniciar_tcp_server(nodo_clonado, puerto, bus_clonado, registry_clonado);
-        });
-    }
+    //     thread::spawn(move || {
+    //         iniciar_tcp_server(nodo_clonado, puerto, bus_clonado, registry_clonado);
+    //     });
+    // }
 
     loop {
         procesar_mensajes(&nodo, &rx, &mut bus);
