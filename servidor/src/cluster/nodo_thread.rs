@@ -2,13 +2,13 @@ use crate::cluster::bus::{Bus, Mensaje};
 use crate::cluster::nodo::Nodo;
 use crate::cluster::nodo_info::{Estado, NodoInfo};
 use crate::cluster::nodo_server::iniciar_tcp_server;
+use crate::cluster::nodo_server::iniciar_tcp_server;
 use common::element::Element;
 use rand::seq::SliceRandom;
 use std::sync::{Arc, Mutex, mpsc::Receiver};
 use std::thread;
-use std::time::{Duration, Instant};
-use crate::cluster::nodo_server::iniciar_tcp_server;
 use std::thread;
+use std::time::{Duration, Instant};
 
 const TIMEOUT_MS: u128 = 3000;
 const INTERVALO_GOSSIP_MS: u64 = 150;
@@ -19,20 +19,28 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>,  bus: Arc<Mutex<B
     let mut ultimo_gossip = Instant::now();
     let intervalo_gossip = Duration::from_millis(INTERVALO_GOSSIP_MS);
 
-    // {
-    //     let nodo_clonado = Arc::clone(&nodo);
-    //     let bus_clonado = bus.clone_bus();
-    //     let puerto = nodo_clonado.lock().unwrap().info.puerto_clientes;
+    {
+        let nodo_clonado = Arc::clone(&nodo);
+        // Obtenemos el puerto de forma segura
+        let puerto = if let Ok(nodo_guard) = nodo_clonado.lock() {
+            nodo_guard.info.puerto_clientes
+        } else {
+            eprintln!("Error: no se pudo obtener el lock de Nodo para obtener el puerto");
+            return;
+        };
 
-    //     let registry_clonado = {
-    //         let nodo_guard = nodo_clonado.lock().unwrap();
-    //         Arc::clone(&nodo_guard.pubsub_registry)
-    //     };
+        // Obtenemos el pubsub_registry de forma segura
+        let registry_clonado = if let Ok(nodo_guard) = nodo_clonado.lock() {
+            Arc::clone(&nodo_guard.pubsub_registry)
+        } else {
+            eprintln!("Error: no se pudo obtener el lock de Nodo para obtener pubsub_registry");
+            return;
+        };
 
-    //     thread::spawn(move || {
-    //         iniciar_tcp_server(nodo_clonado, puerto, bus_clonado, registry_clonado);
-    //     });
-    // }
+        thread::spawn(move || {
+            iniciar_tcp_server(nodo_clonado, puerto, registry_clonado);
+        });
+    }
 
     loop {
         procesar_mensajes(&nodo, &rx, &bus);
@@ -85,7 +93,7 @@ fn manejar_ping(
             let mut nuevo = from.clone();
             nuevo.ultimo_ping = Instant::now();
             n.tabla_nodos.insert(from.id.clone(), nuevo);
-        }        
+        }
 
         for otro in known_nodes {
             if otro.id != n.info.id && !n.tabla_nodos.contains_key(&otro.id) {
@@ -97,12 +105,16 @@ fn manejar_ping(
             }
         }
 
-        if let Ok( bus) = bus.lock() {
-            bus.enviar_a(&from.id, Mensaje::Pong { from: n.info.clone() });
+        if let Ok(bus) = bus.lock() {
+            bus.enviar_a(
+                &from.id,
+                Mensaje::Pong {
+                    from: n.info.clone(),
+                },
+            );
         }
     }
 }
-
 
 fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
     if let Ok(mut n) = nodo.lock() {
@@ -138,7 +150,6 @@ fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &Arc<Mutex<Bus>>) {
                 let elapsed = now.duration_since(info.ultimo_ping);
                 let segundos = elapsed.as_secs();
                 let millis = elapsed.subsec_millis();
-                
 
                 if now.duration_since(info.ultimo_ping).as_millis() > TIMEOUT_MS
                     && info.estado != Estado::Fail
@@ -170,10 +181,13 @@ fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &Arc<Mutex<Bus>>) {
                 for peer_id in n.tabla_nodos.keys() {
                     if peer_id != id && peer_id != &n.info.id {
                         if let Ok(bus) = bus.lock() {
-                            bus.enviar_a(peer_id, Mensaje::VoteFail {
-                                voter_id: n.info.id.clone(),
-                                target_id: id.clone(),
-                            });
+                            bus.enviar_a(
+                                peer_id,
+                                Mensaje::VoteFail {
+                                    voter_id: n.info.id.clone(),
+                                    target_id: id.clone(),
+                                },
+                            );
                         }
                     }
                 }
@@ -222,10 +236,13 @@ fn ejecutar_gossip(
 
             println!("[{}] Enviando PING a {}", n.info.id, destino.id);
             if let Ok(bus) = bus.lock() {
-                bus.enviar_a(&destino.id, Mensaje::Ping {
-                    from: n.info.clone(),
-                    known_nodes: known_subset,
-                });
+                bus.enviar_a(
+                    &destino.id,
+                    Mensaje::Ping {
+                        from: n.info.clone(),
+                        known_nodes: known_subset,
+                    },
+                );
             }
         }
     }
@@ -273,16 +290,27 @@ fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &Arc<
                     .max()
                     .unwrap_or(0);
 
-                    if my_offset >= highest_offset {
-                        println!("[{}] Promoción automática (offset: {})", n.info.id, my_offset);
-                        n.info.es_master = true;
-                        n.replicas.clear();
-                        if let Ok(bus) = bus.lock() {
-                            bus.broadcast(&n.info.id, Mensaje::FailoverPromote { from: n.info.clone() });
-                        }
-                    } else {
-                        println!("[{}] No me promuevo: offset {} < {}", n.info.id, my_offset, highest_offset);
+                if my_offset >= highest_offset {
+                    println!(
+                        "[{}] Promoción automática (offset: {})",
+                        n.info.id, my_offset
+                    );
+                    n.info.es_master = true;
+                    n.replicas.clear();
+                    if let Ok(bus) = bus.lock() {
+                        bus.broadcast(
+                            &n.info.id,
+                            Mensaje::FailoverPromote {
+                                from: n.info.clone(),
+                            },
+                        );
                     }
+                } else {
+                    println!(
+                        "[{}] No me promuevo: offset {} < {}",
+                        n.info.id, my_offset, highest_offset
+                    );
+                }
             }
         }
     }
@@ -296,90 +324,86 @@ fn aplicar_replicacion(nodo: &Arc<Mutex<Nodo>>, clave: String, valor: String) {
     }
 }
 
+// #[cfg(test)]
+// mod tests {
+// use super::*;
+// use std::net::IpAddr;
+// use std::sync::{Arc, Mutex};
+// use std::thread;
+// use std::time::{Duration, Instant};
 
+// #[test]
+// fn test_actualizacion_ultimo_ping() {
+//     // Arrange: creamos dos nodos
+//     let ip: IpAddr = "127.0.0.1".parse().unwrap();
+//     let nodo_a = Arc::new(Mutex::new(Nodo::new("A", ip, 7000, 17000, true)));
+//     let nodo_b = Arc::new(Mutex::new(Nodo::new("B", ip, 7001, 17001, true)));
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::thread;
-    use std::time::{Duration, Instant};
-    use std::net::IpAddr;
-    use std::sync::{Arc, Mutex};
+//     // Nodo A conoce a Nodo B (para simular que ya lo conoce)
+//     let initial_ultimo_ping;
+//     {
+//         let mut a = nodo_a.lock().unwrap();
+//         let info_b = nodo_b.lock().unwrap().info.clone();
+//         initial_ultimo_ping = info_b.ultimo_ping;
+//         a.tabla_nodos.insert("B".to_string(), info_b);
+//     }
 
-    // #[test]
-    // fn test_actualizacion_ultimo_ping() {
-    //     // Arrange: creamos dos nodos
-    //     let ip: IpAddr = "127.0.0.1".parse().unwrap();
-    //     let nodo_a = Arc::new(Mutex::new(Nodo::new("A", ip, 7000, 17000, true)));
-    //     let nodo_b = Arc::new(Mutex::new(Nodo::new("B", ip, 7001, 17001, true)));
+//     println!("Esperando 5 segundos...");
+//     thread::sleep(Duration::from_secs(5));
 
-    //     // Nodo A conoce a Nodo B (para simular que ya lo conoce)
-    //     let initial_ultimo_ping;
-    //     {
-    //         let mut a = nodo_a.lock().unwrap();
-    //         let info_b = nodo_b.lock().unwrap().info.clone();
-    //         initial_ultimo_ping = info_b.ultimo_ping;
-    //         a.tabla_nodos.insert("B".to_string(), info_b);
-    //     }
+//     // Act: simulamos recibir un PING de B en A
+//     let from_b = nodo_b.lock().unwrap().info.clone();
+//     let known_nodes = vec![];
+//     let mut dummy_bus = Bus::new();
 
-    //     println!("Esperando 5 segundos...");
-    //     thread::sleep(Duration::from_secs(5));
+//     manejar_ping(&nodo_a, from_b, known_nodes, &mut dummy_bus);
 
-    //     // Act: simulamos recibir un PING de B en A
-    //     let from_b = nodo_b.lock().unwrap().info.clone();
-    //     let known_nodes = vec![];
-    //     let mut dummy_bus = Bus::new();
+//     // Assert: verificamos que el ultimo_ping de B en A se haya actualizado
+//     let a = nodo_a.lock().unwrap();
+//     if let Some(info_b) = a.tabla_nodos.get("B") {
+//         // ✅ Verificamos que efectivamente cambió
+//         assert!(info_b.ultimo_ping > initial_ultimo_ping, "El ultimo_ping no fue actualizado");
 
-    //     manejar_ping(&nodo_a, from_b, known_nodes, &mut dummy_bus);
+//         // ✅ Verificamos que el nuevo último ping es reciente (aprox ahora)
+//         let elapsed = info_b.ultimo_ping.elapsed();
+//         println!("Tiempo desde nuevo ultimo_ping de B: {:.3} segundos", elapsed.as_secs_f64());
+//         assert!(elapsed.as_secs_f64() < 1.0, "El nuevo ultimo_ping no es reciente");
+//     } else {
+//         panic!("Nodo B no encontrado en tabla de nodos de A");
+//     }
+// }
 
-    //     // Assert: verificamos que el ultimo_ping de B en A se haya actualizado
-    //     let a = nodo_a.lock().unwrap();
-    //     if let Some(info_b) = a.tabla_nodos.get("B") {
-    //         // ✅ Verificamos que efectivamente cambió
-    //         assert!(info_b.ultimo_ping > initial_ultimo_ping, "El ultimo_ping no fue actualizado");
+// #[test]
+// fn test_verificar_fallos_actualiza_estado_correctamente() {
+//     // Arrange
+//     let ip: IpAddr = "127.0.0.1".parse().unwrap();
+//     let nodo_principal = Arc::new(Mutex::new(Nodo::new("A", ip, 7000, 17000, true)));
 
-    //         // ✅ Verificamos que el nuevo último ping es reciente (aprox ahora)
-    //         let elapsed = info_b.ultimo_ping.elapsed();
-    //         println!("Tiempo desde nuevo ultimo_ping de B: {:.3} segundos", elapsed.as_secs_f64());
-    //         assert!(elapsed.as_secs_f64() < 1.0, "El nuevo ultimo_ping no es reciente");
-    //     } else {
-    //         panic!("Nodo B no encontrado en tabla de nodos de A");
-    //     }
-    // }
+//     // Creamos nodo B con ultimo_ping dentro del TIMEOUT
+//     let mut nodo_b = NodoInfo::new("B", ip, 7001, 17001, false);
+//     nodo_b.ultimo_ping = Instant::now() - Duration::from_millis(TIMEOUT_MS as u64 - 100); // reciente
 
+//     // Creamos nodo C con ultimo_ping viejo (simulamos fallo)
+//     let mut nodo_c = NodoInfo::new("C", ip, 7002, 17002, false);
+//     nodo_c.ultimo_ping = Instant::now() - Duration::from_millis(TIMEOUT_MS as u64 + 100); // ya debería ser Pfail
 
-    // #[test]
-    // fn test_verificar_fallos_actualiza_estado_correctamente() {
-    //     // Arrange
-    //     let ip: IpAddr = "127.0.0.1".parse().unwrap();
-    //     let nodo_principal = Arc::new(Mutex::new(Nodo::new("A", ip, 7000, 17000, true)));
+//     {
+//         let mut nodo = nodo_principal.lock().unwrap();
+//         nodo.tabla_nodos.insert("B".to_string(), nodo_b);
+//         nodo.tabla_nodos.insert("C".to_string(), nodo_c);
+//     }
 
-    //     // Creamos nodo B con ultimo_ping dentro del TIMEOUT
-    //     let mut nodo_b = NodoInfo::new("B", ip, 7001, 17001, false);
-    //     nodo_b.ultimo_ping = Instant::now() - Duration::from_millis(TIMEOUT_MS as u64 - 100); // reciente
+//     let mut dummy_bus = Bus::new();
 
-    //     // Creamos nodo C con ultimo_ping viejo (simulamos fallo)
-    //     let mut nodo_c = NodoInfo::new("C", ip, 7002, 17002, false);
-    //     nodo_c.ultimo_ping = Instant::now() - Duration::from_millis(TIMEOUT_MS as u64 + 100); // ya debería ser Pfail
+//     // Act
+//     verificar_fallos(&nodo_principal, &mut dummy_bus);
 
-    //     {
-    //         let mut nodo = nodo_principal.lock().unwrap();
-    //         nodo.tabla_nodos.insert("B".to_string(), nodo_b);
-    //         nodo.tabla_nodos.insert("C".to_string(), nodo_c);
-    //     }
+//     // Assert
+//     let nodo = nodo_principal.lock().unwrap();
+//     let estado_b = nodo.tabla_nodos.get("B").unwrap().estado.clone();
+//     let estado_c = nodo.tabla_nodos.get("C").unwrap().estado.clone();
 
-    //     let mut dummy_bus = Bus::new();
-
-    //     // Act
-    //     verificar_fallos(&nodo_principal, &mut dummy_bus);
-
-    //     // Assert
-    //     let nodo = nodo_principal.lock().unwrap();
-    //     let estado_b = nodo.tabla_nodos.get("B").unwrap().estado.clone();
-    //     let estado_c = nodo.tabla_nodos.get("C").unwrap().estado.clone();
-
-    //     assert_eq!(estado_b, Estado::Active, "Nodo B no debería estar en Pfail");
-    //     assert_eq!(estado_c, Estado::Pfail, "Nodo C debería estar en Pfail");
-    // }
-}
-
+//     assert_eq!(estado_b, Estado::Active, "Nodo B no debería estar en Pfail");
+//     assert_eq!(estado_c, Estado::Pfail, "Nodo C debería estar en Pfail");
+// }
+// }

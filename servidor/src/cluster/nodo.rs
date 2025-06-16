@@ -1,13 +1,9 @@
 use crate::cluster::nodo_info::NodoInfo;
-use crate::redis_commands::pubsub::PubSubRegistry;
 use crate::infrastructure::Infrastructure;
-use crc16::*;
+use crate::redis_commands::pubsub::PubSubRegistry;
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::Arc;
-
-use common::element::Element;
-
 #[derive(Clone)]
 pub struct Nodo {
     pub info: NodoInfo,
@@ -54,12 +50,12 @@ impl Nodo {
     // ) -> String {
     //     let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
 
-        if !self.slots.contains(&(slot as u16)) {
-            return format!(
-                "-MOVED {} {}:{}",
-                slot, self.info.ip, self.info.puerto_clientes
-            );
-        }
+    //     if !self.slots.contains(&(slot)) {
+    //         return format!(
+    //             "-MOVED {} {}:{}",
+    //             slot, self.info.ip, self.info.puerto_clientes
+    //         );
+    //     }
 
     //     match comando {
     //         "GET" => {
