@@ -1,15 +1,15 @@
 use crate::cluster::nodo::Nodo;
-use crate::redis_commands::get_command_handler;
 use crate::redis_commands::pubsub::{PubSubContext, PubSubRegistry, get_pubsub_handler};
 use common::element::Element;
 use common::parser::parse_element;
 use common::serializer::serialize_element;
-use crc16::{State, XMODEM};
+use crate::cluster::new_command_handler::new_command_handler;
+use crate::cluster::bus::Bus;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{
-    Arc, Mutex, RwLock,
+    Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
     mpsc,
 };
@@ -17,7 +17,7 @@ use std::thread;
 
 type GlobalPubSubMessage = (String, String);
 
-pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<PubSubRegistry>) {
+pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<PubSubRegistry>, bus: Arc<Mutex<Bus>>,) {
     let addr = format!("0.0.0.0:{}", puerto);
     let listener = TcpListener::bind(&addr).expect("Error al bindear servidor TCP");
 
@@ -41,23 +41,8 @@ pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<Pub
                 let nodo_clonado = Arc::clone(&nodo);
                 let registry_clonado = Arc::clone(&registry);
                 let pub_tx_clonado = global_pub_tx.clone();
+                let bus_clonado = Arc::clone(&bus);
 
-                if let Ok(nodo_guard) = nodo.lock() {
-                    let info = &nodo_guard.info;
-                    println!(
-                        "[{}] Cliente #{} conectado al nodo {}:{} (ID: {}). Rol: {}",
-                        info.id,
-                        client_id,
-                        info.ip,
-                        info.puerto_clientes,
-                        info.id,
-                        if nodo_guard.info.es_master {
-                            "MASTER"
-                        } else {
-                            "REPLICA"
-                        }
-                    );
-                }
                 thread::spawn(move || {
                     manejar_cliente(
                         stream,
@@ -65,6 +50,7 @@ pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<Pub
                         registry_clonado,
                         pub_tx_clonado,
                         client_id,
+                        bus_clonado,
                     );
                 });
             }
@@ -79,6 +65,7 @@ fn manejar_cliente(
     registry: Arc<PubSubRegistry>,
     global_pub_tx: mpsc::Sender<GlobalPubSubMessage>,
     client_id: usize,
+    bus: Arc<Mutex<Bus>>,
 ) {
     let (write_tx, write_rx) = mpsc::channel::<String>();
     let mut my_channels = Vec::new();
@@ -111,34 +98,23 @@ fn manejar_cliente(
                     };
 
                     let reply = if let Some(pubsub_handler) = get_pubsub_handler(cmd.clone()) {
-                        let mut ps_ctx = PubSubContext {
-                            client_id,
-                            write_tx: &write_tx,
-                            global_pub_tx: &global_pub_tx,
-                            registry: &registry,
-                            my_channels: &mut my_channels,
-                            my_patterns: &mut my_patterns,
-                        };
-                        let n = nodo.lock().unwrap();
-                        pubsub_handler(&elem, Arc::new(RwLock::new(n.db.clone())), &mut ps_ctx)
-                    } else if let Some(cmd_handler) = get_command_handler(cmd.clone()) {
-                        let (clave, slot_mio) = extraer_slot(&elem, &nodo);
-                        if !slot_mio {
-                            generar_moved(&nodo, &clave)
-                        } else if let Ok(n) = nodo.lock() {
-                            cmd_handler(
-                                &elem,
-                                Arc::new(RwLock::new(n.db.clone())),
-                                dummy_logger(),
-                                client_id,
-                            )
-                        } else {
-                            eprintln!("Error obteniendo lock de nodo en command handler");
-                            Element::ErrorType("INTERNAL ERROR".into())
-                        }
-                    } else {
-                        new_command_handler(&elem, &nodo)
+                    let mut ps_ctx = PubSubContext {
+                        client_id,
+                        write_tx: &write_tx,
+                        global_pub_tx: &global_pub_tx,
+                        registry: &registry,
+                        my_channels: &mut my_channels,
+                        my_patterns: &mut my_patterns,
                     };
+                    if let Ok(n) = nodo.lock() {
+                       pubsub_handler(&elem, n.db.clone(), &mut ps_ctx)
+                    } else {
+                        eprintln!("Error obteniendo lock de nodo en pubsub handler");
+                        Element::ErrorType("INTERNAL ERROR".into())
+                    }
+                } else {
+                    new_command_handler(&elem, &nodo, &bus)
+                };
 
                     let out = serialize_element(&reply);
                     if let Err(_) = write_tx.send(out) {
@@ -146,32 +122,35 @@ fn manejar_cliente(
                     }
                 }
             }
-            Err(_) => break,
-        }
-    }
-}
-
-fn extraer_slot(elem: &Element, nodo: &Arc<Mutex<Nodo>>) -> (String, bool) {
-    if let Element::List(items) = elem {
-        if items.len() >= 2 {
-            if let Element::RedisString(clave) = &items[1] {
-                let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
-                let nodo_guard = nodo.lock().unwrap();
-                return (clave.clone(), nodo_guard.slots.contains(&(slot)));
+            Err(e) => {
+                eprintln!("Error leyendo del stream: {}", e);
+                break;
             }
         }
     }
-    ("".to_string(), true)
 }
 
-fn generar_moved(nodo: &Arc<Mutex<Nodo>>, clave: &str) -> Element {
-    let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
-    let nodo_guard = nodo.lock().unwrap();
-    Element::ErrorType(format!(
-        "MOVED {} {}:{}",
-        slot, nodo_guard.info.ip, nodo_guard.info.puerto_clientes
-    ))
-}
+// fn extraer_slot(elem: &Element, nodo: &Arc<Mutex<Nodo>>) -> (String, bool) {
+//     if let Element::List(items) = elem {
+//         if items.len() >= 2 {
+//             if let Element::RedisString(clave) = &items[1] {
+//                 let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
+//                 let nodo_guard = nodo.lock().unwrap();
+//                 return (clave.clone(), nodo_guard.slots.contains(&(slot)));
+//             }
+//         }
+//     }
+//     ("".to_string(), true)
+// }
+
+// fn generar_moved(nodo: &Arc<Mutex<Nodo>>, clave: &str) -> Element {
+//     let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
+//     let nodo_guard = nodo.lock().unwrap();
+//     Element::ErrorType(format!(
+//         "MOVED {} {}:{}",
+//         slot, nodo_guard.info.ip, nodo_guard.info.puerto_clientes
+//     ))
+// }
 
 fn start_pubsub_dispatcher(registry: Arc<PubSubRegistry>, rx: mpsc::Receiver<GlobalPubSubMessage>) {
     thread::spawn(move || {
@@ -186,3 +165,4 @@ fn start_pubsub_dispatcher(registry: Arc<PubSubRegistry>, rx: mpsc::Receiver<Glo
 //     let (_tx, _rx) = mpsc::channel();
 //     _tx
 // }
+

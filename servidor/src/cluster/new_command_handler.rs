@@ -1,9 +1,15 @@
 use crate::cluster::nodo::Nodo;
 use crate::cluster::nodo_info::{Estado, NodoInfo};
 use common::element::Element;
+use crate::cluster::bus::Bus;
+
 use std::sync::{Arc, Mutex};
 
-pub fn new_command_handler(mensaje: &Element, nodo: &Arc<Mutex<Nodo>>) -> Element {
+pub fn new_command_handler(
+    mensaje: &Element,
+    nodo: &Arc<Mutex<Nodo>>,
+    bus: &Arc<Mutex<Bus>>,
+) -> Element {
     let args = match mensaje {
         Element::List(elems) if !elems.is_empty() => elems,
         _ => return Element::ErrorType("ERR comando mal formado".into()),
@@ -13,16 +19,6 @@ pub fn new_command_handler(mensaje: &Element, nodo: &Arc<Mutex<Nodo>>) -> Elemen
         Element::RedisString(cmd) => cmd.to_uppercase(),
         _ => return Element::ErrorType("ERR comando no reconocido".into()),
     };
-
-    // Comando especial: CLUSTER NODES
-    if comando == "CLUSTER" {
-        if let Some(Element::RedisString(subcmd)) = args.get(1) {
-            if subcmd.to_uppercase() == "NODES" {
-                return cluster_nodes(nodo);
-            }
-        }
-        return Element::ErrorType("ERR subcomando CLUSTER no soportado".into());
-    }
 
     let clave = match args.get(1) {
         Some(Element::RedisString(s)) => s.clone(),
@@ -36,53 +32,19 @@ pub fn new_command_handler(mensaje: &Element, nodo: &Arc<Mutex<Nodo>>) -> Elemen
         Err(_) => return Element::ErrorType("ERR no se pudo acceder al nodo".into()),
     };
 
-    println!(
-        "[{}] Ejecutando {} '{}', slot calculado: {}",
-        nodo.info.id, comando, clave, slot
-    );
-    println!(
-        "[{}] Mis slots: {}",
-        nodo.info.id,
-        format_slots(&nodo.info.slots)
-    );
-
     if !nodo.info.slots.contains(&slot) {
-        println!(
-            "[{}] No tengo el slot {}, buscando dueño...",
-            nodo.info.id, slot
-        );
-
-        for (id, info) in &nodo.tabla_nodos {
-            println!(
-                "[{}] Nodo {} - Estado: {:?}, es_master: {}, slots: {}",
-                nodo.info.id,
-                id,
-                info.estado,
-                info.es_master,
-                format_slots(&info.slots)
-            );
-        }
-
         if let Some(info) = buscar_duenio_slot(&nodo, slot) {
             let ip_port = format!("{}:{}", info.ip, info.puerto_clientes);
-            println!(
-                "[{}] Encontré dueño del slot {} → {}",
-                nodo.info.id, slot, info.id
-            );
             return Element::ErrorType(format!("-MOVED {} {}", slot, ip_port));
         } else {
-            println!(
-                "[{}] Nadie tiene el slot {}, devolviendo CLUSTERDOWN",
-                nodo.info.id, slot
-            );
             return Element::ErrorType("-CLUSTERDOWN Slot sin dueño".into());
         }
     }
 
     match comando.as_str() {
-        "SET" => handle_set(&mut nodo, &clave, args.get(2), mensaje),
+        "SET" => handle_set(&mut nodo, &clave, args.get(2), mensaje, bus),
         "GET" => handle_get(&nodo, &clave),
-        "DEL" => handle_del(&mut nodo, &clave, mensaje),
+        "DEL" => handle_del(&mut nodo, &clave, mensaje, bus),
         _ => Element::ErrorType(format!("ERR comando no soportado: {}", comando)),
     }
 }
@@ -97,52 +59,12 @@ fn calcular_slot(clave: &str) -> u16 {
 fn buscar_duenio_slot(nodo: &Nodo, slot: u16) -> Option<NodoInfo> {
     nodo.tabla_nodos
         .values()
-        .find(|info| info.estado == Estado::Active && info.es_master && info.slots.contains(&slot))
+        .find(|info| {
+            info.estado == Estado::Active
+                && info.es_master
+                && info.slots.contains(&slot)
+        })
         .cloned()
-}
-
-fn format_slots(slots: &[u16]) -> String {
-    if slots.is_empty() {
-        return "ninguno".to_string();
-    }
-
-    let mut parts = vec![];
-    for s in slots.iter().take(5) {
-        parts.push(s.to_string());
-    }
-    if slots.len() > 5 {
-        parts.push("...".to_string());
-    }
-    parts.join(", ")
-}
-
-fn cluster_nodes(nodo: &Arc<Mutex<Nodo>>) -> Element {
-    let n = match nodo.lock() {
-        Ok(n) => n,
-        Err(_) => return Element::ErrorType("ERR no se pudo acceder al nodo".into()),
-    };
-
-    let mut resultado = vec![];
-
-    println!("[{}] === CLUSTER NODES ===", n.info.id);
-
-    for (id, info) in &n.tabla_nodos {
-        let linea = format!(
-            "{} {}:{} estado={:?} rol={} slots=({}): {}",
-            id,
-            info.ip,
-            info.puerto_clientes,
-            info.estado,
-            if info.es_master { "master" } else { "replica" },
-            info.slots.len(),
-            format_slots(&info.slots)
-        );
-
-        println!("[{}] {}", n.info.id, linea); // log a consola
-        resultado.push(Element::RedisString(linea));
-    }
-
-    Element::List(resultado)
 }
 
 pub fn handle_set(
@@ -150,6 +72,7 @@ pub fn handle_set(
     clave: &str,
     valor_opt: Option<&Element>,
     _mensaje_original: &Element,
+    _bus: &Arc<Mutex<Bus>>,
 ) -> Element {
     let valor = match valor_opt {
         Some(v) => v.clone(),
@@ -159,6 +82,14 @@ pub fn handle_set(
     match nodo.db.try_write() {
         Ok(mut db) => {
             db.insert(clave.to_string(), valor.clone());
+
+            // // Replicación
+            // if let Ok(b) = bus.lock() {
+            //     for replica in &nodo.replicas {
+            //         let _ = b.enviar_a(&replica.id, Mensaje::ReplicaSet(mensaje_original.clone()));
+            //     }
+            // }
+
             Element::RedisString("OK".into())
         }
         Err(_) => Element::ErrorType("ERR acceso concurrente a la base".into()),
@@ -175,10 +106,23 @@ fn handle_get(nodo: &Nodo, clave: &str) -> Element {
     }
 }
 
-pub fn handle_del(nodo: &mut Nodo, clave: &str, _mensaje_original: &Element) -> Element {
+pub fn handle_del(
+    nodo: &mut Nodo,
+    clave: &str,
+    _mensaje_original: &Element,
+    _bus: &Arc<Mutex<Bus>>,
+) -> Element {
     match nodo.db.try_write() {
         Ok(mut db) => {
             db.del(clave);
+
+            // // Replicación
+            // if let Ok(b) = bus.lock() {
+            //     for replica in &nodo.replicas {
+            //         let _ = b.enviar_a(&replica.id, Mensaje::ReplicaSet(mensaje_original.clone()));
+            //     }
+            // }
+
             Element::RedisString("OK".into())
         }
         Err(_) => Element::ErrorType("ERR acceso concurrente a la base".into()),
