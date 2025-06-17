@@ -18,9 +18,9 @@ pub fn inicializar_cluster_con_bus(
     let mut port_base = 7000;
     let mut nodo_id_counter = 0;
 
+    // 1. Crear todos los nodos
     for _ in 0..cant_masters {
         crear_master_con_replicas(
-            &bus,
             &mut nodos,
             &mut nodos_info,
             &mut nodo_id_counter,
@@ -29,7 +29,30 @@ pub fn inicializar_cluster_con_bus(
         );
     }
 
+    // 2. Asignar slots
     asignar_slots(&nodos);
+
+    // 3. Registrar en Bus y lanzar nodos
+    for nodo_arc in &nodos {
+        let nodo_guard = nodo_arc.lock().unwrap();
+        let id = nodo_guard.info.id.clone();
+        let (tx, rx) = mpsc::channel();
+        bus.lock().unwrap().registrar_nodo(&id, tx);
+        let bus_clonado = Arc::clone(&bus);
+        let nodo_clonado = Arc::clone(nodo_arc);
+        thread::spawn(move || run_nodo(nodo_clonado, rx, bus_clonado));
+    }
+    for nodo in &nodos {
+    if let Ok(n) = nodo.lock() {
+        for info in &mut nodos_info {
+            if info.id == n.info.id {
+                info.slots = n.info.slots.clone(); // Copiar los slots actualizados
+            }
+        }
+    }
+}
+
+    // 4. Enviar mensajes MEET
     thread::sleep(Duration::from_millis(100));
     enviar_meet_inicial(&bus, &nodos_info);
 
@@ -37,13 +60,13 @@ pub fn inicializar_cluster_con_bus(
 }
 
 fn crear_master_con_replicas(
-    bus: &Arc<Mutex<Bus>>,
     nodos: &mut Vec<Arc<Mutex<Nodo>>>,
     nodos_info: &mut Vec<NodoInfo>,
     nodo_id_counter: &mut usize,
     port_base: &mut u16,
     ip: IpAddr,
 ) {
+    // Master
     let master_id = format!("nodo_{}", nodo_id_counter);
     let master_info = NodoInfo::new(&master_id, ip, *port_base, *port_base + 1000, true);
     let master = Arc::new(Mutex::new(Nodo::new(
@@ -53,27 +76,12 @@ fn crear_master_con_replicas(
         *port_base + 1000,
         true,
     )));
-    let (tx, rx) = mpsc::channel();
-
-    if let Ok(mut bus_guard) = bus.lock() {
-        bus_guard.registrar_nodo(&master_id, tx);
-    } else {
-        eprintln!(
-            "Error: no se pudo obtener lock del Bus al registrar el master {}",
-            master_id
-        );
-        return;
-    }
-
     nodos.push(master.clone());
-    nodos_info.push(master_info.clone());
-
-    let bus_clonado = Arc::clone(bus);
-    thread::spawn(move || run_nodo(master, rx, bus_clonado));
-
+    nodos_info.push(master_info);
     *nodo_id_counter += 1;
     *port_base += 1;
 
+    // Réplicas
     for _ in 0..2 {
         let replica_id = format!("nodo_{}", nodo_id_counter);
         let replica_info = NodoInfo::new(&replica_id, ip, *port_base, *port_base + 1000, false);
@@ -84,24 +92,8 @@ fn crear_master_con_replicas(
             *port_base + 1000,
             false,
         )));
-        let (tx_r, rx_r) = mpsc::channel();
-
-        if let Ok(mut bus_guard) = bus.lock() {
-            bus_guard.registrar_nodo(&replica_id, tx_r);
-        } else {
-            eprintln!(
-                "Error: no se pudo obtener lock del Bus al registrar la réplica {}",
-                replica_id
-            );
-            continue;
-        }
-
         nodos.push(replica.clone());
-        nodos_info.push(replica_info.clone());
-
-        let bus_clonado = Arc::clone(bus);
-        thread::spawn(move || run_nodo(replica, rx_r, bus_clonado));
-
+        nodos_info.push(replica_info);
         *nodo_id_counter += 1;
         *port_base += 1;
     }
@@ -142,10 +134,19 @@ fn asignar_slots(nodos: &[Arc<Mutex<Nodo>>]) {
 
         if let Ok(mut nodo) = nodo_arc.lock() {
             nodo.info.slots = (start as u16..end as u16).collect();
+            println!(
+            "===================[{}] Slots asignados: {}-{} ({} slots)=========================",
+            nodo.info.id,
+            nodo.info.slots.first().unwrap_or(&0),
+            nodo.info.slots.last().unwrap_or(&0),
+            nodo.info.slots.len()
+        );
+
         } else {
             eprintln!("Error: no se pudo lockear el master al asignar slots");
         }
     }
+    
 }
 
 fn enviar_meet_inicial(bus: &Arc<Mutex<Bus>>, nodos_info: &[NodoInfo]) {
