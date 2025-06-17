@@ -2,20 +2,16 @@ use crate::cluster::bus::{Bus, Mensaje};
 use crate::cluster::nodo::Nodo;
 use crate::cluster::nodo_info::{Estado, NodoInfo};
 use crate::cluster::nodo_server::iniciar_tcp_server;
-use crate::cluster::nodo_server::iniciar_tcp_server;
 use common::element::Element;
 use rand::seq::SliceRandom;
 use std::sync::{Arc, Mutex, mpsc::Receiver};
-use std::thread;
 use std::thread;
 use std::time::{Duration, Instant};
 
 const TIMEOUT_MS: u128 = 3000;
 const INTERVALO_GOSSIP_MS: u64 = 150;
-const INTERVALO_GOSSIP_MS: u64 = 150;
 
-pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>,  bus: Arc<Mutex<Bus>>) {
-pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>,  bus: Arc<Mutex<Bus>>) {
+pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>, bus: Arc<Mutex<Bus>>) {
     let mut ultimo_gossip = Instant::now();
     let intervalo_gossip = Duration::from_millis(INTERVALO_GOSSIP_MS);
 
@@ -43,9 +39,6 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>,  bus: Arc<Mutex<B
     }
 
     loop {
-        procesar_mensajes(&nodo, &rx, &bus);
-        verificar_fallos(&nodo, &bus);
-        ejecutar_gossip(&nodo, &bus, &mut ultimo_gossip, intervalo_gossip);
         procesar_mensajes(&nodo, &rx, &bus);
         verificar_fallos(&nodo, &bus);
         ejecutar_gossip(&nodo, &bus, &mut ultimo_gossip, intervalo_gossip);
@@ -80,7 +73,6 @@ fn manejar_ping(
     nodo: &Arc<Mutex<Nodo>>,
     from: NodoInfo,
     known_nodes: Vec<NodoInfo>,
-    bus: &Arc<Mutex<Bus>>,
     bus: &Arc<Mutex<Bus>>,
 ) {
     if let Ok(mut n) = nodo.lock() {
@@ -136,7 +128,6 @@ fn manejar_promocion(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
 }
 
 fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &Arc<Mutex<Bus>>) {
-fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &Arc<Mutex<Bus>>) {
     let (candidatos, id_nodo_actual): (Vec<String>, String);
 
     // detección de nodos PFAIL
@@ -154,10 +145,6 @@ fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &Arc<Mutex<Bus>>) {
                 if now.duration_since(info.ultimo_ping).as_millis() > TIMEOUT_MS
                     && info.estado != Estado::Fail
                 {
-                    println!(
-                        "[{}] Evaluando nodo {}: último ping hace {}s {}ms",
-                        id_nodo_actual, id, segundos, millis
-                    );
                     println!(
                         "[{}] Evaluando nodo {}: último ping hace {}s {}ms",
                         id_nodo_actual, id, segundos, millis
@@ -198,7 +185,6 @@ fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &Arc<Mutex<Bus>>) {
 
 fn ejecutar_gossip(
     nodo: &Arc<Mutex<Nodo>>,
-    bus: &Arc<Mutex<Bus>>,
     bus: &Arc<Mutex<Bus>>,
     ultimo_gossip: &mut Instant,
     intervalo: Duration,

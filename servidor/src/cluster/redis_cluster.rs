@@ -115,24 +115,7 @@ fn asignar_slots(nodos: &[Arc<Mutex<Nodo>>]) {
                 None
             }
         })
-        .filter_map(|n| {
-            if let Ok(guard) = n.lock() {
-                if guard.info.es_master {
-                    Some(n.clone())
-                } else {
-                    None
-                }
-            } else {
-                eprintln!("Error: no se pudo lockear un nodo al asignar slots");
-                None
-            }
-        })
         .collect();
-
-    if masters.is_empty() {
-        eprintln!("Error: no hay masters disponibles para asignar slots");
-        return;
-    }
 
     if masters.is_empty() {
         eprintln!("Error: no hay masters disponibles para asignar slots");
@@ -175,19 +158,8 @@ fn enviar_meet_inicial(bus: &Arc<Mutex<Bus>>, nodos_info: &[NodoInfo]) {
                         eprintln!("Error enviando Meet a {}: {}", id, e);
                     }
                 }
-fn enviar_meet_inicial(bus: &Arc<Mutex<Bus>>, nodos_info: &[NodoInfo]) {
-    if let Ok(bus_guard) = bus.lock() {
-        for (id, tx) in &bus_guard.txs {
-            for info in nodos_info {
-                if &info.id != id {
-                    if let Err(e) = tx.send(Mensaje::Meet(info.clone())) {
-                        eprintln!("Error enviando Meet a {}: {}", id, e);
-                    }
-                }
             }
         }
-    } else {
-        eprintln!("Error: no se pudo obtener lock del Bus en enviar_meet_inicial");
     } else {
         eprintln!("Error: no se pudo obtener lock del Bus en enviar_meet_inicial");
     }

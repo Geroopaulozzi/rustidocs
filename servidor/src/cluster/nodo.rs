@@ -12,7 +12,7 @@ pub struct Nodo {
     pub db: Arc<RwLock<Infrastructure>>,
     pub tabla_nodos: HashMap<String, NodoInfo>,
     pub votos_recibidos: HashMap<String, HashSet<String>>,
-    
+    pub pubsub_registry: Arc<PubSubRegistry>,
 }
 
 impl Nodo {
@@ -29,7 +29,6 @@ impl Nodo {
             db: Arc::new(RwLock::new(Infrastructure::new())),
             tabla_nodos: HashMap::new(),
             votos_recibidos: HashMap::new(),
-            pubsub_registry: Arc::new(PubSubRegistry::new()),
             pubsub_registry: Arc::new(PubSubRegistry::new()),
         }
     }
