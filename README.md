@@ -54,7 +54,11 @@ cargo build
 ### Servidor Redis
 
 ```sh
+version vieja:
 cargo run -p servidor -- redis.conf
+
+version actual:
+cargo run --bin cluster_main
 ```
 
 Donde `redis.conf` debe contener al menos las claves:
