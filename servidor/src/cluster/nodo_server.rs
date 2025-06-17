@@ -42,7 +42,19 @@ pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<Pub
                 let registry_clonado = Arc::clone(&registry);
                 let pub_tx_clonado = global_pub_tx.clone();
                 let bus_clonado = Arc::clone(&bus);
-
+            
+                if let Ok(nodo_guard) = nodo.lock() {
+                let info = &nodo_guard.info;
+                println!(
+                    "[{}] Cliente #{} conectado al nodo {}:{} (ID: {}). Rol: {}",
+                    info.id,
+                    client_id,
+                    info.ip,
+                    info.puerto_clientes,
+                    info.id,
+                    if nodo_guard.info.es_master { "MASTER" } else { "REPLICA" }
+                     );
+                }
                 thread::spawn(move || {
                     manejar_cliente(
                         stream,
