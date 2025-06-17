@@ -3,22 +3,18 @@ use servidor::cluster::cluster_bus::ClusterBus;
 use servidor::cluster::nodo_info::NodoInfo;
 use servidor::config::NodoConfig;
 
-use std::net::IpAddr;
 use std::thread::sleep;
 use std::time::Duration;
 use std::fs;
-use std::path::Path;
 
 fn main() {
     println!("Iniciando Cluster Manager...");
 
-    // Cargamos todos los nodos desde sus redis.conf individuales:
     let nodos = cargar_nodos_desde_configs("./nodos/");
 
-    // Primera fase: Enviamos MEET a todos los nodos
     for (id_a, nodo_a) in &nodos {
         let direccion_a = format!("{}:{}", nodo_a.ip, nodo_a.puerto_cluster);
-        let bus = ClusterBus::nuevo("manager".to_string(), 0);  // 0 para no bindear
+        let bus = ClusterBus::nuevo("manager".to_string(), 0);
 
         bus.conectar_a(id_a, &direccion_a);
 
@@ -37,9 +33,8 @@ fn main() {
     }
 
     println!("Todos los MEET enviados.");
-    sleep(Duration::from_secs(2)); // esperamos que propaguen los MEET
+    sleep(Duration::from_secs(10));
 
-    // Segunda fase: asignamos slots equitativamente
     asignar_slots(&nodos);
 }
 

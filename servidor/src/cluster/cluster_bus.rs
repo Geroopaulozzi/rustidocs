@@ -25,13 +25,11 @@ impl ClusterBus {
     /// Cada vez que llega un mensaje completo, lo despacha al manejador recibido.
     pub fn iniciar_escucha(&self, manejador: Arc<dyn Fn(Mensaje) + Send + Sync + 'static>) {
         let listener = self.listener.try_clone().unwrap();
-        let conexiones = Arc::clone(&self.conexiones);
 
         thread::spawn(move || {
             for stream in listener.incoming() {
                 if let Ok(mut stream) = stream {
                     let manejador_clon = Arc::clone(&manejador);
-                    let conexiones_clon: Arc<Mutex<HashMap<String, TcpStream>>> = Arc::clone(&conexiones);
 
                     thread::spawn(move || {
                         loop {

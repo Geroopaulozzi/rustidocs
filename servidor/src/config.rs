@@ -3,13 +3,13 @@ use std::fs;
 use std::net::IpAddr;
 use std::str::FromStr;
 
+#[derive(Debug, Clone)]
 pub struct NodoConfig {
     pub node_id: String,
     pub ip: IpAddr,
     pub puerto_clientes: u16,
     pub puerto_cluster: u16,
     pub es_master: bool,
-    pub nodos_conocidos: Vec<(String, IpAddr, u16)>,
 }
 
 impl NodoConfig {
@@ -57,28 +57,12 @@ impl NodoConfig {
             .parse::<bool>()
             .map_err(|_| "`es_master` inválido (true/false)")?;
 
-        let mut nodos_conocidos = vec![];
-
-        if let Some(peers) = map.get("nodos_conocidos") {
-            for peer in peers.split(',') {
-                let datos: Vec<&str> = peer.trim().split(':').collect();
-                if datos.len() != 3 {
-                    return Err(format!("Formato inválido en nodos_conocidos: {}", peer));
-                }
-                let peer_id = datos[0].to_string();
-                let peer_ip = IpAddr::from_str(datos[1]).map_err(|_| "IP inválida")?;
-                let peer_port: u16 = datos[2].parse().map_err(|_| "Puerto inválido")?;
-                nodos_conocidos.push((peer_id, peer_ip, peer_port));
-            }
-        }
-
         Ok(NodoConfig {
             node_id,
             ip,
             puerto_clientes,
             puerto_cluster,
             es_master,
-            nodos_conocidos,
         })
     }
 }

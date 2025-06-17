@@ -9,7 +9,7 @@ pub enum Mensaje {
     FailoverPromote { from: NodoInfo },
     VoteFail { voter_id: String, target_id: String },
     ReplicaSet { clave: String, valor: String },
-    AssignSlots(Vec<u16>),  // Nuevo mensaje para asignación de slots dinámica
+    AssignSlots(Vec<u16>),
 }
 
 impl Mensaje {

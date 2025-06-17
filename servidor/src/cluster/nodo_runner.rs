@@ -1,5 +1,3 @@
-// servidor/src/cluster/nodo_runner.rs
-
 use crate::cluster::bus::Mensaje;
 use crate::cluster::cluster_bus::ClusterBus;
 use crate::cluster::nodo::Nodo;
@@ -11,7 +9,7 @@ use std::time::{Duration, Instant};
 use std::thread;
 
 const TIMEOUT_MS: u128 = 3000;
-const INTERVALO_GOSSIP_MS: u64 = 150;
+const INTERVALO_GOSSIP_MS: u64 = 50;
 
 pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
     let mensajes: Arc<Mutex<Vec<Mensaje>>> = Arc::new(Mutex::new(Vec::new()));
@@ -40,7 +38,7 @@ fn procesar_mensajes(
     let mut queue = mensajes.lock().unwrap();
     while let Some(msg) = queue.pop() {
         match msg {
-            Mensaje::Meet(info) => manejar_meet(nodo, info),
+            Mensaje::Meet(info) => manejar_meet(nodo, info, bus),
             Mensaje::Ping { from, known_nodes } => manejar_ping(nodo, from, known_nodes, bus),
             Mensaje::Pong { from } => manejar_pong(nodo, from),
             Mensaje::FailoverPromote { from } => manejar_promocion(nodo, from),
@@ -54,10 +52,15 @@ fn procesar_mensajes(
     }
 }
 
-fn manejar_meet(nodo: &Arc<Mutex<Nodo>>, info: NodoInfo) {
+fn manejar_meet(nodo: &Arc<Mutex<Nodo>>, info: NodoInfo, bus: &ClusterBus) {
     if let Ok(mut n) = nodo.lock() {
-        println!("[{}] Recibí MEET de {}", n.info.id, info.id);
-        n.tabla_nodos.insert(info.id.clone(), info);
+        if !n.tabla_nodos.contains_key(&info.id) {
+            println!("[{}] Recibí MEET de {}", n.info.id, info.id);
+            n.tabla_nodos.insert(info.id.clone(), info.clone());
+
+            let direccion = format!("{}:{}", info.ip, info.puerto_cluster);
+            bus.conectar_a(&info.id, &direccion);
+        }
     }
 }
 
@@ -238,7 +241,6 @@ fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &Clus
                 t.estado = Estado::Fail;
             }
 
-            // Promoción automática
             if n.replicas.iter().any(|r| r.id == target) && !n.info.es_master {
                 let my_offset = n.tabla_nodos.get(&n.info.id).map(|r| r.repl_offset).unwrap_or(0);
                 let highest_offset = n.replicas.iter()
