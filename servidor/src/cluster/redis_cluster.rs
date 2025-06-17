@@ -141,7 +141,7 @@ fn asignar_slots(nodos: &[Arc<Mutex<Nodo>>]) {
         };
 
         if let Ok(mut nodo) = nodo_arc.lock() {
-            nodo.set_slots((start as u16..end as u16).collect());
+            nodo.info.slots = (start as u16..end as u16).collect();
         } else {
             eprintln!("Error: no se pudo lockear el master al asignar slots");
         }

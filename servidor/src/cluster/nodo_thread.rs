@@ -32,9 +32,9 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>, bus: Arc<Mutex<Bu
             eprintln!("Error: no se pudo obtener el lock de Nodo para obtener pubsub_registry");
             return;
         };
-
+        let bus_clonado = Arc::clone(&bus);
         thread::spawn(move || {
-            iniciar_tcp_server(nodo_clonado, puerto, registry_clonado);
+            iniciar_tcp_server(nodo_clonado, puerto, registry_clonado, bus_clonado);
         });
     }
 
@@ -303,10 +303,12 @@ fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &Arc<
 }
 
 fn aplicar_replicacion(nodo: &Arc<Mutex<Nodo>>, clave: String, valor: String) {
-    if let Ok(mut n) = nodo.lock() {
-        n.db.insert(clave.clone(), Element::RedisString(valor.clone()));
-        n.info.repl_offset += 1;
-        println!("[{}] ReplicaSet aplicado: {} = {}", n.info.id, clave, valor);
+    if let Ok(n) = nodo.lock() {
+        if let Ok(mut db) = n.db.write() {
+            db.insert(clave.clone(), Element::RedisString(valor.clone()));
+        } else {
+            eprintln!("No se pudo obtener el lock de escritura");
+        }
     }
 }
 
