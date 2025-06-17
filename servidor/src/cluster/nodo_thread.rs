@@ -32,9 +32,8 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>, bus: Arc<Mutex<Bu
             eprintln!("Error: no se pudo obtener el lock de Nodo para obtener pubsub_registry");
             return;
         };
-        let bus_clonado = Arc::clone(&bus);
         thread::spawn(move || {
-            iniciar_tcp_server(nodo_clonado, puerto, registry_clonado, bus_clonado);
+            iniciar_tcp_server(nodo_clonado, puerto, registry_clonado);
         });
     }
 

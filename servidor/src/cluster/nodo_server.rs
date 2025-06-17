@@ -1,4 +1,3 @@
-use crate::cluster::bus::Bus;
 use crate::cluster::new_command_handler::new_command_handler;
 use crate::cluster::nodo::Nodo;
 use crate::redis_commands::pubsub::{PubSubContext, PubSubRegistry, get_pubsub_handler};
@@ -21,7 +20,6 @@ pub fn iniciar_tcp_server(
     nodo: Arc<Mutex<Nodo>>,
     puerto: u16,
     registry: Arc<PubSubRegistry>,
-    bus: Arc<Mutex<Bus>>,
 ) {
     let addr = format!("0.0.0.0:{}", puerto);
     let listener = match TcpListener::bind(&addr) {
@@ -54,7 +52,6 @@ pub fn iniciar_tcp_server(
                 let nodo_clonado = Arc::clone(&nodo);
                 let registry_clonado = Arc::clone(&registry);
                 let pub_tx_clonado = global_pub_tx.clone();
-                let bus_clonado = Arc::clone(&bus);
 
                 if let Ok(nodo_guard) = nodo.lock() {
                     let info = &nodo_guard.info;
@@ -79,7 +76,6 @@ pub fn iniciar_tcp_server(
                         registry_clonado,
                         pub_tx_clonado,
                         client_id,
-                        bus_clonado,
                     );
                 });
             }
@@ -94,7 +90,6 @@ fn manejar_cliente(
     registry: Arc<PubSubRegistry>,
     global_pub_tx: mpsc::Sender<GlobalPubSubMessage>,
     client_id: usize,
-    bus: Arc<Mutex<Bus>>,
 ) {
     let (write_tx, write_rx) = mpsc::channel::<String>();
     let mut my_channels = Vec::new();
@@ -151,7 +146,7 @@ fn manejar_cliente(
                             Element::ErrorType("INTERNAL ERROR".into())
                         }
                     } else {
-                        new_command_handler(&elem, &nodo, &bus)
+                        new_command_handler(&elem, &nodo)
                     };
 
                     let out = serialize_element(&reply);
