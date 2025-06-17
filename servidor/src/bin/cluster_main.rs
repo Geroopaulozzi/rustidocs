@@ -6,7 +6,7 @@ fn main() {
 
     println!("Iniciando cluster con {} masters desde puerto base {}", config.cantidad_masters, config.port_base);
 
-    let (_bus, _nodos) = cluster::redis_cluster::inicializar_cluster_con_bus(
+    let (_bus, _nodos) = cluster::redis_cluster_bootstrap::inicializar_cluster_con_bus(
         config.cantidad_masters, 
         config.port_base
     );

@@ -1,27 +1,18 @@
-//! Módulo de configuración para el cluster Redis-like.
-//!
-//! Permite cargar parámetros desde un archivo de texto tipo `redis.conf`
-//! Ejemplo de archivo:
-//! 
-//! port_base 7000
-//! masters 3
-
 use std::collections::HashMap;
 use std::fs;
+use std::net::IpAddr;
+use std::str::FromStr;
 
-/// Configuración principal del cluster.
-#[derive(Debug)]
-pub struct Config {
-    /// Puerto base desde donde arrancan los nodos (ej: 7000).
-    pub port_base: u16,
-    /// Cantidad de masters a levantar.
-    pub cantidad_masters: usize,
+pub struct NodoConfig {
+    pub node_id: String,
+    pub ip: IpAddr,
+    pub puerto_clientes: u16,
+    pub puerto_cluster: u16,
+    pub es_master: bool,
+    pub nodos_conocidos: Vec<(String, IpAddr, u16)>,
 }
 
-impl Config {
-    /// Carga la configuración desde un archivo `redis.conf` plano.
-    ///
-    /// El archivo debe tener líneas `clave valor`, se ignoran comentarios (`#`) y líneas vacías.
+impl NodoConfig {
     pub fn load(path: &str) -> Result<Self, String> {
         let data = fs::read_to_string(path)
             .map_err(|e| format!("No se pudo leer config {}: {}", path, e))?;
@@ -31,32 +22,63 @@ impl Config {
         for line in data.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
-                continue; // Comentario o línea vacía
+                continue;
             }
-
             let parts: Vec<&str> = line.split_whitespace().collect();
             if parts.len() < 2 {
                 return Err(format!("Línea inválida en config: {}", line));
             }
-
-            map.insert(parts[0].to_string(), parts[1].to_string());
+            map.insert(parts[0].to_string(), parts[1..].join(" "));
         }
 
-        let port_base = map
-            .get("port_base")
-            .ok_or("`port_base` no especificado en config".to_string())?
-            .parse()
-            .map_err(|_| "`port_base` debe ser un número".to_string())?;
+        let node_id = map
+            .get("node_id")
+            .ok_or("`node_id` no especificado")?
+            .to_string();
 
-        let cantidad_masters = map
-            .get("masters")
-            .ok_or("`masters` no especificado en config".to_string())?
-            .parse()
-            .map_err(|_| "`masters` debe ser un número".to_string())?;
+        let ip = IpAddr::from_str(map.get("ip").ok_or("`ip` no especificado")?)
+            .map_err(|_| "`ip` inválido")?;
 
-        Ok(Config {
-            port_base,
-            cantidad_masters,
+        let puerto_clientes = map
+            .get("puerto_clientes")
+            .ok_or("`puerto_clientes` no especificado")?
+            .parse()
+            .map_err(|_| "`puerto_clientes` inválido")?;
+
+        let puerto_cluster = map
+            .get("puerto_cluster")
+            .ok_or("`puerto_cluster` no especificado")?
+            .parse()
+            .map_err(|_| "`puerto_cluster` inválido")?;
+
+        let es_master = map
+            .get("es_master")
+            .ok_or("`es_master` no especificado")?
+            .parse::<bool>()
+            .map_err(|_| "`es_master` inválido (true/false)")?;
+
+        let mut nodos_conocidos = vec![];
+
+        if let Some(peers) = map.get("nodos_conocidos") {
+            for peer in peers.split(',') {
+                let datos: Vec<&str> = peer.trim().split(':').collect();
+                if datos.len() != 3 {
+                    return Err(format!("Formato inválido en nodos_conocidos: {}", peer));
+                }
+                let peer_id = datos[0].to_string();
+                let peer_ip = IpAddr::from_str(datos[1]).map_err(|_| "IP inválida")?;
+                let peer_port: u16 = datos[2].parse().map_err(|_| "Puerto inválido")?;
+                nodos_conocidos.push((peer_id, peer_ip, peer_port));
+            }
+        }
+
+        Ok(NodoConfig {
+            node_id,
+            ip,
+            puerto_clientes,
+            puerto_cluster,
+            es_master,
+            nodos_conocidos,
         })
     }
 }

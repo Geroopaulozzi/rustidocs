@@ -1,4 +1,4 @@
-use servidor::cluster::redis_cluster::inicializar_cluster_con_bus;
+use servidor::cluster::redis_cluster_bootstrap::inicializar_cluster_con_bus;
 use servidor::cluster::nodo::Nodo;
 use common::element::Element;
 use std::sync::{Arc, Mutex, RwLock};
