@@ -7,35 +7,35 @@ use std::thread::sleep;
 use std::time::Duration;
 use std::fs;
 
+const RETRIES: usize = 5;
+const RETRY_INTERVAL_MS: u64 = 1000;
+
 fn main() {
-    println!("Iniciando Cluster Manager...");
+    println!("Iniciando Cluster Manager");
 
     let nodos = cargar_nodos_desde_configs("./nodos/");
 
-    for (id_a, nodo_a) in &nodos {
-        let direccion_a = format!("{}:{}", nodo_a.ip, nodo_a.puerto_cluster);
-        let bus = ClusterBus::nuevo("manager".to_string(), 0);
+    let masters: Vec<_> = nodos
+        .iter()
+        .filter(|(_, cfg)| cfg.es_master)
+        .map(|(id, cfg)| (id, cfg))
+        .collect();
 
-        bus.conectar_a(id_a, &direccion_a);
+    let replicas: Vec<_> = nodos
+        .iter()
+        .filter(|(_, cfg)| !cfg.es_master)
+        .map(|(id, cfg)| (id, cfg))
+        .collect();
 
-        for (id_b, nodo_b) in &nodos {
-            if id_a != id_b {
-                let info_b = NodoInfo::new(
-                    &nodo_b.node_id,
-                    nodo_b.ip,
-                    nodo_b.puerto_clientes,
-                    nodo_b.puerto_cluster,
-                    nodo_b.es_master,
-                );
-                bus.enviar_a(id_a, &Mensaje::Meet(info_b));
-            }
-        }
-    }
+    println!("Masters: {}", masters.len());
+    println!("Replicas: {}", replicas.len());
 
-    println!("Todos los MEET enviados.");
-    sleep(Duration::from_secs(10));
+    ejecutar_meet(&nodos);
+    sleep(Duration::from_secs(2));
 
-    asignar_slots(&nodos);
+    esperar_que_todos_esten_online(&nodos);
+    asignar_slots(&masters);
+    asignar_replicas_round_robin(&masters, &replicas);
 }
 
 fn cargar_nodos_desde_configs(path: &str) -> Vec<(String, NodoConfig)> {
@@ -53,9 +53,62 @@ fn cargar_nodos_desde_configs(path: &str) -> Vec<(String, NodoConfig)> {
     nodos
 }
 
-fn asignar_slots(nodos: &Vec<(String, NodoConfig)>) {
-    let masters: Vec<_> = nodos.iter().filter(|(_, cfg)| cfg.es_master).collect();
+fn ejecutar_meet(nodos: &Vec<(String, NodoConfig)>) {
+    for (id_a, nodo_a) in nodos {
+        let direccion_a = format!("{}:{}", nodo_a.ip, nodo_a.puerto_cluster);
+        let bus = ClusterBus::nuevo("manager".to_string(), 0);
 
+        let _ = bus.conectar_a(id_a, &direccion_a);
+
+        for (id_b, nodo_b) in nodos {
+            if id_a != id_b {
+                let info_b = NodoInfo::new(
+                    &nodo_b.node_id,
+                    nodo_b.ip,
+                    nodo_b.puerto_clientes,
+                    nodo_b.puerto_cluster,
+                    nodo_b.es_master,
+                    None,
+                );
+                bus.enviar_a(id_a, &Mensaje::Meet(info_b));
+            }
+        }
+    }
+
+    println!("MEET completo.");
+}
+
+fn esperar_que_todos_esten_online(nodos: &Vec<(String, NodoConfig)>) {
+    println!("Esperando que todos los nodos estén online...");
+
+    for (id, nodo) in nodos {
+        let direccion = format!("{}:{}", nodo.ip, nodo.puerto_cluster);
+        let mut conectado = false;
+
+        for intento in 1..=RETRIES {
+            let bus = ClusterBus::nuevo("manager".to_string(), 0);
+            if bus.conectar_a(id, &direccion).is_ok() {
+                conectado = true;
+                println!("[manager] Nodo {} online.", id);
+                break;
+            } else {
+                println!(
+                    "[manager] Intento {}/{} fallido para nodo {}. Reintentando...",
+                    intento, RETRIES, id
+                );
+                sleep(Duration::from_millis(RETRY_INTERVAL_MS));
+            }
+        }
+
+        if !conectado {
+            println!("[manager] ERROR: Nodo {} no responde.", id);
+        }
+    }
+
+    println!("Todos los nodos disponibles.");
+}
+
+fn asignar_slots(masters: &Vec<(&String, &NodoConfig)>) {
     let total_slots = 16384;
     let slots_por_nodo = total_slots / masters.len();
 
@@ -67,11 +120,37 @@ fn asignar_slots(nodos: &Vec<(String, NodoConfig)>) {
 
         let direccion = format!("{}:{}", cfg.ip, cfg.puerto_cluster);
         let bus = ClusterBus::nuevo("manager".to_string(), 0);
-        bus.conectar_a(id, &direccion);
+        let _ = bus.conectar_a(id, &direccion);
         bus.enviar_a(id, &Mensaje::AssignSlots(slots));
 
-        println!("Asignados slots {}..{} al nodo {}", start, end - 1, id);
+        println!("Slots {}..{} asignados a master {}", start, end - 1, id);
+    }
+}
+
+fn asignar_replicas_round_robin(
+    masters: &Vec<(&String, &NodoConfig)>,
+    replicas: &Vec<(&String, &NodoConfig)>
+) {
+    let total_masters = masters.len();
+
+    for (index, (replica_id, replica_cfg)) in replicas.iter().enumerate() {
+        let master_idx = index % total_masters;
+        let (master_id, _) = masters[master_idx];
+
+        let direccion = format!("{}:{}", replica_cfg.ip, replica_cfg.puerto_cluster);
+        let bus = ClusterBus::nuevo("manager".to_string(), 0);
+        let _ = bus.conectar_a(replica_id, &direccion);
+
+        bus.enviar_a(
+            replica_id,
+            &Mensaje::AssignReplica {
+                replica_id: (*replica_id).clone(),
+                master_id: (*master_id).clone(),
+            },
+        );
+
+        println!("Replica {} asignada a master {}", replica_id, master_id);
     }
 
-    println!("Asignación de slots completa.");
+    println!("Asignación de replicas (round-robin) finalizada.");
 }

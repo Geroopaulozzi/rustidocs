@@ -1,4 +1,5 @@
-use servidor::cluster::nodo::Nodo;use servidor::cluster::cluster_bus::ClusterBus;
+use servidor::cluster::nodo::Nodo;
+use servidor::cluster::cluster_bus::ClusterBus;
 use servidor::cluster::nodo_runner::run_nodo;
 use servidor::config::NodoConfig;
 use std::env;

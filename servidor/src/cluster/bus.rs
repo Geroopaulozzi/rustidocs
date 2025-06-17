@@ -10,6 +10,7 @@ pub enum Mensaje {
     VoteFail { voter_id: String, target_id: String },
     ReplicaSet { clave: String, valor: String },
     AssignSlots(Vec<u16>),
+    AssignReplica { replica_id: String, master_id: String },
 }
 
 impl Mensaje {
@@ -52,6 +53,11 @@ impl Mensaje {
                 for slot in slots {
                     buf.extend(slot.to_le_bytes());
                 }
+            }
+            Mensaje::AssignReplica { replica_id, master_id } => {
+                buf.push(ASSIGN_REPLICA);
+                buf.extend(string_to_bytes(replica_id));
+                buf.extend(string_to_bytes(master_id));
             }
         }
         buf
@@ -109,6 +115,12 @@ impl Mensaje {
                     offset += 2;
                 }
                 Ok(Mensaje::AssignSlots(slots))
+            }
+            ASSIGN_REPLICA => {
+                let (replica_id, used1) = string_from_bytes(&buf[offset..])?;
+                offset += used1;
+                let (master_id, used2) = string_from_bytes(&buf[offset..])?;
+                Ok(Mensaje::AssignReplica { replica_id, master_id })
             }
             _ => Err(format!("Tipo de mensaje desconocido: {}", tipo)),
         }

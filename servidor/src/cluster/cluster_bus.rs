@@ -8,7 +8,7 @@ use std::thread;
 pub struct ClusterBus {
     pub id: String,
     pub listener: TcpListener,
-    pub conexiones: Arc<Mutex<HashMap<String, TcpStream>>>,
+    pub conexiones: Arc<Mutex<HashMap<String, Arc<Mutex<TcpStream>>>>>,
 }
 
 impl ClusterBus {
@@ -22,7 +22,6 @@ impl ClusterBus {
     }
 
     /// Arranca el listener de mensajes entrantes en un thread separado.
-    /// Cada vez que llega un mensaje completo, lo despacha al manejador recibido.
     pub fn iniciar_escucha(&self, manejador: Arc<dyn Fn(Mensaje) + Send + Sync + 'static>) {
         let listener = self.listener.try_clone().unwrap();
 
@@ -57,19 +56,21 @@ impl ClusterBus {
     }
 
     /// Intenta abrir conexión a otro nodo por dirección IP:PORT.
-    pub fn conectar_a(&self, id_peer: &str, direccion: &str) {
-        if let Ok(stream) = TcpStream::connect(direccion) {
-            stream.set_nodelay(true).unwrap();
-            self.conexiones.lock().unwrap().insert(id_peer.to_string(), stream);
-            println!("[{}] Conectado a {}", self.id, id_peer);
-        } else {
-            eprintln!("[{}] Error conectando a {}", self.id, id_peer);
+    pub fn conectar_a(&self, id: &str, direccion: &str) -> Result<(), String> {
+        match TcpStream::connect(direccion) {
+            Ok(stream) => {
+                let mutex_stream = Arc::new(Mutex::new(stream));
+                self.conexiones.lock().unwrap().insert(id.to_string(), mutex_stream);
+                Ok(())
+            }
+            Err(e) => Err(format!("Error conectando a {}: {}", id, e)),
         }
     }
 
     /// Envía un mensaje a un nodo conocido.
     pub fn enviar_a(&self, id_peer: &str, mensaje: &Mensaje) {
-        if let Some(stream) = self.conexiones.lock().unwrap().get_mut(id_peer) {
+        if let Some(stream_arc) = self.conexiones.lock().unwrap().get(id_peer) {
+            let mut stream = stream_arc.lock().unwrap();
             let data = mensaje.to_bytes();
             let len = (data.len() as u32).to_le_bytes();
             if stream.write_all(&len).is_ok() {

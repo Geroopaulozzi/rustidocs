@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::thread;
 
-const TIMEOUT_MS: u128 = 3000;
+const TIMEOUT_MS: u128 = 6000;
 const INTERVALO_GOSSIP_MS: u64 = 50;
 
 pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
@@ -47,6 +47,13 @@ fn procesar_mensajes(
             Mensaje::AssignSlots(slots) => {
                 nodo.lock().unwrap().set_slots(slots);
                 println!("[{}] Slots asignados dinámicamente", nodo.lock().unwrap().info.id);
+            }
+            Mensaje::AssignReplica { replica_id, master_id } => {
+                let mut n = nodo.lock().unwrap();
+                if n.info.id == replica_id {
+                    n.info.master_id = Some(master_id.clone());
+                    println!("[{}] Ahora replica de {}", n.info.id, master_id);
+                }
             }            
         }
     }
@@ -79,16 +86,19 @@ fn manejar_ping(
         } else {
             let mut nuevo = from.clone();
             nuevo.ultimo_ping = Instant::now();
-            n.tabla_nodos.insert(from.id.clone(), nuevo);
+            n.tabla_nodos.insert(from.id.clone(), nuevo.clone());
+
+            let direccion = format!("{}:{}", nuevo.ip, nuevo.puerto_cluster);
+            bus.conectar_a(&nuevo.id, &direccion);
         }
 
         for otro in known_nodes {
             if otro.id != n.info.id && !n.tabla_nodos.contains_key(&otro.id) {
-                println!(
-                    "[{}] Agrego {} a tabla_nodos por gossip",
-                    n.info.id, otro.id
-                );
-                n.tabla_nodos.insert(otro.id.clone(), otro);
+                println!("[{}] Agrego {} a tabla_nodos por gossip", n.info.id, otro.id);
+                n.tabla_nodos.insert(otro.id.clone(), otro.clone());
+
+                let direccion = format!("{}:{}", otro.ip, otro.puerto_cluster);
+                bus.conectar_a(&otro.id, &direccion);
             }
         }
 
@@ -100,6 +110,7 @@ fn manejar_ping(
         );
     }
 }
+
 
 fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
     if let Ok(mut n) = nodo.lock() {
@@ -121,12 +132,12 @@ fn manejar_promocion(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
 }
 
 fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
-    let (candidatos, id_nodo_actual): (Vec<String>, String);
+    let mut candidatos = vec![];
+    let id_nodo_actual: String;
 
     {
         if let Ok(mut n) = nodo.lock() {
             let now = Instant::now();
-            let mut tmp = vec![];
             id_nodo_actual = n.info.id.clone();
 
             for (id, info) in n.tabla_nodos.iter_mut() {
@@ -134,18 +145,19 @@ fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
                 let segundos = elapsed.as_secs();
                 let millis = elapsed.subsec_millis();
 
-                if elapsed.as_millis() > TIMEOUT_MS && info.estado != Estado::Fail {
+                if elapsed.as_millis() > TIMEOUT_MS && info.estado == Estado::Active {
                     println!(
                         "[{}] Evaluando nodo {}: último ping hace {}s {}ms",
                         id_nodo_actual, id, segundos, millis
                     );
                     println!("[{}] Marca {} como PFAIL", id_nodo_actual, id);
                     info.estado = Estado::Pfail;
-                    tmp.push(id.clone());
+                }
+
+                if info.estado == Estado::Pfail || info.estado == Estado::Fail {
+                    candidatos.push(id.clone());
                 }
             }
-
-            candidatos = tmp;
         } else {
             return;
         }
@@ -170,6 +182,8 @@ fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
     }
 }
 
+
+
 fn ejecutar_gossip(
     nodo: &Arc<Mutex<Nodo>>,
     bus: &ClusterBus,
@@ -184,6 +198,7 @@ fn ejecutar_gossip(
         n.tabla_nodos
             .values()
             .filter(|info| info.id != n.info.id)
+            .filter(|info| info.estado != Estado::Fail)
             .cloned()
             .collect::<Vec<_>>()
     } else {
