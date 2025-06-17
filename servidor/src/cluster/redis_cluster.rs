@@ -43,14 +43,14 @@ pub fn inicializar_cluster_con_bus(
         thread::spawn(move || run_nodo(nodo_clonado, rx, bus_clonado));
     }
     for nodo in &nodos {
-    if let Ok(n) = nodo.lock() {
-        for info in &mut nodos_info {
-            if info.id == n.info.id {
-                info.slots = n.info.slots.clone(); // Copiar los slots actualizados
+        if let Ok(n) = nodo.lock() {
+            for info in &mut nodos_info {
+                if info.id == n.info.id {
+                    info.slots = n.info.slots.clone(); // Copiar los slots actualizados
+                }
             }
         }
     }
-}
 
     // 4. Enviar mensajes MEET
     thread::sleep(Duration::from_millis(100));
@@ -135,18 +135,16 @@ fn asignar_slots(nodos: &[Arc<Mutex<Nodo>>]) {
         if let Ok(mut nodo) = nodo_arc.lock() {
             nodo.info.slots = (start as u16..end as u16).collect();
             println!(
-            "===================[{}] Slots asignados: {}-{} ({} slots)=========================",
-            nodo.info.id,
-            nodo.info.slots.first().unwrap_or(&0),
-            nodo.info.slots.last().unwrap_or(&0),
-            nodo.info.slots.len()
-        );
-
+                "===================[{}] Slots asignados: {}-{} ({} slots)=========================",
+                nodo.info.id,
+                nodo.info.slots.first().unwrap_or(&0),
+                nodo.info.slots.last().unwrap_or(&0),
+                nodo.info.slots.len()
+            );
         } else {
             eprintln!("Error: no se pudo lockear el master al asignar slots");
         }
     }
-    
 }
 
 fn enviar_meet_inicial(bus: &Arc<Mutex<Bus>>, nodos_info: &[NodoInfo]) {

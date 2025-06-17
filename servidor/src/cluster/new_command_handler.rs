@@ -1,7 +1,7 @@
+use crate::cluster::bus::Bus;
 use crate::cluster::nodo::Nodo;
 use crate::cluster::nodo_info::{Estado, NodoInfo};
 use common::element::Element;
-use crate::cluster::bus::Bus;
 
 use std::sync::{Arc, Mutex};
 
@@ -59,11 +59,7 @@ fn calcular_slot(clave: &str) -> u16 {
 fn buscar_duenio_slot(nodo: &Nodo, slot: u16) -> Option<NodoInfo> {
     nodo.tabla_nodos
         .values()
-        .find(|info| {
-            info.estado == Estado::Active
-                && info.es_master
-                && info.slots.contains(&slot)
-        })
+        .find(|info| info.estado == Estado::Active && info.es_master && info.slots.contains(&slot))
         .cloned()
 }
 

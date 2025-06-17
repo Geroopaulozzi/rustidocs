@@ -1,10 +1,10 @@
+use crate::cluster::bus::Bus;
+use crate::cluster::new_command_handler::new_command_handler;
 use crate::cluster::nodo::Nodo;
 use crate::redis_commands::pubsub::{PubSubContext, PubSubRegistry, get_pubsub_handler};
 use common::element::Element;
 use common::parser::parse_element;
 use common::serializer::serialize_element;
-use crate::cluster::new_command_handler::new_command_handler;
-use crate::cluster::bus::Bus;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -17,7 +17,12 @@ use std::thread;
 
 type GlobalPubSubMessage = (String, String);
 
-pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<PubSubRegistry>, bus: Arc<Mutex<Bus>>,) {
+pub fn iniciar_tcp_server(
+    nodo: Arc<Mutex<Nodo>>,
+    puerto: u16,
+    registry: Arc<PubSubRegistry>,
+    bus: Arc<Mutex<Bus>>,
+) {
     let addr = format!("0.0.0.0:{}", puerto);
     let listener = match TcpListener::bind(&addr) {
         Ok(l) => l,
@@ -50,18 +55,22 @@ pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<Pub
                 let registry_clonado = Arc::clone(&registry);
                 let pub_tx_clonado = global_pub_tx.clone();
                 let bus_clonado = Arc::clone(&bus);
-            
+
                 if let Ok(nodo_guard) = nodo.lock() {
-                let info = &nodo_guard.info;
-                println!(
-                    "[{}] Cliente #{} conectado al nodo {}:{} (ID: {}). Rol: {}",
-                    info.id,
-                    client_id,
-                    info.ip,
-                    info.puerto_clientes,
-                    info.id,
-                    if nodo_guard.info.es_master { "MASTER" } else { "REPLICA" }
-                     );
+                    let info = &nodo_guard.info;
+                    println!(
+                        "[{}] Cliente #{} conectado al nodo {}:{} (ID: {}). Rol: {}",
+                        info.id,
+                        client_id,
+                        info.ip,
+                        info.puerto_clientes,
+                        info.id,
+                        if nodo_guard.info.es_master {
+                            "MASTER"
+                        } else {
+                            "REPLICA"
+                        }
+                    );
                 }
                 thread::spawn(move || {
                     manejar_cliente(
@@ -127,23 +136,23 @@ fn manejar_cliente(
                     };
 
                     let reply = if let Some(pubsub_handler) = get_pubsub_handler(cmd.clone()) {
-                    let mut ps_ctx = PubSubContext {
-                        client_id,
-                        write_tx: &write_tx,
-                        global_pub_tx: &global_pub_tx,
-                        registry: &registry,
-                        my_channels: &mut my_channels,
-                        my_patterns: &mut my_patterns,
-                    };
-                    if let Ok(n) = nodo.lock() {
-                       pubsub_handler(&elem, n.db.clone(), &mut ps_ctx)
+                        let mut ps_ctx = PubSubContext {
+                            client_id,
+                            write_tx: &write_tx,
+                            global_pub_tx: &global_pub_tx,
+                            registry: &registry,
+                            my_channels: &mut my_channels,
+                            my_patterns: &mut my_patterns,
+                        };
+                        if let Ok(n) = nodo.lock() {
+                            pubsub_handler(&elem, n.db.clone(), &mut ps_ctx)
+                        } else {
+                            eprintln!("Error obteniendo lock de nodo en pubsub handler");
+                            Element::ErrorType("INTERNAL ERROR".into())
+                        }
                     } else {
-                        eprintln!("Error obteniendo lock de nodo en pubsub handler");
-                        Element::ErrorType("INTERNAL ERROR".into())
-                    }
-                } else {
-                    new_command_handler(&elem, &nodo, &bus)
-                };
+                        new_command_handler(&elem, &nodo, &bus)
+                    };
 
                     let out = serialize_element(&reply);
                     if write_tx.send(out).is_err() {
@@ -194,4 +203,3 @@ fn start_pubsub_dispatcher(registry: Arc<PubSubRegistry>, rx: mpsc::Receiver<Glo
 //     let (_tx, _rx) = mpsc::channel();
 //     _tx
 // }
-
