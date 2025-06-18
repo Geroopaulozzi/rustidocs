@@ -1,6 +1,7 @@
 use crate::cluster::bus::Mensaje;
 use crate::cluster::cluster_bus::ClusterBus;
 use crate::cluster::nodo::Nodo;
+use crate::cluster::nodo_server::iniciar_tcp_server;
 use crate::cluster::nodo_info::{Estado, NodoInfo};
 use common::element::Element;
 use rand::seq::SliceRandom;
@@ -12,9 +13,22 @@ const TIMEOUT_MS: u128 = 6000;
 const INTERVALO_GOSSIP_MS: u64 = 50;
 
 pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
-    let mensajes: Arc<Mutex<Vec<Mensaje>>> = Arc::new(Mutex::new(Vec::new()));
+    let registry = {
+        let n = nodo.lock().unwrap();
+        Arc::clone(&n.pubsub_registry)
+    };
 
+    let puerto_tcp = nodo.lock().unwrap().info.puerto_clientes;
+    let nodo_clonado = Arc::clone(&nodo);
+    let registry_clonado = Arc::clone(&registry);
+
+    thread::spawn(move || {
+        iniciar_tcp_server(nodo_clonado, puerto_tcp, registry_clonado);
+    });
+
+    let mensajes: Arc<Mutex<Vec<Mensaje>>> = Arc::new(Mutex::new(Vec::new()));
     let mensajes_clone = Arc::clone(&mensajes);
+
     bus.iniciar_escucha(Arc::new(move |msg| {
         let mut queue = mensajes_clone.lock().unwrap();
         queue.push(msg);
@@ -301,9 +315,11 @@ fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &Clus
 }
 
 fn aplicar_replicacion(nodo: &Arc<Mutex<Nodo>>, clave: String, valor: String) {
-    if let Ok(mut n) = nodo.lock() {
-        n.db.insert(clave.clone(), Element::RedisString(valor.clone()));
-        n.info.repl_offset += 1;
-        println!("[{}] ReplicaSet aplicado: {} = {}", n.info.id, clave, valor);
+    if let Ok(n) = nodo.lock() {
+        if let Ok(mut db) = n.db.write() {
+            db.insert(clave.clone(), Element::RedisString(valor.clone()));
+        } else {
+            eprintln!("No se pudo obtener el lock de escritura");
+        }
     }
 }

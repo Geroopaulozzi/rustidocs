@@ -125,6 +125,7 @@ impl NodoInfo {
                 estado: Estado::Active,
                 ultimo_ping: Instant::now(),
                 repl_offset: 0,
+                slots: Vec::new(),
             },
             offset,
         ))
