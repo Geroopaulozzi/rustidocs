@@ -1,3 +1,4 @@
+
 use crate::cluster::mensaje_tipo::*;
 use crate::cluster::nodo_info::NodoInfo;
 
@@ -96,8 +97,15 @@ impl Mensaje {
             PING => {
                 let (from, used) = NodoInfo::from_bytes(&buf[offset..])?;
                 offset += used;
-                let cantidad =
-                    u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap()) as usize;
+
+                if offset + 4 > buf.len() {
+                    return Err("Buffer muy corto para leer cantidad de nodos".into());
+                }
+                let cantidad = u32::from_le_bytes(
+                    buf[offset..offset + 4]
+                        .try_into()
+                        .map_err(|_| Err("No se pudo convertir cantidad".into()))?
+                ) as usize;
                 offset += 4;
 
                 let mut known_nodes = Vec::new();
@@ -132,12 +140,19 @@ impl Mensaje {
                 Ok(Mensaje::ReplicaSet { clave, valor })
             }
             ASSIGN_SLOTS => {
+                if offset + 4 > buf.len() {
+                    return Err("Buffer muy corto para leer cantidad de slots".to_string());
+                }
                 let cantidad =
-                    u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap()) as usize;
+                    u32::from_le_bytes(buf[offset..offset + 4].try_into().map_err(|_| Err("No se pudo convertir cantidad".to_string()))?) as usize;
                 offset += 4;
+
                 let mut slots = Vec::with_capacity(cantidad);
                 for _ in 0..cantidad {
-                    let slot = u16::from_le_bytes(buf[offset..offset + 2].try_into().unwrap());
+                    if offset + 2 > buf.len() {
+                        return Err("Buffer muy corto para leer slot".to_string());
+                    }
+                    let slot = u16::from_le_bytes(buf[offset..offset + 2].try_into().map_err(|_| Err("No se pudo convertir slot".into()))?);
                     slots.push(slot);
                     offset += 2;
                 }
@@ -166,7 +181,23 @@ fn string_to_bytes(s: &str) -> Vec<u8> {
 }
 
 fn string_from_bytes(buf: &[u8]) -> Result<(String, usize), String> {
-    let len = u32::from_le_bytes(buf[0..4].try_into().unwrap()) as usize;
-    let s = String::from_utf8(buf[4..4 + len].to_vec()).map_err(|e| e.to_string())?;
+    if buf.len() < 4 {
+        return Err("Buffer muy corto para leer longitud".into());
+    }
+    let len = u32::from_le_bytes(
+        buf[0..4]
+            .try_into()
+            .map_err(|_| "No se pudo convertir la longitud".to_string())?
+    ) as usize;
+
+    if buf.len() < 4 + len {
+        return Err(format!(
+            "Buffer muy corto: se esperaba string de {} bytes pero hay {}",
+            len, buf.len() - 4
+        ));
+    }
+
+    let s = String::from_utf8(buf[4..4 + len].to_vec())
+        .map_err(|e| format!("No es UTF-8 válido: {e}"))?;
     Ok((s, 4 + len))
 }

@@ -80,11 +80,29 @@ impl NodoInfo {
     pub fn from_bytes(buf: &[u8]) -> Result<(Self, usize), String> {
         let mut offset = 0;
 
-        let len_id = u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap()) as usize;
+        // Leer len_id
+        if buf.len() < offset + 4 {
+            return Err("Buffer muy corto para len_id".to_string());
+        }
+        let len_id = u32::from_le_bytes(
+            buf[offset..offset + 4]
+                .try_into()
+                .map_err(|_| "No se pudo convertir len_id".to_string())?
+        ) as usize;
         offset += 4;
-        let id = String::from_utf8(buf[offset..offset + len_id].to_vec()).unwrap();
+
+        // Leer id
+        if buf.len() < offset + len_id {
+            return Err("Buffer muy corto para id".to_string());
+        }
+        let id = String::from_utf8(buf[offset..offset + len_id].to_vec())
+            .map_err(|e| format!("id no es UTF-8 válido: {e}"))?;
         offset += len_id;
 
+        // Leer IP
+        if buf.len() < offset + 4 {
+            return Err("Buffer muy corto para IP".to_string());
+        }
         let ip = IpAddr::V4(Ipv4Addr::new(
             buf[offset],
             buf[offset + 1],
@@ -93,21 +111,59 @@ impl NodoInfo {
         ));
         offset += 4;
 
-        let puerto_clientes = u16::from_le_bytes(buf[offset..offset + 2].try_into().unwrap());
-        offset += 2;
-        let puerto_cluster = u16::from_le_bytes(buf[offset..offset + 2].try_into().unwrap());
+        // Leer puerto_clientes
+        if buf.len() < offset + 2 {
+            return Err("Buffer muy corto para puerto_clientes".to_string());
+        }
+        let puerto_clientes = u16::from_le_bytes(
+            buf[offset..offset + 2]
+                .try_into()
+                .map_err(|_| "No se pudo convertir puerto_clientes".to_string())?
+        );
         offset += 2;
 
+        // Leer puerto_cluster
+        if buf.len() < offset + 2 {
+            return Err("Buffer muy corto para puerto_cluster".to_string());
+        }
+        let puerto_cluster = u16::from_le_bytes(
+            buf[offset..offset + 2]
+                .try_into()
+                .map_err(|_| "No se pudo convertir puerto_cluster".to_string())?
+        );
+        offset += 2;
+
+        // Leer es_master
+        if buf.len() < offset + 1 {
+            return Err("Buffer muy corto para es_master".to_string());
+        }
         let es_master = buf[offset] != 0;
         offset += 1;
 
+        // Leer tiene_master
+        if buf.len() < offset + 1 {
+            return Err("Buffer muy corto para tiene_master".to_string());
+        }
         let tiene_master = buf[offset] != 0;
         offset += 1;
 
+        // Leer master_id (opcional)
         let master_id = if tiene_master {
-            let len_m = u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap()) as usize;
+            if buf.len() < offset + 4 {
+                return Err("Buffer muy corto para len_m".to_string());
+            }
+            let len_m = u32::from_le_bytes(
+                buf[offset..offset + 4]
+                    .try_into()
+                    .map_err(|_| "No se pudo convertir len_m".to_string())?
+            ) as usize;
             offset += 4;
-            let m_id = String::from_utf8(buf[offset..offset + len_m].to_vec()).unwrap();
+
+            if buf.len() < offset + len_m {
+                return Err("Buffer muy corto para master_id".to_string());
+            }
+            let m_id = String::from_utf8(buf[offset..offset + len_m].to_vec())
+                .map_err(|e| format!("master_id no es UTF-8 válido: {e}"))?;
             offset += len_m;
             Some(m_id)
         } else {
@@ -130,4 +186,5 @@ impl NodoInfo {
             offset,
         ))
     }
+
 }
