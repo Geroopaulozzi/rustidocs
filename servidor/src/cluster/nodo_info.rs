@@ -19,6 +19,7 @@ pub struct NodoInfo {
     pub estado: Estado,
     pub ultimo_ping: Instant,
     pub repl_offset: u64,
+    pub slots: Vec<u16>,
 }
 
 impl NodoInfo {
@@ -40,6 +41,7 @@ impl NodoInfo {
             estado: Estado::Active,
             ultimo_ping: Instant::now(),
             repl_offset: 0,
+            slots: Vec::new(),
         }
     }
 

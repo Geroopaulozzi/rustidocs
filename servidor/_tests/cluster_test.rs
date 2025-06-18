@@ -25,11 +25,11 @@ fn test_estado_gossip_despues_de_15_segundos() {
         for (id, info) in &nodo.tabla_nodos {
             let duracion = info.ultimo_ping.elapsed();
             let segundos = duracion.as_secs();
-            let millis = duracion.subsec_millis();
+            let largo = info.slots.len();
 
             println!(
-                "    - {} (master: {}, estado: {:?}, ultimo_ping: {}s {}ms)",
-                id, info.es_master, info.estado, segundos, millis
+                "    - {} (master: {}, estado: {:?}, ultimo_ping: {}s cant_slots: {})",
+                id, info.es_master, info.estado, segundos, largo
             );
         }
         println!();
