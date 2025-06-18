@@ -6,3 +6,4 @@ pub const VOTE_FAIL: u8 = 4;
 pub const REPLICA_SET: u8 = 5;
 pub const ASSIGN_SLOTS: u8 = 6;
 pub const ASSIGN_REPLICA: u8 = 7;
+pub const FAIL: u8 = 100;

@@ -20,6 +20,9 @@ pub struct NodoInfo {
     pub ultimo_ping: Instant,
     pub repl_offset: u64,
     pub slots: Vec<u16>,
+
+    // NUEVO CAMPO
+    pub envio_fail: bool,
 }
 
 impl NodoInfo {
@@ -42,6 +45,7 @@ impl NodoInfo {
             ultimo_ping: Instant::now(),
             repl_offset: 0,
             slots: Vec::new(),
+            envio_fail: false,
         }
     }
 
@@ -182,6 +186,7 @@ impl NodoInfo {
                 ultimo_ping: Instant::now(),
                 repl_offset: 0,
                 slots: Vec::new(),
+                envio_fail: false,
             },
             offset,
         ))

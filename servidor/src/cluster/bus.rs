@@ -28,6 +28,9 @@ pub enum Mensaje {
         replica_id: String,
         master_id: String,
     },
+    Fail {
+        id_nodo_fallido: String,
+    },
 }
 
 impl Mensaje {
@@ -82,6 +85,10 @@ impl Mensaje {
                 buf.extend(string_to_bytes(replica_id));
                 buf.extend(string_to_bytes(master_id));
             }
+            Mensaje::Fail { id_nodo_fallido } => {
+                buf.push(FAIL);
+                buf.extend(string_to_bytes(id_nodo_fallido));
+            }
         }
         buf
     }
@@ -97,25 +104,28 @@ impl Mensaje {
             PING => {
                 let (from, used) = NodoInfo::from_bytes(&buf[offset..])?;
                 offset += used;
-
+            
                 if offset + 4 > buf.len() {
                     return Err("Buffer muy corto para leer cantidad de nodos".into());
                 }
+            
                 let cantidad = u32::from_le_bytes(
                     buf[offset..offset + 4]
                         .try_into()
-                        .map_err(|_| Err("No se pudo convertir cantidad".into()))?
+                        .map_err(|_| "No se pudo convertir cantidad".to_string())?
                 ) as usize;
                 offset += 4;
-
+            
                 let mut known_nodes = Vec::new();
                 for _ in 0..cantidad {
                     let (info, used) = NodoInfo::from_bytes(&buf[offset..])?;
                     known_nodes.push(info);
                     offset += used;
                 }
+            
                 Ok(Mensaje::Ping { from, known_nodes })
             }
+            
             PONG => {
                 let (info, _) = NodoInfo::from_bytes(&buf[offset..])?;
                 Ok(Mensaje::Pong { from: info })
@@ -143,21 +153,28 @@ impl Mensaje {
                 if offset + 4 > buf.len() {
                     return Err("Buffer muy corto para leer cantidad de slots".to_string());
                 }
-                let cantidad =
-                    u32::from_le_bytes(buf[offset..offset + 4].try_into().map_err(|_| Err("No se pudo convertir cantidad".to_string()))?) as usize;
+                let cantidad = u32::from_le_bytes(
+                    buf[offset..offset + 4]
+                        .try_into()
+                        .map_err(|_| "No se pudo convertir cantidad".to_string())?
+                ) as usize;
                 offset += 4;
-
+            
                 let mut slots = Vec::with_capacity(cantidad);
                 for _ in 0..cantidad {
                     if offset + 2 > buf.len() {
                         return Err("Buffer muy corto para leer slot".to_string());
                     }
-                    let slot = u16::from_le_bytes(buf[offset..offset + 2].try_into().map_err(|_| Err("No se pudo convertir slot".into()))?);
+                    let slot = u16::from_le_bytes(
+                        buf[offset..offset + 2]
+                            .try_into()
+                            .map_err(|_| "No se pudo convertir slot".to_string())?
+                    );
                     slots.push(slot);
                     offset += 2;
                 }
                 Ok(Mensaje::AssignSlots(slots))
-            }
+            }            
             ASSIGN_REPLICA => {
                 let (replica_id, used1) = string_from_bytes(&buf[offset..])?;
                 offset += used1;
@@ -166,6 +183,10 @@ impl Mensaje {
                     replica_id,
                     master_id,
                 })
+            }
+            FAIL => {
+                let (id_nodo_fallido, _) = string_from_bytes(&buf[offset..])?;
+                Ok(Mensaje::Fail { id_nodo_fallido })
             }
             _ => Err(format!("Tipo de mensaje desconocido: {}", tipo)),
         }

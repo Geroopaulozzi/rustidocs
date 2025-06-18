@@ -8,6 +8,7 @@ use rand::seq::SliceRandom;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+use std::collections::{HashMap, HashSet};
 
 const TIMEOUT_MS: u128 = 6000;
 const INTERVALO_GOSSIP_MS: u64 = 50;
@@ -77,6 +78,9 @@ fn procesar_mensajes(
                     n.info.master_id = Some(master_id.clone());
                     println!("[{}] Ahora replica de {}", n.info.id, master_id);
                 }
+            }
+            Mensaje::Fail { id_nodo_fallido } => {
+                manejar_mensaje_fail(&nodo, &id_nodo_fallido);
             }
         }
     }
@@ -156,56 +160,45 @@ fn manejar_promocion(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
     }
 }
 
-fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
-    let mut candidatos = vec![];
-    let id_nodo_actual: String;
+pub fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
+    let mut nodo = nodo.lock().unwrap();
 
-    {
-        if let Ok(mut n) = nodo.lock() {
-            let now = Instant::now();
-            id_nodo_actual = n.info.id.clone();
+    let quorum = nodo
+        .tabla_nodos
+        .values()
+        .filter(|n| n.es_master && n.estado == Estado::Active)
+        .count() / 2 + 1;
 
-            for (id, info) in n.tabla_nodos.iter_mut() {
-                let elapsed = now.duration_since(info.ultimo_ping);
-                let segundos = elapsed.as_secs();
-                let millis = elapsed.subsec_millis();
+    let claves_votadas: Vec<String> = nodo.votos_recibidos.keys().cloned().collect();
 
-                if elapsed.as_millis() > TIMEOUT_MS && info.estado == Estado::Active {
-                    println!(
-                        "[{}] Evaluando nodo {}: último ping hace {}s {}ms",
-                        id_nodo_actual, id, segundos, millis
-                    );
-                    println!("[{}] Marca {} como PFAIL", id_nodo_actual, id);
-                    info.estado = Estado::Pfail;
-                }
+    for id_fallido in claves_votadas {
+        if let Some(votantes_set) = nodo.votos_recibidos.get(&id_fallido).cloned() {
+            if let Some(info_fallido) = nodo.tabla_nodos.get_mut(&id_fallido) {
+                if info_fallido.estado != Estado::Fail && !info_fallido.envio_fail {
+                    if votantes_set.len() >= quorum {
+                        info_fallido.estado = Estado::Fail;
+                        info_fallido.envio_fail = true;
 
-                if info.estado == Estado::Pfail || info.estado == Estado::Fail {
-                    candidatos.push(id.clone());
-                }
-            }
-        } else {
-            return;
-        }
-    }
+                        bus.broadcast(&nodo.info.id, &Mensaje::Fail {
+                            id_nodo_fallido: id_fallido.clone(),
+                        });
 
-    {
-        if let Ok(n) = nodo.lock() {
-            for id in &candidatos {
-                for peer_id in n.tabla_nodos.keys() {
-                    if peer_id != id && peer_id != &n.info.id {
-                        bus.enviar_a(
-                            peer_id,
-                            &Mensaje::VoteFail {
-                                voter_id: n.info.id.clone(),
-                                target_id: id.clone(),
-                            },
+                        println!(
+                            "[{}] Nodo {} marcado como FAIL por quorum alcanzado (votos: {})",
+                            nodo.info.id,
+                            id_fallido,
+                            votantes_set.len()
                         );
+                        nodo.votos_recibidos.remove(&id_fallido);
                     }
                 }
             }
         }
     }
 }
+
+
+
 
 fn ejecutar_gossip(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus, ultimo_gossip: &mut Instant) {
     if ultimo_gossip.elapsed() < Duration::from_millis(INTERVALO_GOSSIP_MS) {
@@ -256,7 +249,11 @@ fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &Clus
 
     {
         let n = nodo.lock().unwrap();
-        quorum = (n.tabla_nodos.len() + 1).div_ceil(2);
+        quorum = n
+            .tabla_nodos
+            .values()
+            .filter(|i| i.es_master && i.estado == Estado::Active)
+            .count() / 2 + 1;
         estado_actual = n.tabla_nodos.get(target).map(|t| t.estado.clone());
     }
 
@@ -313,6 +310,52 @@ fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &Clus
         }
     }
 }
+
+
+pub fn votar_fail(nodo: &mut Nodo, id_fallido: &str, votante: &str) {
+    // No votar si ya lo marcaste FAIL
+    if let Some(info) = nodo.tabla_nodos.get(id_fallido) {
+        if info.estado == Estado::Fail || info.envio_fail {
+            return;
+        }
+    }
+
+    // Solo votan masters activos
+    if !nodo.info.es_master || nodo.info.estado != Estado::Active {
+        return;
+    }
+
+    // Registrar voto
+    nodo.votos_recibidos
+        .entry(id_fallido.to_string())
+        .or_insert_with(HashSet::new)
+        .insert(votante.to_string());
+
+    println!(
+        "[{}] votó que el nodo {} está en PFAIL",
+        votante, id_fallido
+    );
+}
+
+pub fn manejar_mensaje_fail(nodo: &Arc<Mutex<Nodo>>, id_nodo_fallido: &str) {
+    let mut nodo = nodo.lock().unwrap();
+
+    if let Some(info) = nodo.tabla_nodos.get_mut(id_nodo_fallido) {
+        if info.estado != Estado::Fail {
+            info.estado = Estado::Fail;
+            info.envio_fail = true;
+
+            println!(
+                "[{}] Nodo {} marcado como FAIL tras recibir broadcast",
+                nodo.info.id, id_nodo_fallido
+            );
+        }
+    }
+
+    nodo.votos_recibidos.remove(id_nodo_fallido);
+}
+
+
 
 fn aplicar_replicacion(nodo: &Arc<Mutex<Nodo>>, clave: String, valor: String) {
     if let Ok(n) = nodo.lock() {
