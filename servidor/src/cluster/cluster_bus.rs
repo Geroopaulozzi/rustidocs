@@ -24,34 +24,36 @@ impl ClusterBus {
 
     /// Arranca el listener de mensajes entrantes en un thread separado.
     pub fn iniciar_escucha(&self, manejador: Arc<dyn Fn(Mensaje) + Send + Sync + 'static>) {
-        let listener = self.listener.try_clone().unwrap();
+        if let Ok(listener) = self.listener.try_clone() {
+            thread::spawn(move || {
+                for mut stream in listener.incoming().flatten() {
+                    let manejador_clon = Arc::clone(&manejador);
 
-        thread::spawn(move || {
-            for mut stream in listener.incoming().flatten() {
-                let manejador_clon = Arc::clone(&manejador);
-
-                thread::spawn(move || {
-                    loop {
-                        let mut len_buf = [0u8; 4];
-                        if stream.read_exact(&mut len_buf).is_err() {
-                            break;
-                        }
-                        let len = u32::from_le_bytes(len_buf);
-                        let mut data = vec![0u8; len as usize];
-                        if stream.read_exact(&mut data).is_err() {
-                            break;
-                        }
-                        match Mensaje::from_bytes(&data) {
-                            Ok(mensaje) => manejador_clon(mensaje),
-                            Err(err) => {
-                                eprintln!("Error deserializando mensaje: {}", err);
+                    thread::spawn(move || {
+                        loop {
+                            let mut len_buf = [0u8; 4];
+                            if stream.read_exact(&mut len_buf).is_err() {
                                 break;
                             }
+                            let len = u32::from_le_bytes(len_buf);
+                            let mut data = vec![0u8; len as usize];
+                            if stream.read_exact(&mut data).is_err() {
+                                break;
+                            }
+                            match Mensaje::from_bytes(&data) {
+                                Ok(mensaje) => manejador_clon(mensaje),
+                                Err(err) => {
+                                    eprintln!("Error deserializando mensaje: {}", err);
+                                    break;
+                                }
+                            }
                         }
-                    }
-                });
-            }
-        });
+                    });
+                }
+            });
+        } else {
+            eprintln!("couldnt clone listener");
+        }
     }
 
     /// Intenta abrir conexión a otro nodo por dirección IP:PORT.
@@ -59,11 +61,12 @@ impl ClusterBus {
         match TcpStream::connect(direccion) {
             Ok(stream) => {
                 let mutex_stream = Arc::new(Mutex::new(stream));
-                self.conexiones
-                    .lock()
-                    .unwrap()
-                    .insert(id.to_string(), mutex_stream);
-                Ok(())
+                if let Ok(mut conexiones) = self.conexiones.lock() {
+                    conexiones.insert(id.to_string(), mutex_stream);
+                    Ok(())
+                } else {
+                    Err(format!("[{}] Error al hacer lock de conexiones", self.id))
+                }
             }
             Err(e) => Err(format!("Error conectando a {}: {}", id, e)),
         }
@@ -71,23 +74,46 @@ impl ClusterBus {
 
     /// Envía un mensaje a un nodo conocido.
     pub fn enviar_a(&self, id_peer: &str, mensaje: &Mensaje) {
-        if let Some(stream_arc) = self.conexiones.lock().unwrap().get(id_peer) {
-            let mut stream = stream_arc.lock().unwrap();
-            let data = mensaje.to_bytes();
-            let len = (data.len() as u32).to_le_bytes();
-            if stream.write_all(&len).is_ok() {
-                let _ = stream.write_all(&data);
+        if let Ok(conexiones) = self.conexiones.lock() {
+            if let Some(stream_arc) = conexiones.get(id_peer) {
+                match stream_arc.lock() {
+                    Ok(mut stream) => {
+                        let data = mensaje.to_bytes();
+                        let len = (data.len() as u32).to_le_bytes();
+                        if let Err(e) = stream.write_all(&len) {
+                            eprintln!(
+                                "[{}] Error escribiendo longitud a {}: {:?}",
+                                self.id, id_peer, e
+                            );
+                        } else if let Err(e) = stream.write_all(&data) {
+                            eprintln!(
+                                "[{}] Error escribiendo datos a {}: {:?}",
+                                self.id, id_peer, e
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!(
+                            "[{}] Error al hacer lock del stream para {}: {:?}",
+                            self.id, id_peer, e
+                        );
+                    }
+                }
+            } else {
+                eprintln!("[{}] No hay conexión activa con {}", self.id, id_peer);
             }
         } else {
-            eprintln!("[{}] No hay conexión activa con {}", self.id, id_peer);
+            eprintln!("[{}] Error al hacer lock de conexiones", self.id);
         }
     }
 
     /// Broadcast manual: enviar a todos los conectados excepto al propio.
     pub fn broadcast(&self, origen_id: &str, mensaje: &Mensaje) {
-        for (peer_id, _) in self.conexiones.lock().unwrap().iter() {
-            if peer_id != origen_id {
-                self.enviar_a(peer_id, mensaje);
+        if let Ok(conexiones) = self.conexiones.lock() {
+            for (peer_id, _) in conexiones.iter() {
+                if peer_id != origen_id {
+                    self.enviar_a(peer_id, mensaje);
+                }
             }
         }
     }
