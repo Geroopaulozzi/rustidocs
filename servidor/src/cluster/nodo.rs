@@ -20,7 +20,6 @@ pub struct Nodo {
     pub pubsub_registry: Arc<PubSubRegistry>,
 }
 
-
 impl Nodo {
     pub fn new(
         id: &str,
@@ -31,7 +30,14 @@ impl Nodo {
         master_id: Option<String>,
     ) -> Self {
         Nodo {
-            info: NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master, master_id),
+            info: NodoInfo::new(
+                id,
+                ip,
+                puerto_clientes,
+                puerto_cluster,
+                es_master,
+                master_id,
+            ),
             replicas: Vec::new(),
             db: Infrastructure::new(),
             slots: Vec::new(),

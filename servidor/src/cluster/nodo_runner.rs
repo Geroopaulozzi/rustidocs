@@ -5,8 +5,8 @@ use crate::cluster::nodo_info::{Estado, NodoInfo};
 use common::element::Element;
 use rand::seq::SliceRandom;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 use std::thread;
+use std::time::{Duration, Instant};
 
 const TIMEOUT_MS: u128 = 6000;
 const INTERVALO_GOSSIP_MS: u64 = 50;
@@ -42,19 +42,28 @@ fn procesar_mensajes(
             Mensaje::Ping { from, known_nodes } => manejar_ping(nodo, from, known_nodes, bus),
             Mensaje::Pong { from } => manejar_pong(nodo, from),
             Mensaje::FailoverPromote { from } => manejar_promocion(nodo, from),
-            Mensaje::VoteFail { voter_id, target_id } => registrar_voto(nodo, &voter_id, &target_id, bus),
+            Mensaje::VoteFail {
+                voter_id,
+                target_id,
+            } => registrar_voto(nodo, &voter_id, &target_id, bus),
             Mensaje::ReplicaSet { clave, valor } => aplicar_replicacion(nodo, clave, valor),
             Mensaje::AssignSlots(slots) => {
                 nodo.lock().unwrap().set_slots(slots);
-                println!("[{}] Slots asignados dinámicamente", nodo.lock().unwrap().info.id);
+                println!(
+                    "[{}] Slots asignados dinámicamente",
+                    nodo.lock().unwrap().info.id
+                );
             }
-            Mensaje::AssignReplica { replica_id, master_id } => {
+            Mensaje::AssignReplica {
+                replica_id,
+                master_id,
+            } => {
                 let mut n = nodo.lock().unwrap();
                 if n.info.id == replica_id {
                     n.info.master_id = Some(master_id.clone());
                     println!("[{}] Ahora replica de {}", n.info.id, master_id);
                 }
-            }            
+            }
         }
     }
 }
@@ -66,7 +75,7 @@ fn manejar_meet(nodo: &Arc<Mutex<Nodo>>, info: NodoInfo, bus: &ClusterBus) {
             n.tabla_nodos.insert(info.id.clone(), info.clone());
 
             let direccion = format!("{}:{}", info.ip, info.puerto_cluster);
-            bus.conectar_a(&info.id, &direccion);
+            let _ = bus.conectar_a(&info.id, &direccion);
         }
     }
 }
@@ -89,16 +98,19 @@ fn manejar_ping(
             n.tabla_nodos.insert(from.id.clone(), nuevo.clone());
 
             let direccion = format!("{}:{}", nuevo.ip, nuevo.puerto_cluster);
-            bus.conectar_a(&nuevo.id, &direccion);
+            let _ = bus.conectar_a(&nuevo.id, &direccion);
         }
 
         for otro in known_nodes {
             if otro.id != n.info.id && !n.tabla_nodos.contains_key(&otro.id) {
-                println!("[{}] Agrego {} a tabla_nodos por gossip", n.info.id, otro.id);
+                println!(
+                    "[{}] Agrego {} a tabla_nodos por gossip",
+                    n.info.id, otro.id
+                );
                 n.tabla_nodos.insert(otro.id.clone(), otro.clone());
 
                 let direccion = format!("{}:{}", otro.ip, otro.puerto_cluster);
-                bus.conectar_a(&otro.id, &direccion);
+                let _ = bus.conectar_a(&otro.id, &direccion);
             }
         }
 
@@ -110,7 +122,6 @@ fn manejar_ping(
         );
     }
 }
-
 
 fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
     if let Ok(mut n) = nodo.lock() {
@@ -182,13 +193,7 @@ fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
     }
 }
 
-
-
-fn ejecutar_gossip(
-    nodo: &Arc<Mutex<Nodo>>,
-    bus: &ClusterBus,
-    ultimo_gossip: &mut Instant,
-) {
+fn ejecutar_gossip(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus, ultimo_gossip: &mut Instant) {
     if ultimo_gossip.elapsed() < Duration::from_millis(INTERVALO_GOSSIP_MS) {
         return;
     }
@@ -257,8 +262,14 @@ fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &Clus
             }
 
             if n.replicas.iter().any(|r| r.id == target) && !n.info.es_master {
-                let my_offset = n.tabla_nodos.get(&n.info.id).map(|r| r.repl_offset).unwrap_or(0);
-                let highest_offset = n.replicas.iter()
+                let my_offset = n
+                    .tabla_nodos
+                    .get(&n.info.id)
+                    .map(|r| r.repl_offset)
+                    .unwrap_or(0);
+                let highest_offset = n
+                    .replicas
+                    .iter()
                     .filter(|r| r.id != n.info.id)
                     .filter_map(|r| n.tabla_nodos.get(&r.id))
                     .map(|r| r.repl_offset)
@@ -274,7 +285,9 @@ fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &Clus
                     n.replicas.clear();
                     bus.broadcast(
                         &n.info.id,
-                        &Mensaje::FailoverPromote { from: n.info.clone() },
+                        &Mensaje::FailoverPromote {
+                            from: n.info.clone(),
+                        },
                     );
                 } else {
                     println!(

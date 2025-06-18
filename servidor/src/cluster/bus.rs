@@ -1,16 +1,32 @@
-use crate::cluster::nodo_info::NodoInfo;
 use crate::cluster::mensaje_tipo::*;
+use crate::cluster::nodo_info::NodoInfo;
 
 #[derive(Clone, Debug)]
 pub enum Mensaje {
     Meet(NodoInfo),
-    Ping { from: NodoInfo, known_nodes: Vec<NodoInfo> },
-    Pong { from: NodoInfo },
-    FailoverPromote { from: NodoInfo },
-    VoteFail { voter_id: String, target_id: String },
-    ReplicaSet { clave: String, valor: String },
+    Ping {
+        from: NodoInfo,
+        known_nodes: Vec<NodoInfo>,
+    },
+    Pong {
+        from: NodoInfo,
+    },
+    FailoverPromote {
+        from: NodoInfo,
+    },
+    VoteFail {
+        voter_id: String,
+        target_id: String,
+    },
+    ReplicaSet {
+        clave: String,
+        valor: String,
+    },
     AssignSlots(Vec<u16>),
-    AssignReplica { replica_id: String, master_id: String },
+    AssignReplica {
+        replica_id: String,
+        master_id: String,
+    },
 }
 
 impl Mensaje {
@@ -37,7 +53,10 @@ impl Mensaje {
                 buf.push(FAILOVER_PROMOTE);
                 buf.extend(from.to_bytes());
             }
-            Mensaje::VoteFail { voter_id, target_id } => {
+            Mensaje::VoteFail {
+                voter_id,
+                target_id,
+            } => {
                 buf.push(VOTE_FAIL);
                 buf.extend(string_to_bytes(voter_id));
                 buf.extend(string_to_bytes(target_id));
@@ -54,7 +73,10 @@ impl Mensaje {
                     buf.extend(slot.to_le_bytes());
                 }
             }
-            Mensaje::AssignReplica { replica_id, master_id } => {
+            Mensaje::AssignReplica {
+                replica_id,
+                master_id,
+            } => {
                 buf.push(ASSIGN_REPLICA);
                 buf.extend(string_to_bytes(replica_id));
                 buf.extend(string_to_bytes(master_id));
@@ -68,13 +90,14 @@ impl Mensaje {
         let mut offset = 1;
         match tipo {
             MEET => {
-                let (info, used) = NodoInfo::from_bytes(&buf[offset..])?;
+                let (info, _) = NodoInfo::from_bytes(&buf[offset..])?;
                 Ok(Mensaje::Meet(info))
             }
             PING => {
                 let (from, used) = NodoInfo::from_bytes(&buf[offset..])?;
                 offset += used;
-                let cantidad = u32::from_le_bytes(buf[offset..offset+4].try_into().unwrap()) as usize;
+                let cantidad =
+                    u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap()) as usize;
                 offset += 4;
 
                 let mut known_nodes = Vec::new();
@@ -96,21 +119,25 @@ impl Mensaje {
             VOTE_FAIL => {
                 let (voter_id, used1) = string_from_bytes(&buf[offset..])?;
                 offset += used1;
-                let (target_id, used2) = string_from_bytes(&buf[offset..])?;
-                Ok(Mensaje::VoteFail { voter_id, target_id })
+                let (target_id, _) = string_from_bytes(&buf[offset..])?;
+                Ok(Mensaje::VoteFail {
+                    voter_id,
+                    target_id,
+                })
             }
             REPLICA_SET => {
                 let (clave, used1) = string_from_bytes(&buf[offset..])?;
                 offset += used1;
-                let (valor, used2) = string_from_bytes(&buf[offset..])?;
+                let (valor, _) = string_from_bytes(&buf[offset..])?;
                 Ok(Mensaje::ReplicaSet { clave, valor })
             }
             ASSIGN_SLOTS => {
-                let cantidad = u32::from_le_bytes(buf[offset..offset+4].try_into().unwrap()) as usize;
+                let cantidad =
+                    u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap()) as usize;
                 offset += 4;
                 let mut slots = Vec::with_capacity(cantidad);
                 for _ in 0..cantidad {
-                    let slot = u16::from_le_bytes(buf[offset..offset+2].try_into().unwrap());
+                    let slot = u16::from_le_bytes(buf[offset..offset + 2].try_into().unwrap());
                     slots.push(slot);
                     offset += 2;
                 }
@@ -119,8 +146,11 @@ impl Mensaje {
             ASSIGN_REPLICA => {
                 let (replica_id, used1) = string_from_bytes(&buf[offset..])?;
                 offset += used1;
-                let (master_id, used2) = string_from_bytes(&buf[offset..])?;
-                Ok(Mensaje::AssignReplica { replica_id, master_id })
+                let (master_id, _) = string_from_bytes(&buf[offset..])?;
+                Ok(Mensaje::AssignReplica {
+                    replica_id,
+                    master_id,
+                })
             }
             _ => Err(format!("Tipo de mensaje desconocido: {}", tipo)),
         }
@@ -137,6 +167,6 @@ fn string_to_bytes(s: &str) -> Vec<u8> {
 
 fn string_from_bytes(buf: &[u8]) -> Result<(String, usize), String> {
     let len = u32::from_le_bytes(buf[0..4].try_into().unwrap()) as usize;
-    let s = String::from_utf8(buf[4..4+len].to_vec()).map_err(|e| e.to_string())?;
+    let s = String::from_utf8(buf[4..4 + len].to_vec()).map_err(|e| e.to_string())?;
     Ok((s, 4 + len))
 }

@@ -13,7 +13,8 @@ pub struct ClusterBus {
 
 impl ClusterBus {
     pub fn nuevo(id: String, puerto_cluster: u16) -> Self {
-        let listener = TcpListener::bind(("0.0.0.0", puerto_cluster)).expect("No pudo bindear puerto");
+        let listener =
+            TcpListener::bind(("0.0.0.0", puerto_cluster)).expect("No pudo bindear puerto");
         ClusterBus {
             id,
             listener,
@@ -26,31 +27,29 @@ impl ClusterBus {
         let listener = self.listener.try_clone().unwrap();
 
         thread::spawn(move || {
-            for stream in listener.incoming() {
-                if let Ok(mut stream) = stream {
-                    let manejador_clon = Arc::clone(&manejador);
+            for mut stream in listener.incoming().flatten() {
+                let manejador_clon = Arc::clone(&manejador);
 
-                    thread::spawn(move || {
-                        loop {
-                            let mut len_buf = [0u8; 4];
-                            if stream.read_exact(&mut len_buf).is_err() {
+                thread::spawn(move || {
+                    loop {
+                        let mut len_buf = [0u8; 4];
+                        if stream.read_exact(&mut len_buf).is_err() {
+                            break;
+                        }
+                        let len = u32::from_le_bytes(len_buf);
+                        let mut data = vec![0u8; len as usize];
+                        if stream.read_exact(&mut data).is_err() {
+                            break;
+                        }
+                        match Mensaje::from_bytes(&data) {
+                            Ok(mensaje) => manejador_clon(mensaje),
+                            Err(err) => {
+                                eprintln!("Error deserializando mensaje: {}", err);
                                 break;
-                            }
-                            let len = u32::from_le_bytes(len_buf);
-                            let mut data = vec![0u8; len as usize];
-                            if stream.read_exact(&mut data).is_err() {
-                                break;
-                            }
-                            match Mensaje::from_bytes(&data) {
-                                Ok(mensaje) => manejador_clon(mensaje),
-                                Err(err) => {
-                                    eprintln!("Error deserializando mensaje: {}", err);
-                                    break;
-                                }
                             }
                         }
-                    });
-                }
+                    }
+                });
             }
         });
     }
@@ -60,7 +59,10 @@ impl ClusterBus {
         match TcpStream::connect(direccion) {
             Ok(stream) => {
                 let mutex_stream = Arc::new(Mutex::new(stream));
-                self.conexiones.lock().unwrap().insert(id.to_string(), mutex_stream);
+                self.conexiones
+                    .lock()
+                    .unwrap()
+                    .insert(id.to_string(), mutex_stream);
                 Ok(())
             }
             Err(e) => Err(format!("Error conectando a {}: {}", id, e)),

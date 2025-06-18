@@ -3,9 +3,9 @@ use servidor::cluster::cluster_bus::ClusterBus;
 use servidor::cluster::nodo_info::NodoInfo;
 use servidor::config::NodoConfig;
 
+use std::fs;
 use std::thread::sleep;
 use std::time::Duration;
-use std::fs;
 
 const RETRIES: usize = 5;
 const RETRY_INTERVAL_MS: u64 = 1000;
@@ -114,7 +114,11 @@ fn asignar_slots(masters: &Vec<(&String, &NodoConfig)>) {
 
     for (i, (id, cfg)) in masters.iter().enumerate() {
         let start = i * slots_por_nodo;
-        let end = if i == masters.len() - 1 { total_slots } else { (i + 1) * slots_por_nodo };
+        let end = if i == masters.len() - 1 {
+            total_slots
+        } else {
+            (i + 1) * slots_por_nodo
+        };
 
         let slots: Vec<u16> = (start as u16..end as u16).collect();
 
@@ -128,8 +132,8 @@ fn asignar_slots(masters: &Vec<(&String, &NodoConfig)>) {
 }
 
 fn asignar_replicas_round_robin(
-    masters: &Vec<(&String, &NodoConfig)>,
-    replicas: &Vec<(&String, &NodoConfig)>
+    masters: &[(&String, &NodoConfig)],
+    replicas: &Vec<(&String, &NodoConfig)>,
 ) {
     let total_masters = masters.len();
 

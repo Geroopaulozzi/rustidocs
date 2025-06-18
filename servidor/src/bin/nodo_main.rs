@@ -1,5 +1,5 @@
-use servidor::cluster::nodo::Nodo;
 use servidor::cluster::cluster_bus::ClusterBus;
+use servidor::cluster::nodo::Nodo;
 use servidor::cluster::nodo_runner::run_nodo;
 use servidor::config::NodoConfig;
 use std::env;
@@ -22,7 +22,10 @@ fn main() {
         config.es_master,
     )));
 
-    let bus = Arc::new(ClusterBus::nuevo(config.node_id.clone(), config.puerto_cluster));
+    let bus = Arc::new(ClusterBus::nuevo(
+        config.node_id.clone(),
+        config.puerto_cluster,
+    ));
 
     run_nodo(nodo, bus);
 }
