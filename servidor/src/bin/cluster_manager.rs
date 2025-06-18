@@ -137,13 +137,24 @@ fn asignar_replicas_round_robin(
 ) {
     let total_masters = masters.len();
 
+    let total_slots = 16384;
+    let slots_por_nodo = total_slots / total_masters;
+
     for (index, (replica_id, replica_cfg)) in replicas.iter().enumerate() {
         let master_idx = index % total_masters;
-        let (master_id, _) = masters[master_idx];
+        let (master_id, master_cfg) = masters[master_idx];
 
-        let direccion = format!("{}:{}", replica_cfg.ip, replica_cfg.puerto_cluster);
+        let start = master_idx * slots_por_nodo;
+        let end = if master_idx == total_masters - 1 {
+            total_slots
+        } else {
+            (master_idx + 1) * slots_por_nodo
+        };
+        let slots: Vec<u16> = (start as u16..end as u16).collect();
+
+        let direccion_replica = format!("{}:{}", replica_cfg.ip, replica_cfg.puerto_cluster);
         let bus = ClusterBus::nuevo("manager".to_string(), 0);
-        let _ = bus.conectar_a(replica_id, &direccion);
+        let _ = bus.conectar_a(replica_id, &direccion_replica);
 
         bus.enviar_a(
             replica_id,
@@ -153,8 +164,17 @@ fn asignar_replicas_round_robin(
             },
         );
 
-        println!("Replica {} asignada a master {}", replica_id, master_id);
+        bus.enviar_a(replica_id, &Mensaje::AssignSlots(slots.clone()));
+
+        println!(
+            "Replica {} asignada a master {} con slots {}..{}",
+            replica_id,
+            master_id,
+            start,
+            end - 1
+        );
     }
 
     println!("Asignación de replicas (round-robin) finalizada.");
 }
+
