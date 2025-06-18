@@ -63,7 +63,13 @@ Donde `redis.conf` debe contener al menos las claves:
 port 6381
 logfile log.txt
 ```
+### Nodo redis
+```cargo run --bin nodo_main -- ./nodos/nodo_0.conf
+```
 
+### Cluster manager
+```cargo run --bin cluster_manager
+```
 ### Cliente (Interfaz Gráfica)
 
 ```sh
