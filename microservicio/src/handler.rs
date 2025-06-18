@@ -23,7 +23,7 @@ impl Microservicio {
 
     pub fn iniciar(&mut self) {
         let nodo_id = "nodo1";
-        let direccion = "127.0.0.1:6379";
+        let direccion = "127.0.0.1:7000";
         let canal_control = "canal_control";
 
         println!("[DEBUG] Conectando al nodo '{}'", direccion);

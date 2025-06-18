@@ -6,37 +6,37 @@ use common::element::Element;
 pub fn render_ui(app: &mut RedisApp, ctx: &egui::Context, _frame: &mut eframe::Frame) {
     egui::CentralPanel::default().show(ctx, |ui| match app.vista {
         Vista::Selector => {
-            ui.heading("Cliente Redis - Selección de Documento");
-
+            ui.heading("Cliente Redis");
             if !app.conectado {
-                ui.label("Conectar al servidor disponible:");
-                if ui.button("🔌 Conectar a 127.0.0.1:6379").clicked() {
+                // Paso 1: mostrar solo botón de conexión
+                ui.label("Conectarse al servidor:");
+                if ui.button("🔌 Conectar a 127.0.0.1:7000").clicked() {
                     app.conectar();
                 }
 
                 if let Some(error) = &app.mensaje_error {
                     ui.colored_label(egui::Color32::RED, error);
                 }
-                return;
-            }
 
-            ui.horizontal(|ui| {
-                ui.label("Nombre del nuevo documento:");
-                ui.text_edit_singleline(&mut app.campo_doc);
+            } else {
+                // Paso 2: opciones luego de estar conectado
+                ui.label("Conectado como:");
+                ui.monospace(&app.usuario);
+                ui.separator();
 
-                if ui.button("📄 Crear").clicked() {
-                    app.crear_documento();
+                if ui.button("📄 Crear o abrir documento").clicked() {
+                    // Mostramos campo para crear documento
+                    // Esto puede ir directo a Vista::Editor o mostrar un submenú
+                    app.vista = Vista::Editor;
                 }
-            });
 
-            // Documentos existentes (esto requiere que los nodos los informen)
-            ui.separator();
-            ui.label("Documentos disponibles (por ahora vacíos):");
+                if ui.button("🖥️ Abrir Consola de Comandos").clicked() {
+                    app.vista = Vista::Consola;
+                }
 
-            // Más adelante, podrías llenar esto con un comando LIST
-
-            if let Some(error) = &app.mensaje_error {
-                ui.colored_label(egui::Color32::RED, error);
+                if let Some(error) = &app.mensaje_error {
+                    ui.colored_label(egui::Color32::RED, error);
+                }
             }
         }
 
@@ -66,6 +66,30 @@ pub fn render_ui(app: &mut RedisApp, ctx: &egui::Context, _frame: &mut eframe::F
             ui.label("Usuarios conectados:");
             for u in app.obtener_usuarios() {
                 ui.monospace(format!("{} ", u));
+            }
+        }
+
+        Vista::Consola => {
+            ui.heading("Consola de Comandos Redis");
+
+            ui.horizontal(|ui| {
+                ui.label("Comando:");
+                ui.text_edit_singleline(&mut app.comando_actual);
+                if ui.button("Enviar").clicked() {
+                    app.procesar_comando();
+                }
+            });
+
+            ui.separator();
+            egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                for r in &app.respuestas_consola {
+                    ui.label(r);
+                }
+            });
+
+            ui.separator();
+            if ui.button("Volver al selector").clicked() {
+                app.vista = Vista::Selector;
             }
         }
     });

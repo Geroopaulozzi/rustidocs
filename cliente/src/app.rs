@@ -1,11 +1,12 @@
 use common::cliente_redis::ClienteRedis;
 use rand::{distributions::Alphanumeric, Rng};
 use common::element::Element;
-
+use common::parser::parse_input_to_element;
 
 pub enum Vista {
     Selector,
     Editor,
+    Consola,
 }
 
 pub struct RedisApp {
@@ -16,6 +17,8 @@ pub struct RedisApp {
     pub vista: Vista,
     pub mensaje_error: Option<String>,
     pub canal_actual: Option<String>,
+    pub comando_actual: String,
+    pub respuestas_consola: Vec<String>,
 }
 
 impl RedisApp {
@@ -37,11 +40,41 @@ impl RedisApp {
             vista: Vista::Selector,
             mensaje_error: None,
             canal_actual: None,
+            comando_actual: String::new(),
+            respuestas_consola: vec![],
         }
     }
 
+    pub fn procesar_comando(&mut self) {
+
+        let comando_str = self.comando_actual.trim();
+        if comando_str.is_empty() {
+            return;
+        }
+
+        let element = parse_input_to_element(comando_str);
+        self.respuestas_consola.push(format!("> {}", comando_str));
+
+        match self.cliente.enviar_elemento("nodo1", &element) {
+            Some(Element::ErrorType(msg)) if msg.starts_with("-MOVED") => {
+                self.respuestas_consola.push(format!("=> {}", msg));
+                self.manejar_redireccion_moved(&msg, &element);
+            }
+
+            Some(respuesta) => {
+                self.respuestas_consola.push(format!("=> {:?}", respuesta));
+            }
+
+            None => {
+                self.respuestas_consola.push("=> Error al enviar o recibir".to_string());
+            }
+        }
+
+        self.comando_actual.clear();
+    }
+
     pub fn conectar(&mut self) {
-        match self.cliente.conectar_a_nodo("nodo1", "127.0.0.1:6379") {
+        match self.cliente.conectar_a_nodo("nodo1", "127.0.0.1:7000") {
             Ok(_) => {
                 self.conectado = true;
                 self.mensaje_error = None;
@@ -100,4 +133,37 @@ impl RedisApp {
         }
         vec![]
     }
+
+    fn extraer_direccion_moved(mensaje: &str) -> Option<String> {
+        let partes: Vec<&str> = mensaje.split_whitespace().collect();
+        if partes.len() == 3 {
+            Some(partes[2].to_string())
+        } else {
+            None
+        }
+    }
+
+    fn manejar_redireccion_moved(
+        &mut self,
+        msg: &str,
+        elemento: &Element,
+    ) -> Option<Element> {
+        let nueva_direccion = Self::extraer_direccion_moved(msg)?;
+        self.respuestas_consola.push(format!("Redirigiendo a {}", nueva_direccion));
+
+        self.cliente.desconectar_nodo("nodo1");
+
+        if self.cliente.conectar_a_nodo("nodo1", &nueva_direccion).is_ok() {
+            self.respuestas_consola.push(format!("Conectado a {}", nueva_direccion));
+            // Reenviamos el comando original
+            let retry = self.cliente.enviar_elemento("nodo1", elemento);
+            self.respuestas_consola.push(format!("(Reintentado) => {:?}", retry));
+            retry
+        } else {
+            self.respuestas_consola.push(format!("Error al conectar a {}", nueva_direccion));
+            None
+        }
+    }
 }
+
+

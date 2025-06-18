@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 use crate::element::Element;
 use crate::serializer::serialize_element;
-use std::io::Write;
+use std::io::{Write, BufReader, BufRead};
+use crate::parser::{parse_element, parse_input_to_element, extract_str};
+
 
 
 #[derive(Clone)]
@@ -108,6 +110,27 @@ impl ClienteRedis {
 
     pub fn obtener_estado(&self, canal: &str) -> Option<&Documento> {
         self.documentos.get(canal)
+    }
+
+    pub fn enviar_elemento(&self, nodo_id: &str, elem: &Element) -> Option<Element> {
+        let conexion_arc = self.nodos.get(nodo_id)?.clone(); // Arc<Mutex<ConexionNodo>>
+        let mut conexion = conexion_arc.lock().ok()?;        // MutexGuard<ConexionNodo>
+        let stream = conexion.stream.as_mut()?;              // &mut TcpStream
+
+        let serializado = serialize_element(elem);
+        stream.write_all(serializado.as_bytes()).ok()?;
+        stream.flush().ok()?;
+
+        let mut reader = BufReader::new(stream);
+        let mut respuesta = String::new();
+        reader.read_line(&mut respuesta).ok()?;
+
+        let mut buffer = respuesta.into_bytes();
+        parse_element(&mut buffer).ok().flatten()
+    }
+
+    pub fn desconectar_nodo(&mut self, nodo_id: &str) {
+        self.nodos.remove(nodo_id);
     }
 }
 
