@@ -2,6 +2,9 @@ use common::cliente_redis::ClienteRedis;
 use rand::{distributions::Alphanumeric, Rng};
 use common::element::Element;
 use common::parser::parse_input_to_element;
+use common::serializer::serialize_element;
+use std::io::Write;
+
 
 pub enum Vista {
     Selector,
@@ -46,7 +49,6 @@ impl RedisApp {
     }
 
     pub fn procesar_comando(&mut self) {
-
         let comando_str = self.comando_actual.trim();
         if comando_str.is_empty() {
             return;
@@ -55,23 +57,69 @@ impl RedisApp {
         let element = parse_input_to_element(comando_str);
         self.respuestas_consola.push(format!("> {}", comando_str));
 
+        // 1) Rama especial para SUBSCRIBE
+        if let Element::List(ref items) = element {
+            if let Some(Element::RedisString(cmd)) = items.get(0) {
+                if cmd.eq_ignore_ascii_case("SUBSCRIBE") {
+                    // Fase A: enviamos el SUBSCRIBE
+                    let mut ok = false;
+                    if let Some(nodo_arc) = self.cliente.nodos.get("nodo1") {
+                        if let Ok(mut nodo) = nodo_arc.lock() {
+                            if let Some(stream) = nodo.stream.as_mut() {
+                                let payload = serialize_element(&element);
+                                if stream.write_all(payload.as_bytes()).is_ok()
+                                    && stream.flush().is_ok()
+                                {
+                                    self.respuestas_consola
+                                        .push("=> Suscripción enviada, arrancando escucha…".into());
+                                    ok = true;
+                                } else {
+                                    self.respuestas_consola
+                                        .push("=> Error al enviar SUBSCRIBE".into());
+                                }
+                            } else {
+                                self.respuestas_consola
+                                    .push("=> No hay conexión activa".into());
+                            }
+                        } else {
+                            self.respuestas_consola
+                                .push("=> Error al bloquear el nodo".into());
+                        }
+                    } else {
+                        self.respuestas_consola
+                            .push("=> Nodo 'nodo1' no encontrado".into());
+                    }
+
+                    // Fase B: fuera del préstamo, arrancamos la escucha
+                    if ok {
+                        self.cliente
+                            .iniciar_escucha_si_es_posible("nodo1", &element);
+                    }
+
+                    self.comando_actual.clear();
+                    return;
+                }
+            }
+        }
+
+        // 2) Resto de comandos (SET, GET, PUBLISH, etc.)
         match self.cliente.enviar_elemento("nodo1", &element) {
             Some(Element::ErrorType(msg)) if msg.starts_with("-MOVED") => {
                 self.respuestas_consola.push(format!("=> {}", msg));
                 self.manejar_redireccion_moved(&msg, &element);
             }
-
             Some(respuesta) => {
                 self.respuestas_consola.push(format!("=> {:?}", respuesta));
             }
-
             None => {
-                self.respuestas_consola.push("=> Error al enviar o recibir".to_string());
+                self.respuestas_consola
+                    .push("=> Error al enviar o recibir".into());
             }
         }
 
         self.comando_actual.clear();
     }
+
 
     pub fn conectar(&mut self) {
         match self.cliente.conectar_a_nodo("nodo1", "127.0.0.1:7000") {

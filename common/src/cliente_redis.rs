@@ -7,13 +7,16 @@ use crate::element::Element;
 use crate::serializer::serialize_element;
 use std::io::{Write, BufReader, BufRead};
 use crate::parser::{parse_element, parse_input_to_element, extract_str};
-
+use std::thread;
+use std::time::Duration;
+use std::io::Read;
 
 
 #[derive(Clone)]
 pub struct ClienteRedis {
     pub documentos: HashMap<String, Documento>,
     pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,
+    pub log_consola: Arc<Mutex<Vec<String>>>,
 }
 
 #[derive(Clone)]
@@ -35,6 +38,7 @@ impl ClienteRedis {
         Self {
             documentos: HashMap::new(),
             nodos: HashMap::new(),
+            log_consola: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -113,9 +117,9 @@ impl ClienteRedis {
     }
 
     pub fn enviar_elemento(&self, nodo_id: &str, elem: &Element) -> Option<Element> {
-        let conexion_arc = self.nodos.get(nodo_id)?.clone(); // Arc<Mutex<ConexionNodo>>
-        let mut conexion = conexion_arc.lock().ok()?;        // MutexGuard<ConexionNodo>
-        let stream = conexion.stream.as_mut()?;              // &mut TcpStream
+        let conexion_arc = self.nodos.get(nodo_id)?.clone(); 
+        let mut conexion = conexion_arc.lock().ok()?;        
+        let stream = conexion.stream.as_mut()?;              
 
         let serializado = serialize_element(elem);
         stream.write_all(serializado.as_bytes()).ok()?;
@@ -132,8 +136,118 @@ impl ClienteRedis {
     pub fn desconectar_nodo(&mut self, nodo_id: &str) {
         self.nodos.remove(nodo_id);
     }
-}
 
+    pub fn iniciar_escucha_si_es_posible(&mut self, nodo_id: &str, elem: &Element) {
+        if let Element::List(items) = elem {
+            if let Some(Element::RedisString(cmd)) = items.get(0) {
+                if cmd.eq_ignore_ascii_case("SUBSCRIBE") {
+                    self.escuchar_mensajes_pubsub(nodo_id);
+                }
+            }
+        }
+    }
+
+    pub fn escuchar_mensajes_pubsub(&mut self, nodo_id: &str) {
+        if let Some(conexion_arc) = self.nodos.get(nodo_id).cloned() {
+            if let Ok(guard) = conexion_arc.lock() {
+                if let Some(stream) = &guard.stream {
+                   if let Ok(clonado) = stream.try_clone() {
+                        let stream = Arc::new(Mutex::new(clonado));
+                        let canales = Arc::new(Mutex::new(HashMap::new()));
+                        let log = self.log_consola.clone(); // ← clone fuera del closure
+
+                        std::thread::spawn(move || {
+                            ClienteRedis::loop_escucha_pubsub(stream, canales, log);
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    fn loop_escucha_pubsub(
+        stream: Arc<Mutex<TcpStream>>,
+        canales: Arc<Mutex<HashMap<String, Vec<String>>>>,
+        log: Arc<Mutex<Vec<String>>>,
+    ) {
+        let reader = match stream.lock() {
+            Ok(s) => match s.try_clone() {
+                Ok(clonado) => BufReader::new(clonado),
+                Err(_) => return,
+            },
+            Err(_) => return,
+        };
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 512];
+        let mut reader = reader;
+
+        loop {
+            match reader.read(&mut tmp) {
+                Ok(0) => break,
+                Ok(n) => buf.extend_from_slice(&tmp[..n]),
+                Err(_) => break,
+            }
+
+            while let Ok(Some(elem)) = parse_element(&mut buf) {
+                Self::procesar_mensaje_pubsub(elem, &canales, &log);
+            }
+
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn procesar_mensaje_pubsub(
+        elem: Element,
+        canales: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        log: &Arc<Mutex<Vec<String>>>,
+    ) {
+        if let Element::List(items) = elem {
+            if let Some(Element::RedisString(cmd)) = items.first() {
+                let cmd_lower = cmd.to_lowercase();
+
+                match cmd_lower.as_str() {
+                    "subscribe" => {
+                        if let Some(Element::RedisString(canal)) = items.get(1) {
+                            if let Ok(mut mapa) = canales.lock() {
+                                mapa.entry(canal.clone()).or_default();
+                            }
+                            if let Ok(mut l) = log.lock() {
+                                l.push(format!("[SUBSCRIBED] {}", canal));
+                            }
+                        }
+                    }
+
+                    "unsubscribe" => {
+                        if let Some(Element::RedisString(canal)) = items.get(1) {
+                            if let Ok(mut mapa) = canales.lock() {
+                                mapa.remove(canal);
+                            }
+                            if let Ok(mut l) = log.lock() {
+                                l.push(format!("[UNSUBSCRIBED] {}", canal));
+                            }
+                        }
+                    }
+
+                    "message" => {
+                        if let (Some(Element::RedisString(canal)), Some(Element::RedisString(mensaje))) =
+                            (items.get(1), items.get(2))
+                        {
+                            if let Ok(mut mapa) = canales.lock() {
+                                mapa.entry(canal.clone()).or_default().push(mensaje.clone());
+                            }
+                            if let Ok(mut l) = log.lock() {
+                                l.push(format!("[PUB] {} ← {}", canal, mensaje));
+                            }
+                        }
+                    }
+
+                    _ => {
+                    }
+                }
+            }
+        }
+    }
+}
 impl Documento {
     pub fn nuevo(nombre: &str) -> Self {
         Self {

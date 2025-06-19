@@ -91,6 +91,27 @@ pub fn render_ui(app: &mut RedisApp, ctx: &egui::Context, _frame: &mut eframe::F
             if ui.button("Volver al selector").clicked() {
                 app.vista = Vista::Selector;
             }
+
+            ui.separator();
+            if let Ok(log) = app.cliente.log_consola.lock() {
+                if !log.is_empty() {
+                    ui.label("Log del servidor (Pub/Sub):");
+                    egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                        if let Ok(log) = app.cliente.log_consola.lock() {
+                            for linea in log.iter() {
+                                ui.label(linea);
+                            }
+                        }
+                    });
+                    ui.separator();
+                    if ui.button("🧹 Limpiar log").clicked() {
+                        drop(log); // soltar antes de relock
+                        if let Ok(mut log) = app.cliente.log_consola.lock() {
+                            log.clear();
+                        }
+                    }
+                }
+            }
         }
     });
 }

@@ -101,6 +101,7 @@ fn manejar_cliente(
             Ok(n) => {
                 buffer.extend_from_slice(&tmp[..n]);
                 while let Ok(Some(elem)) = parse_element(&mut buffer) {
+                     println!("[DEBUG] Recibido del cliente: {:?}", elem);
                     let cmd = match &elem {
                         Element::List(items) => match &items.first() {
                             Some(Element::RedisString(s)) => s.to_uppercase(),
