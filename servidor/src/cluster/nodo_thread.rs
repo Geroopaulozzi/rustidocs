@@ -121,7 +121,7 @@ fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
 
 fn manejar_promocion(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
     if let Ok(mut n) = nodo.lock() {
-        println!("[{}] PROMOTE: {} es ahora master", n.info.id, from.id);
+        _ = n.get_logger_sender().send(Event::Information(format!("[{}] PROMOTE: {} es ahora master", n.info.id, from.id)));
         n.tabla_nodos.insert(from.id.clone(), from);
     }
 }

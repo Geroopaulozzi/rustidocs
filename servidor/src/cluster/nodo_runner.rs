@@ -1,3 +1,4 @@
+use std::fmt::format;
 use crate::cluster::bus::Mensaje;
 use crate::cluster::cluster_bus::ClusterBus;
 use crate::cluster::nodo::Nodo;
@@ -106,7 +107,8 @@ fn procesar_mensajes(
 fn manejar_meet(nodo: &Arc<Mutex<Nodo>>, info: NodoInfo, bus: &ClusterBus) {
     if let Ok(mut n) = nodo.lock() {
         if !n.tabla_nodos.contains_key(&info.id) {
-            println!("[{}] Recibí MEET de {}", n.info.id, info.id);
+            _ = n.get_logger_sender().send(Event::Information(format!("[{}] Recibí MEET de {}", n.info.id, info.id)));
+            
             n.tabla_nodos.insert(info.id.clone(), info.clone());
 
             let direccion = format!("{}:{}", info.ip, info.puerto_cluster);
@@ -122,8 +124,8 @@ fn manejar_ping(
     bus: &ClusterBus,
 ) {
     if let Ok(mut n) = nodo.lock() {
-        println!("[{}] Recibí PING de {}", n.info.id, from.id);
-
+        _ = n.get_logger_sender().send(Event::Information(format!("[{}] Recibí PING de {}", n.info.id, from.id)));
+        
         if let Some(entry) = n.tabla_nodos.get_mut(&from.id) {
             entry.ultimo_ping = Instant::now();
             entry.estado = Estado::Active;
@@ -138,10 +140,8 @@ fn manejar_ping(
 
         for otro in known_nodes {
             if otro.id != n.info.id && !n.tabla_nodos.contains_key(&otro.id) {
-                println!(
-                    "[{}] Agrego {} a tabla_nodos por gossip",
-                    n.info.id, otro.id
-                );
+                _ = n.get_logger_sender().send(Event::Information(format!("[{}] Agrego {} a tabla_nodos por gossip",
+                                                                         n.info.id, otro.id)));
                 n.tabla_nodos.insert(otro.id.clone(), otro.clone());
 
                 let direccion = format!("{}:{}", otro.ip, otro.puerto_cluster);
@@ -160,7 +160,7 @@ fn manejar_ping(
 
 fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
     if let Ok(mut n) = nodo.lock() {
-        println!("[{}] PONG de {}", n.info.id, from.id);
+        _ = n.get_logger_sender().send(Event::Information(format!("[{}] PONG de {}", n.info.id, from.id)));
         if let Some(entry) = n.tabla_nodos.get_mut(&from.id) {
             entry.estado = Estado::Active;
             entry.ultimo_ping = Instant::now();
@@ -212,14 +212,10 @@ pub fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
                         id_nodo_fallido: id_fallido.clone(),
                     },
                 );
-
-                println!(
-                    "[{}] Nodo {} marcado como FAIL por quorum alcanzado (votos: {})",
-                    nodo.info.id,
-                    id_fallido,
-                    votantes_set.len()
-                );
-
+                _ = nodo.get_logger_sender().send(Event::Information(format!("[{}] Nodo {} marcado como FAIL por quorum alcanzado (votos: {})",
+                                                                             nodo.info.id,
+                                                                             id_fallido,
+                                                                             votantes_set.len())));
                 nodo.votos_recibidos.remove(&id_fallido);
             }
         }
@@ -357,11 +353,8 @@ pub fn votar_fail(nodo: &mut Nodo, id_fallido: &str, votante: &str) {
         .entry(id_fallido.to_string())
         .or_default()
         .insert(votante.to_string());
-
-    println!(
-        "[{}] votó que el nodo {} está en PFAIL",
-        votante, id_fallido
-    );
+    _ = nodo.get_logger_sender().send(Event::Information(format!("[{}] votó que el nodo {} está en PFAIL",
+                                                         votante, id_fallido)));
 }
 
 pub fn manejar_mensaje_fail(nodo: &Arc<Mutex<Nodo>>, id_nodo_fallido: &str) {
