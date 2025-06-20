@@ -172,13 +172,17 @@ fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
 
 fn manejar_promocion(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
     if let Ok(mut n) = nodo.lock() {
-        println!("[{}] PROMOTE: {} es ahora master", n.info.id, from.id);
+        _ = n.get_logger_sender().send(Event::ErrorEvent(format!("[{}] PROMOTE: {} es ahora master", n.info.id, from.id)));
+        
         n.tabla_nodos.insert(from.id.clone(), from);
     }
 }
 
 pub fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
-    let mut nodo = nodo.lock().unwrap();
+    let mut nodo = nodo.lock().unwrap_or_else(|poisoned_node| {
+        poisoned_node.into_inner()
+    });
+    
 
     let quorum = nodo
         .tabla_nodos
@@ -253,8 +257,9 @@ fn ejecutar_gossip(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus, ultimo_gossip: &mu
                 .take(3)
                 .cloned()
                 .collect();
-
-            println!("[{}] Enviando PING a {}", n.info.id, destino.id);
+            
+            _ = n.get_logger_sender().send(Event::ErrorEvent(format!("[{}] Enviando PING a {}", n.info.id, destino.id)));
+            
             bus.enviar_a(
                 &destino.id,
                 &Mensaje::Ping {
@@ -270,7 +275,9 @@ fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &Clus
     let (quorum, estado_actual);
 
     {
-        let n = nodo.lock().unwrap();
+        let n = nodo.lock().unwrap_or_else(|poisoned_node| {
+            poisoned_node.into_inner()
+        });
         quorum = n
             .tabla_nodos
             .values()
@@ -282,16 +289,17 @@ fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &Clus
     }
 
     {
-        let mut n = nodo.lock().unwrap();
+        let mut n = nodo.lock().unwrap_or_else(|poisoned_node| {
+            poisoned_node.into_inner()
+        });
+        let logger = n.get_logger_sender();
         let entry = n.votos_recibidos.entry(target.to_string()).or_default();
         entry.insert(voter.to_string());
-
+        
         if entry.len() >= quorum && estado_actual != Some(Estado::Fail) {
-            println!(
-                "[{}] Consenso alcanzado: {} está en FAIL",
-                n.info.id, target
-            );
-
+            _ = logger.send(Event::Information(format!("[{}] Consenso alcanzado: {} está en FAIL",
+                                           n.info.id, target)));
+            
             if let Some(t) = n.tabla_nodos.get_mut(target) {
                 t.estado = Estado::Fail;
             }
@@ -312,10 +320,8 @@ fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &Clus
                     .unwrap_or(0);
 
                 if my_offset >= highest_offset {
-                    println!(
-                        "[{}] Promoción automática (offset: {})",
-                        n.info.id, my_offset
-                    );
+                    _ = logger.send(Event::Information(format!("[{}] Promoción automática (offset: {})",
+                                                               n.info.id, my_offset)));
                     n.info.es_master = true;
                     n.replicas.clear();
                     bus.broadcast(
@@ -325,10 +331,8 @@ fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &Clus
                         },
                     );
                 } else {
-                    println!(
-                        "[{}] No me promuevo: offset {} < {}",
-                        n.info.id, my_offset, highest_offset
-                    );
+                    _ = logger.send(Event::Information(format!("[{}] No me promuevo: offset {} < {}",
+                                                               n.info.id, my_offset, highest_offset)))
                 }
             }
         }
@@ -361,17 +365,16 @@ pub fn votar_fail(nodo: &mut Nodo, id_fallido: &str, votante: &str) {
 }
 
 pub fn manejar_mensaje_fail(nodo: &Arc<Mutex<Nodo>>, id_nodo_fallido: &str) {
-    let mut nodo = nodo.lock().unwrap();
+    let mut nodo = nodo.lock().unwrap_or_else(|poisoned_node| {
+        poisoned_node.into_inner()
+    });
 
     if let Some(info) = nodo.tabla_nodos.get_mut(id_nodo_fallido) {
         if info.estado != Estado::Fail {
             info.estado = Estado::Fail;
             info.envio_fail = true;
-
-            println!(
-                "[{}] Nodo {} marcado como FAIL tras recibir broadcast",
-                nodo.info.id, id_nodo_fallido
-            );
+            _ = nodo.get_logger_sender().send(Event::ErrorEvent(format!("[{}] Nodo {} marcado como FAIL tras recibir broadcast",
+                                                                    nodo.info.id, id_nodo_fallido)));
         }
     }
 
@@ -383,7 +386,7 @@ fn aplicar_replicacion(nodo: &Arc<Mutex<Nodo>>, clave: String, valor: String) {
         if let Ok(mut db) = n.db.write() {
             db.insert(clave.clone(), Element::RedisString(valor.clone()));
         } else {
-            eprintln!("No se pudo obtener el lock de escritura");
+            _ = n.get_logger_sender().send(Event::ErrorEvent("No se pudo obtener el lock de escritura".to_string()));
         }
     }
 }
