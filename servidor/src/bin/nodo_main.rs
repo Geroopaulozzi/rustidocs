@@ -14,7 +14,7 @@ fn main() {
 
     let config = NodoConfig::load(&args[1]).expect("Error cargando configuración");
 
-    let nodo = Arc::new(Mutex::new(Nodo::new_con_backup(
+    let nodo = Arc::new(Mutex::new(Nodo::new(
         &config.node_id,
         config.ip,
         config.puerto_clientes,

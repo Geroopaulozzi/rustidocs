@@ -23,7 +23,6 @@ impl Nodo {
         puerto_clientes: u16,
         puerto_cluster: u16,
         es_master: bool,
-        master_id: Option<String>,
     ) -> Self {
         Nodo {
             info: NodoInfo::new(
@@ -32,7 +31,6 @@ impl Nodo {
                 puerto_clientes,
                 puerto_cluster,
                 es_master,
-                master_id,
             ),
             replicas: Vec::new(),
             db: Arc::new(RwLock::new(Infrastructure::new())),

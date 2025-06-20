@@ -32,7 +32,6 @@ impl NodoInfo {
         puerto_clientes: u16,
         puerto_cluster: u16,
         es_master: bool,
-        master_id: Option<String>,
     ) -> Self {
         NodoInfo {
             id: id.to_string(),
@@ -40,7 +39,7 @@ impl NodoInfo {
             puerto_clientes,
             puerto_cluster,
             es_master,
-            master_id,
+            master_id: None,
             estado: Estado::Active,
             ultimo_ping: Instant::now(),
             repl_offset: 0,
