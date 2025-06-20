@@ -58,19 +58,34 @@ impl ClusterBus {
 
     /// Intenta abrir conexión a otro nodo por dirección IP:PORT.
     pub fn conectar_a(&self, id: &str, direccion: &str) -> Result<(), String> {
+        let mut conexiones = match self.conexiones.lock() {
+            Ok(c) => c,
+            Err(_) => return Err(format!("[{}] Error al hacer lock de conexiones", self.id)),
+        };
+    
+        if conexiones.contains_key(id) {
+            return Ok(()); // ya conectado
+        }
+    
         match TcpStream::connect(direccion) {
             Ok(stream) => {
-                let mutex_stream = Arc::new(Mutex::new(stream));
-                if let Ok(mut conexiones) = self.conexiones.lock() {
-                    conexiones.insert(id.to_string(), mutex_stream);
-                    Ok(())
-                } else {
-                    Err(format!("[{}] Error al hacer lock de conexiones", self.id))
-                }
+                stream
+                    .set_nonblocking(true)
+                    .unwrap_or_else(|_| eprintln!("No se pudo setear non-blocking para {}", direccion));
+    
+                conexiones.insert(id.to_string(), Arc::new(Mutex::new(stream)));
+    
+                println!(
+                    "[{}] Conexión establecida con nodo {} en {}",
+                    self.id, id, direccion
+                );
+    
+                Ok(())
             }
-            Err(e) => Err(format!("Error conectando a {}: {}", id, e)),
+            Err(e) => Err(format!("[{}] Error conectando a {}: {}", self.id, id, e)),
         }
     }
+    
 
     /// Envía un mensaje a un nodo conocido.
     pub fn enviar_a(&self, id_peer: &str, mensaje: &Mensaje) {

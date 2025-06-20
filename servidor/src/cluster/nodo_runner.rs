@@ -55,7 +55,7 @@ fn procesar_mensajes(
         match msg {
             Mensaje::Meet(info) => manejar_meet(nodo, info, bus),
             Mensaje::Ping { from, known_nodes } => manejar_ping(nodo, from, known_nodes, bus),
-            Mensaje::Pong { from } => manejar_pong(nodo, from),
+            Mensaje::Pong { from } => manejar_pong(nodo, from, bus),
             Mensaje::FailoverPromote { from } => manejar_promocion(nodo, from),
             Mensaje::VoteFail {
                 voter_id,
@@ -63,12 +63,23 @@ fn procesar_mensajes(
             } => registrar_voto(nodo, &voter_id, &target_id, bus),
             Mensaje::ReplicaSet { clave, valor } => aplicar_replicacion(nodo, clave, valor),
             Mensaje::AssignSlots(slots) => {
-                nodo.lock().unwrap().set_slots(slots);
+                {
+                    let mut n = nodo.lock().unwrap();            
+                    n.set_slots(slots.clone());
+            
+                }
+            
+                // Lock nuevo para el println
+                let n = nodo.lock().unwrap();
                 println!(
-                    "[{}] Slots asignados dinámicamente",
-                    nodo.lock().unwrap().info.id
+                    "[{}] Recibí AssignSlots con {} slots (ej: {:?})",
+                    n.info.id,
+                    slots.len(),
+                    &slots[..std::cmp::min(5, slots.len())]
                 );
             }
+            
+            
             Mensaje::AssignReplica {
                 replica_id,
                 master_id,
@@ -105,33 +116,46 @@ fn manejar_ping(
     bus: &ClusterBus,
 ) {
     if let Ok(mut n) = nodo.lock() {
-        println!("[{}] Recibí PING de {}", n.info.id, from.id);
+        let mut actualizado = from.clone();
+        actualizado.ultimo_ping = Instant::now();
+        actualizado.estado = Estado::Active;
 
-        if let Some(entry) = n.tabla_nodos.get_mut(&from.id) {
-            entry.ultimo_ping = Instant::now();
-            entry.estado = Estado::Active;
-        } else {
-            let mut nuevo = from.clone();
-            nuevo.ultimo_ping = Instant::now();
-            n.tabla_nodos.insert(from.id.clone(), nuevo.clone());
+        // Log para depurar que el from trae los slots
+        println!(
+            "[{}] Recibí PING de {} con slots: {:?}",
+            n.info.id,
+            actualizado.id,
+            &actualizado.slots[..std::cmp::min(5, actualizado.slots.len())]
+        );
 
-            let direccion = format!("{}:{}", nuevo.ip, nuevo.puerto_cluster);
-            let _ = bus.conectar_a(&nuevo.id, &direccion);
-        }
+        n.tabla_nodos.insert(actualizado.id.clone(), actualizado);
 
+        let direccion = format!("{}:{}", from.ip, from.puerto_cluster);
+        let _ = bus.conectar_a(&from.id, &direccion);
+
+        // Cachear id propio para evitar errores de préstamo en el closure
+        let my_id = n.info.id.clone();
+
+        // Procesar los nodos conocidos que vienen en el PING
         for otro in known_nodes {
-            if otro.id != n.info.id && !n.tabla_nodos.contains_key(&otro.id) {
-                println!(
-                    "[{}] Agrego {} a tabla_nodos por gossip",
-                    n.info.id, otro.id
-                );
-                n.tabla_nodos.insert(otro.id.clone(), otro.clone());
+            if otro.id != my_id {
+                let entry = n.tabla_nodos.entry(otro.id.clone()).or_insert_with(|| {
+                    println!("[{}] Agrego {} a tabla_nodos por gossip", my_id, otro.id);
+                    otro.clone()
+                });
+
+                // Siempre actualizamos info básica
+                entry.slots = otro.slots.clone();
+                entry.estado = otro.estado.clone();
+                entry.es_master = otro.es_master;
+                entry.master_id = otro.master_id.clone();
 
                 let direccion = format!("{}:{}", otro.ip, otro.puerto_cluster);
                 let _ = bus.conectar_a(&otro.id, &direccion);
             }
         }
 
+        // Responder con un PONG
         bus.enviar_a(
             &from.id,
             &Mensaje::Pong {
@@ -141,17 +165,24 @@ fn manejar_ping(
     }
 }
 
-fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
+
+fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo, bus: &ClusterBus) {
     if let Ok(mut n) = nodo.lock() {
-        println!("[{}] PONG de {}", n.info.id, from.id);
-        if let Some(entry) = n.tabla_nodos.get_mut(&from.id) {
-            entry.estado = Estado::Active;
-            entry.ultimo_ping = Instant::now();
-        } else {
-            n.tabla_nodos.insert(from.id.clone(), from);
+        let mut actualizado = from.clone();
+        actualizado.ultimo_ping = Instant::now();
+        actualizado.estado = Estado::Active;
+
+        if !n.tabla_nodos.contains_key(&from.id) {
+            println!("[{}] Recibí PONG de nodo nuevo {}", n.info.id, from.id);
         }
+
+        n.tabla_nodos.insert(from.id.clone(), actualizado.clone());
+
+        let direccion = format!("{}:{}", from.ip, from.puerto_cluster);
+        let _ = bus.conectar_a(&from.id, &direccion); // <- Este bus se necesita pasar al contexto si no está
     }
 }
+
 
 fn manejar_promocion(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
     if let Ok(mut n) = nodo.lock() {
@@ -236,8 +267,13 @@ fn ejecutar_gossip(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus, ultimo_gossip: &mu
                 .take(3)
                 .cloned()
                 .collect();
-
-            println!("[{}] Enviando PING a {}", n.info.id, destino.id);
+            println!(
+                "[{}] Enviando PING a {} con slots propios: {:?}",
+                n.info.id,
+                destino.id,
+                &n.info.slots[..std::cmp::min(5, n.info.slots.len())]
+            );
+            //println!("[{}] Enviando PING a {}", n.info.id, destino.id);
             bus.enviar_a(
                 &destino.id,
                 &Mensaje::Ping {
