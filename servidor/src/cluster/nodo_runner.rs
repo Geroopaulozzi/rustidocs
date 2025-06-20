@@ -14,12 +14,22 @@ use crate::server_logger::Event;
 const INTERVALO_GOSSIP_MS: u64 = 50;
 
 pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
-    let registry = {
-        let n = nodo.lock().unwrap();
-        Arc::clone(&n.pubsub_registry)
+    let registry = match nodo.lock() {
+        Ok(n) => Arc::clone(&n.pubsub_registry),
+        Err(poisoned) => {
+            // Aca intentamos obtener el nodo aunque el hilo este envenenado confiando que el estado interno sera regular
+            let n = poisoned.into_inner();
+            Arc::clone(&n.pubsub_registry)
+        }
     };
-
-    let puerto_tcp = nodo.lock().unwrap().info.puerto_clientes;
+    let puerto_tcp = match nodo.lock() {
+        Ok(n) => n.info.puerto_clientes,
+        Err(poisoned) => {
+            let n = poisoned.into_inner();
+            n.info.puerto_clientes
+        }
+    };
+   
     let nodo_clonado = Arc::clone(&nodo);
     let registry_clonado = Arc::clone(&registry);
 
@@ -31,7 +41,9 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
     let mensajes_clone = Arc::clone(&mensajes);
 
     bus.iniciar_escucha(Arc::new(move |msg| {
-        let mut queue = mensajes_clone.lock().unwrap();
+        let mut queue = mensajes_clone.lock().unwrap_or_else(|poisoned_q| {
+            poisoned_q.into_inner()
+        });
         queue.push(msg);
     }));
 
@@ -84,12 +96,11 @@ fn procesar_mensajes(
                 }
             }
         }
-    }else{
-        if let Ok(nodo) = nodo.lock() {
-            _ = nodo.get_logger_sender().send(Event::ErrorEvent("ERR acceso concurrente al nodo".to_string()));
-        }
+    }else if let Ok(nodo) = nodo.lock() {
+        _ = nodo.get_logger_sender().send(Event::ErrorEvent("ERR acceso concurrente al nodo".to_string()));
     }
-    
+
+
 }
 
 fn manejar_meet(nodo: &Arc<Mutex<Nodo>>, info: NodoInfo, bus: &ClusterBus) {
