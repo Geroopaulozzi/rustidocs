@@ -187,3 +187,31 @@ pub fn extract_str(items: &[Element], pos: usize) -> &str {
     }
 }
 
+pub fn element_to_string_comando(elem: &Element) -> String {
+    match elem {
+        Element::List(elems) => elems.iter()
+            .map(|e| match e {
+                Element::RedisString(s) => s.clone(),
+                _ => format!("{:?}", e),
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => format!("{:?}", elem),
+    }
+}
+
+pub fn extraer_mensaje_pubsub(elem: &Element) -> Option<String> {
+    if let Element::List(items) = elem {
+        if items.len() == 3 {
+            if let Element::RedisString(kind) = &items[0] {
+                if kind == "message" {
+                    if let Element::RedisString(msg) = &items[2] {
+                        return Some(msg.clone());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+

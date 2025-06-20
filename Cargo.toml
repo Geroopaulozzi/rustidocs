@@ -1,6 +1,6 @@
 [workspace]
 members = [
-    "cliente",
+    "app",
     "servidor",
     "common", 
     "microservicio",

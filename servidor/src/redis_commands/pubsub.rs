@@ -73,20 +73,31 @@ impl PubSubRegistry {
     }
 
     /// Suscribe un cliente a un canal específico.
-    pub fn subscribe(&self, channel: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
-        let mut ch = self.channels.lock().unwrap();
-        let entry = ch.entry(channel.to_string()).or_default();
-        entry.push((client_id, tx));
-        entry.len() as i32
+pub fn subscribe(&self, channel: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
+    match self.channels.lock() {
+        Ok(mut ch) => {
+            let entry = ch.entry(channel.to_string()).or_default();
+            entry.push((client_id, tx));
+            entry.len() as i32
+        }
+        Err(e) => {
+            eprintln!("Error: mutex channels envenenado al subscribir: {}", e);
+            0
+        }
     }
-
+}
     /// Desuscribe un cliente de un canal.
     pub fn unsubscribe(&self, channel: &str, client_id: usize) -> i32 {
-        let mut ch = self.channels.lock().unwrap();
-        if let Some(entry) = ch.get_mut(channel) {
-            entry.retain(|(id, _)| *id != client_id);
-            entry.len() as i32
+        let ch_lock = self.channels.lock();
+        if let Ok(mut ch) = ch_lock {
+            if let Some(entry) = ch.get_mut(channel) {
+                entry.retain(|(id, _)| *id != client_id);
+                entry.len() as i32
+            } else {
+                0
+            }
         } else {
+            eprintln!("Error: mutex channels envenenado al intentar desuscribir.");
             0
         }
     }
@@ -210,7 +221,6 @@ fn handle_subscribe(
     }
 }
 
-/// Handler para el comando UNSUBSCRIBE.
 fn handle_unsubscribe(
     args: &Element,
     _infra: Arc<RwLock<Infrastructure>>,
@@ -218,7 +228,17 @@ fn handle_unsubscribe(
 ) -> Element {
     if let Element::List(items) = args {
         if let Element::RedisString(chan) = &items[1] {
+            println!(
+                "🧩 UNSUBSCRIBE solicitado: client_id={}, canal={}",
+                ctx.client_id, chan
+            );
+
             let count = ctx.registry.unsubscribe(chan, ctx.client_id);
+            println!(
+                "🔧 UNSUBSCRIBE ejecutado: canal={}, client_id={} → suscripciones restantes en ese canal: {}",
+                chan, ctx.client_id, count
+            );
+
             ctx.my_channels.retain(|c| c != chan);
             Element::List(vec![
                 Element::RedisString("unsubscribe".into()),
