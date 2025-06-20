@@ -1,3 +1,4 @@
+use crate::cluster::backup::iniciar_backup_periodico;
 use crate::cluster::new_command_handler::new_command_handler;
 use crate::cluster::nodo::Nodo;
 use crate::redis_commands::pubsub::{PubSubContext, PubSubRegistry, get_pubsub_handler};
@@ -16,11 +17,7 @@ use std::thread;
 
 type GlobalPubSubMessage = (String, String);
 
-pub fn iniciar_tcp_server(
-    nodo: Arc<Mutex<Nodo>>,
-    puerto: u16,
-    registry: Arc<PubSubRegistry>,
-) {
+pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<PubSubRegistry>) {
     let addr = format!("0.0.0.0:{}", puerto);
     let listener = match TcpListener::bind(&addr) {
         Ok(l) => l,
@@ -43,6 +40,8 @@ pub fn iniciar_tcp_server(
     start_pubsub_dispatcher(Arc::clone(&registry), global_pub_rx);
 
     let counter = Arc::new(AtomicUsize::new(1));
+
+    iniciar_backup_periodico(Arc::clone(&nodo));
 
     for stream in listener.incoming() {
         match stream {

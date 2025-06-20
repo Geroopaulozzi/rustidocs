@@ -1,41 +1,18 @@
-//! Módulo de configuración del servidor.
-//!
-//! Este módulo define la estructura de configuración `Config`
-//! y una función para cargarla desde un archivo de texto plano
-//! similar al formato `.conf`.
-
 use std::collections::HashMap;
 use std::fs;
+use std::net::IpAddr;
+use std::str::FromStr;
 
-/// Configuración principal del servidor.
-///
-/// Contiene parámetros esenciales como el puerto de escucha
-/// y la ruta al archivo de logs.
-#[derive(Debug)]
-pub struct Config {
-    /// Puerto TCP en el que el servidor escuchará conexiones entrantes.
-    pub port: u16,
-    /// Ruta al archivo donde se escribirán los logs del servidor.
-    pub log_file: String,
-    pub snapshot_file: Option<String>,
+#[derive(Debug, Clone)]
+pub struct NodoConfig {
+    pub node_id: String,
+    pub ip: IpAddr,
+    pub puerto_clientes: u16,
+    pub puerto_cluster: u16,
+    pub es_master: bool,
 }
 
-impl Config {
-    /// Carga la configuración desde un archivo `.conf` plano.
-    ///
-    /// El archivo debe contener líneas con clave y valor separadas por espacios:
-    ///
-    /// port 6379
-    /// logfile log.txt
-    ///
-    /// Se ignoran líneas vacías y aquellas que comienzan con `#` (comentarios).
-    ///
-    /// # Argumentos
-    /// - `path`: Ruta al archivo de configuración.
-    ///
-    /// # Retorna
-    /// - `Ok(Config)` si la configuración es válida.
-    /// - `Err(String)` si hubo errores al leer o parsear el archivo.
+impl NodoConfig {
     pub fn load(path: &str) -> Result<Self, String> {
         let data = fs::read_to_string(path)
             .map_err(|e| format!("No se pudo leer config {}: {}", path, e))?;
@@ -45,33 +22,47 @@ impl Config {
         for line in data.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
-                continue; // Comentario o línea vacía
+                continue;
             }
-
             let parts: Vec<&str> = line.split_whitespace().collect();
             if parts.len() < 2 {
                 return Err(format!("Línea inválida en config: {}", line));
             }
-
-            map.insert(parts[0].to_string(), parts[1].to_string());
+            map.insert(parts[0].to_string(), parts[1..].join(" "));
         }
 
-        let port = map
-            .get("port")
-            .ok_or("`port` no especificado en config".to_string())?
+        let node_id = map
+            .get("node_id")
+            .ok_or("`node_id` no especificado")?
+            .to_string();
+
+        let ip = IpAddr::from_str(map.get("ip").ok_or("`ip` no especificado")?)
+            .map_err(|_| "`ip` inválido")?;
+
+        let puerto_clientes = map
+            .get("puerto_clientes")
+            .ok_or("`puerto_clientes` no especificado")?
             .parse()
-            .map_err(|_| "`port` debe ser un número".to_string())?;
+            .map_err(|_| "`puerto_clientes` inválido")?;
 
-        let log_file = map
-            .get("logfile")
-            .cloned()
-            .ok_or("`logfile` no especificado en config".to_string())?;
-        let snapshot_file = map.get("snapshotfile").cloned();
+        let puerto_cluster = map
+            .get("puerto_cluster")
+            .ok_or("`puerto_cluster` no especificado")?
+            .parse()
+            .map_err(|_| "`puerto_cluster` inválido")?;
 
-        Ok(Config {
-            port,
-            log_file,
-            snapshot_file,
+        let es_master = map
+            .get("es_master")
+            .ok_or("`es_master` no especificado")?
+            .parse::<bool>()
+            .map_err(|_| "`es_master` inválido (true/false)")?;
+
+        Ok(NodoConfig {
+            node_id,
+            ip,
+            puerto_clientes,
+            puerto_cluster,
+            es_master,
         })
     }
 }
