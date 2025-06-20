@@ -39,8 +39,11 @@ pub fn new_command_handler(mensaje: &Element, nodo: &Arc<Mutex<Nodo>>, client_id
     match comando.as_str() {
         "SET" => handle_set(&mut nodo, &clave, args.get(2), mensaje, client_id),
         "GET" => handle_get(&nodo, &clave, client_id),
-        "DEL" => handle_del(&mut nodo, &clave, mensaje),
-        _ => Element::ErrorType(format!("ERR comando no soportado: {}", comando)),
+        "DEL" => handle_del(&mut nodo, &clave, mensaje, client_id),
+        _ => {
+            _ = nodo.get_logger_sender().send(Event::ErrorEvent("Comando no soportado".to_string()));
+            Element::ErrorType(format!("ERR comando no soportado: {}", comando))
+        },
     }
 }
 
@@ -66,10 +69,10 @@ pub fn handle_set(
     client_id: usize,
 ) -> Element {
     let logger = nodo.get_logger_sender();
-    
+
     let valor = match valor_opt {
         Some(v) => v.clone(),
-        
+
         None => {
             _ = logger.clone().send(Event::ErrorEvent("ERR falta valor para SET".to_string()));
             return Element::ErrorType("ERR falta valor para SET".into())
@@ -89,7 +92,7 @@ pub fn handle_set(
             _ = logger.send(Event::Information(format!("value:{} SET on KEY: {}", valor.clone(),clave)));
             Element::RedisString("OK".into())
         }
-        
+
         Err(_) => {
             _ = logger.send(Event::Information(format!("value:{} SET on KEY: {}", valor.clone(),clave)));
             Element::ErrorType("ERR acceso concurrente a la base".into())
@@ -105,11 +108,14 @@ fn handle_get(nodo: &Nodo, clave: &str, client_id: usize) -> Element {
             Some(val) => val.clone(),
             None => Element::RedisString("(nil)".into()),
         },
-        Err(_) => Element::ErrorType("ERR acceso concurrente a la base".into()),
+        Err(_) => {
+            _ = logger.send(Event::Information("ERR acceso concurrente a la base".to_string()));
+            Element::ErrorType("ERR acceso concurrente a la base".into())
+        },
     }
 }
 
-pub fn handle_del(nodo: &mut Nodo, clave: &str, _mensaje_original: &Element) -> Element {
+pub fn handle_del(nodo: &mut Nodo, clave: &str, _mensaje_original: &Element, client_id: usize) -> Element {
     match nodo.db.try_write() {
         Ok(mut db) => {
             db.del(clave);
@@ -120,9 +126,12 @@ pub fn handle_del(nodo: &mut Nodo, clave: &str, _mensaje_original: &Element) -> 
             //         let _ = b.enviar_a(&replica.id, Mensaje::ReplicaSet(mensaje_original.clone()));
             //     }
             // }
-
+            _ = nodo.get_logger_sender().send(Event::Information(format!("client: {} deleted KEY: {}", client_id, clave)));
             Element::RedisString("OK".into())
         }
-        Err(_) => Element::ErrorType("ERR acceso concurrente a la base".into()),
+        Err(_) => {
+            _ = nodo.get_logger_sender().send(Event::Information("ERR acceso concurrente a la base".to_string()));
+            Element::ErrorType("ERR acceso concurrente a la base".into())
+        },
     }
 }
