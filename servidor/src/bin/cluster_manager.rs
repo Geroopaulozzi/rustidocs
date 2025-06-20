@@ -141,7 +141,7 @@ fn asignar_replicas_round_robin(
 
     for (index, (replica_id, replica_cfg)) in replicas.iter().enumerate() {
         let master_idx = index % total_masters;
-        let (master_id, master_cfg) = masters[master_idx];
+        let (master_id, _master_cfg) = masters[master_idx];
 
         let start = master_idx * slots_por_nodo;
         let end = if master_idx == total_masters - 1 {
@@ -176,4 +176,3 @@ fn asignar_replicas_round_robin(
 
     println!("Asignación de replicas (round-robin) finalizada.");
 }
-

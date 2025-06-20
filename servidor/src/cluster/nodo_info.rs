@@ -90,7 +90,7 @@ impl NodoInfo {
         let len_id = u32::from_le_bytes(
             buf[offset..offset + 4]
                 .try_into()
-                .map_err(|_| "No se pudo convertir len_id".to_string())?
+                .map_err(|_| "No se pudo convertir len_id".to_string())?,
         ) as usize;
         offset += 4;
 
@@ -121,7 +121,7 @@ impl NodoInfo {
         let puerto_clientes = u16::from_le_bytes(
             buf[offset..offset + 2]
                 .try_into()
-                .map_err(|_| "No se pudo convertir puerto_clientes".to_string())?
+                .map_err(|_| "No se pudo convertir puerto_clientes".to_string())?,
         );
         offset += 2;
 
@@ -132,7 +132,7 @@ impl NodoInfo {
         let puerto_cluster = u16::from_le_bytes(
             buf[offset..offset + 2]
                 .try_into()
-                .map_err(|_| "No se pudo convertir puerto_cluster".to_string())?
+                .map_err(|_| "No se pudo convertir puerto_cluster".to_string())?,
         );
         offset += 2;
 
@@ -158,7 +158,7 @@ impl NodoInfo {
             let len_m = u32::from_le_bytes(
                 buf[offset..offset + 4]
                     .try_into()
-                    .map_err(|_| "No se pudo convertir len_m".to_string())?
+                    .map_err(|_| "No se pudo convertir len_m".to_string())?,
             ) as usize;
             offset += 4;
 
@@ -190,5 +190,4 @@ impl NodoInfo {
             offset,
         ))
     }
-
 }

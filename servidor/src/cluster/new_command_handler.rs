@@ -4,10 +4,7 @@ use common::element::Element;
 
 use std::sync::{Arc, Mutex};
 
-pub fn new_command_handler(
-    mensaje: &Element,
-    nodo: &Arc<Mutex<Nodo>>,
-) -> Element {
+pub fn new_command_handler(mensaje: &Element, nodo: &Arc<Mutex<Nodo>>) -> Element {
     let args = match mensaje {
         Element::List(elems) if !elems.is_empty() => elems,
         _ => return Element::ErrorType("ERR comando mal formado".into()),
@@ -99,11 +96,7 @@ fn handle_get(nodo: &Nodo, clave: &str) -> Element {
     }
 }
 
-pub fn handle_del(
-    nodo: &mut Nodo,
-    clave: &str,
-    _mensaje_original: &Element,
-) -> Element {
+pub fn handle_del(nodo: &mut Nodo, clave: &str, _mensaje_original: &Element) -> Element {
     match nodo.db.try_write() {
         Ok(mut db) => {
             db.del(clave);
