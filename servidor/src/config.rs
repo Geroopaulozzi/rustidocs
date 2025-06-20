@@ -10,6 +10,7 @@ pub struct NodoConfig {
     pub puerto_clientes: u16,
     pub puerto_cluster: u16,
     pub es_master: bool,
+    pub log_path: String,
 }
 
 impl NodoConfig {
@@ -56,6 +57,8 @@ impl NodoConfig {
             .ok_or("`es_master` no especificado")?
             .parse::<bool>()
             .map_err(|_| "`es_master` inválido (true/false)")?;
+        
+        let log_path = map.get("log_path").ok_or("`log_path` no especificado")?.to_string();
 
         Ok(NodoConfig {
             node_id,
@@ -63,6 +66,7 @@ impl NodoConfig {
             puerto_clientes,
             puerto_cluster,
             es_master,
+            log_path,
         })
     }
 }

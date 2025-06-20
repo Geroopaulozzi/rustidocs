@@ -3,8 +3,9 @@ use crate::cluster::nodo_info::{Estado, NodoInfo};
 use common::element::Element;
 
 use std::sync::{Arc, Mutex};
+use crate::server_logger::Event;
 
-pub fn new_command_handler(mensaje: &Element, nodo: &Arc<Mutex<Nodo>>) -> Element {
+pub fn new_command_handler(mensaje: &Element, nodo: &Arc<Mutex<Nodo>>, client_id: usize) -> Element {
     let args = match mensaje {
         Element::List(elems) if !elems.is_empty() => elems,
         _ => return Element::ErrorType("ERR comando mal formado".into()),
@@ -35,10 +36,9 @@ pub fn new_command_handler(mensaje: &Element, nodo: &Arc<Mutex<Nodo>>) -> Elemen
             return Element::ErrorType("-CLUSTERDOWN Slot sin dueño".into());
         }
     }
-
     match comando.as_str() {
-        "SET" => handle_set(&mut nodo, &clave, args.get(2), mensaje),
-        "GET" => handle_get(&nodo, &clave),
+        "SET" => handle_set(&mut nodo, &clave, args.get(2), mensaje, client_id),
+        "GET" => handle_get(&nodo, &clave, client_id),
         "DEL" => handle_del(&mut nodo, &clave, mensaje),
         _ => Element::ErrorType(format!("ERR comando no soportado: {}", comando)),
     }
@@ -63,12 +63,19 @@ pub fn handle_set(
     clave: &str,
     valor_opt: Option<&Element>,
     _mensaje_original: &Element,
+    client_id: usize,
 ) -> Element {
+    let logger = nodo.get_logger_sender();
+    
     let valor = match valor_opt {
         Some(v) => v.clone(),
-        None => return Element::ErrorType("ERR falta valor para SET".into()),
+        
+        None => {
+            _ = logger.clone().send(Event::ErrorEvent("ERR falta valor para SET".to_string()));
+            return Element::ErrorType("ERR falta valor para SET".into())
+        },
     };
-
+    _ = logger.send(Event::Information(format!("client: {} is trying to SET: {} on KEY: {}", client_id,valor.clone(),clave)));
     match nodo.db.try_write() {
         Ok(mut db) => {
             db.insert(clave.to_string(), valor.clone());
@@ -79,14 +86,20 @@ pub fn handle_set(
             //         let _ = b.enviar_a(&replica.id, Mensaje::ReplicaSet(mensaje_original.clone()));
             //     }
             // }
-
+            _ = logger.send(Event::Information(format!("value:{} SET on KEY: {}", valor.clone(),clave)));
             Element::RedisString("OK".into())
         }
-        Err(_) => Element::ErrorType("ERR acceso concurrente a la base".into()),
+        
+        Err(_) => {
+            _ = logger.send(Event::Information(format!("value:{} SET on KEY: {}", valor.clone(),clave)));
+            Element::ErrorType("ERR acceso concurrente a la base".into())
+        },
     }
 }
 
-fn handle_get(nodo: &Nodo, clave: &str) -> Element {
+fn handle_get(nodo: &Nodo, clave: &str, client_id: usize) -> Element {
+    let logger = nodo.get_logger_sender();
+    _ = logger.send(Event::Information(format!("client: {} is trying to GET: {}", client_id, clave)));
     match nodo.db.try_read() {
         Ok(db) => match db.get(clave) {
             Some(val) => val.clone(),

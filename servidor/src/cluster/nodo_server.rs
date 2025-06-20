@@ -145,7 +145,7 @@ fn manejar_cliente(
                             Element::ErrorType("INTERNAL ERROR".into())
                         }
                     } else {
-                        new_command_handler(&elem, &nodo)
+                        new_command_handler(&elem, &nodo, client_id)
                     };
 
                     let out = serialize_element(&reply);
