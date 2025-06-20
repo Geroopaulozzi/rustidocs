@@ -8,6 +8,7 @@ use rand::seq::SliceRandom;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+use crate::server_logger::Event;
 
 //const TIMEOUT_MS: u128 = 6000;
 const INTERVALO_GOSSIP_MS: u64 = 50;
@@ -49,40 +50,46 @@ fn procesar_mensajes(
     mensajes: &Arc<Mutex<Vec<Mensaje>>>,
     bus: &ClusterBus,
 ) {
-    let mut queue = mensajes.lock().unwrap();
-    while let Some(msg) = queue.pop() {
-        match msg {
-            Mensaje::Meet(info) => manejar_meet(nodo, info, bus),
-            Mensaje::Ping { from, known_nodes } => manejar_ping(nodo, from, known_nodes, bus),
-            Mensaje::Pong { from } => manejar_pong(nodo, from),
-            Mensaje::FailoverPromote { from } => manejar_promocion(nodo, from),
-            Mensaje::VoteFail {
-                voter_id,
-                target_id,
-            } => registrar_voto(nodo, &voter_id, &target_id, bus),
-            Mensaje::ReplicaSet { clave, valor } => aplicar_replicacion(nodo, clave, valor),
-            Mensaje::AssignSlots(slots) => {
-                nodo.lock().unwrap().set_slots(slots);
-                println!(
-                    "[{}] Slots asignados dinámicamente",
-                    nodo.lock().unwrap().info.id
-                );
-            }
-            Mensaje::AssignReplica {
-                replica_id,
-                master_id,
-            } => {
-                let mut n = nodo.lock().unwrap();
-                if n.info.id == replica_id {
-                    n.info.master_id = Some(master_id.clone());
-                    println!("[{}] Ahora replica de {}", n.info.id, master_id);
+    if let Ok(mut queue) = mensajes.lock(){
+        while let Some(msg) = queue.pop() {
+            match msg {
+                Mensaje::Meet(info) => manejar_meet(nodo, info, bus),
+                Mensaje::Ping { from, known_nodes } => manejar_ping(nodo, from, known_nodes, bus),
+                Mensaje::Pong { from } => manejar_pong(nodo, from),
+                Mensaje::FailoverPromote { from } => manejar_promocion(nodo, from),
+                Mensaje::VoteFail {
+                    voter_id,
+                    target_id,
+                } => registrar_voto(nodo, &voter_id, &target_id, bus),
+                Mensaje::ReplicaSet { clave, valor } => aplicar_replicacion(nodo, clave, valor),
+                Mensaje::AssignSlots(slots) => {
+                    if let Ok(mut nodo) = nodo.lock() {
+                        nodo.set_slots(slots);
+                        _ = nodo.get_logger_sender().send(Event::Information(format!("[{}] Slots asignados dinámicamente", nodo.info.id)));
+                    }
+                }
+                Mensaje::AssignReplica {
+                    replica_id,
+                    master_id,
+                } => {
+                    if let Ok(mut n) = nodo.lock(){
+                        if n.info.id == replica_id {
+                            n.info.master_id = Some(master_id.clone());
+                            _ = n.get_logger_sender().send(Event::Information(format!("[{}] Ahora replica de {}", n.info.id, master_id)));
+                        }
+                    }
+                }
+                Mensaje::Fail { id_nodo_fallido } => {
+                    manejar_mensaje_fail(nodo, &id_nodo_fallido);
                 }
             }
-            Mensaje::Fail { id_nodo_fallido } => {
-                manejar_mensaje_fail(nodo, &id_nodo_fallido);
-            }
+        }
+    }else{
+        if let Ok(nodo) = nodo.lock() {
+            _ = nodo.get_logger_sender().send(Event::ErrorEvent("ERR acceso concurrente al nodo".to_string()));
         }
     }
+    
 }
 
 fn manejar_meet(nodo: &Arc<Mutex<Nodo>>, info: NodoInfo, bus: &ClusterBus) {
