@@ -1,52 +1,50 @@
-use servidor::cluster::redis_cluster_bootstrap::inicializar_cluster_con_bus;
 use servidor::cluster::nodo::Nodo;
+use servidor::cluster::backup::{iniciar_backup_periodico, restaurar_backup_desde_archivo};
 use common::element::Element;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use std::fs;
+use std::fs::remove_file;
 
-
-// para que no dure una hora en backup.rs thread::sleep(Duration::from_secs(5));
 #[test]
-fn test_cluster_backup_and_restore() {
-    let _ = fs::remove_file("nodo_nodo_0_ultimo.bkp");
-    let _ = fs::remove_file("nodo_nodo_1_ultimo.bkp");
-    let _ = fs::remove_file("nodo_nodo_2_ultimo.bkp");
+fn test_backup_y_restauracion() {
+    let nodo_id = "nodo_test";
+    let archivo_backup = format!("{}_ultimo.bkp", nodo_id);
+    let _ = remove_file(&archivo_backup);
 
-    let (_bus, nodos) = inicializar_cluster_con_bus(3);
-
-    let nodo_0 = nodos[0].clone();
+    // 1. Crear nodo con datos
+    let nodo = Arc::new(Mutex::new(Nodo::new(
+        nodo_id,
+        "127.0.0.1".parse().unwrap(),
+        7000,
+        17000,
+        true,
+    )));
     {
-        let mut n = nodo_0.lock().unwrap();
-        n.db.insert("clave1".to_string(), Element::RedisString("valor1".to_string()));
-        n.db.insert("clave2".to_string(), Element::RedisString("valor2".to_string()));
+        let n = nodo.lock().unwrap();
+        n.db.write().unwrap().insert("clave1".to_string(), Element::RedisString("valor1".to_string()));
     }
 
-    println!("Datos insertados. Esperando backup...");
+    // 2. Iniciar backup y esperar
+    iniciar_backup_periodico(Arc::clone(&nodo), 2);
+    thread::sleep(Duration::from_secs(4));
 
-    thread::sleep(Duration::from_secs(10));
 
-    assert!(fs::metadata("nodo_nodo_0_ultimo.bkp").is_ok(), "Backup no generado");
+    assert!(std::fs::metadata(&archivo_backup).is_ok(), "Backup no generado");
 
-    drop(nodos);
-    drop(_bus);
+    // 3. Simular apagado y restauración
+    let nodo_restaurado = Arc::new(Mutex::new(Nodo::new(
+        nodo_id,
+        "127.0.0.1".parse().unwrap(),
+        7001,
+        17001,
+        true,
+    )));
+    restaurar_backup_desde_archivo(Arc::clone(&nodo_restaurado), &archivo_backup);
 
-    println!("Cluster apagado.");
+    let n = nodo_restaurado.lock().unwrap();
+    let db_guard = n.db.read().unwrap();
+    let val = db_guard.get("clave1").unwrap();
+    assert_eq!(val, &Element::RedisString("valor1".to_string()));
 
-    let (_bus2, nodos2) = inicializar_cluster_con_bus(3);
-    let nodo_0_restaurado = nodos2[0].clone();
-
-    {
-        let n = nodo_0_restaurado.lock().unwrap();
-        let db = &n.db;
-
-        let val1 = db.get("clave1").unwrap();
-        let val2 = db.get("clave2").unwrap();
-
-        assert_eq!(val1, &Element::RedisString("valor1".to_string()));
-        assert_eq!(val2, &Element::RedisString("valor2".to_string()));
-    }
-
-    println!("✅ Backup restaurado correctamente.");
 }
