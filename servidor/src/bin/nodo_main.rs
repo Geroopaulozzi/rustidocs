@@ -20,7 +20,6 @@ fn main() {
         config.puerto_clientes,
         config.puerto_cluster,
         config.es_master,
-        None,
     )));
 
     let bus = Arc::new(ClusterBus::nuevo(
