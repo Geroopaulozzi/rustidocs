@@ -67,7 +67,7 @@ fn procesar_mensajes(
             match msg {
                 Mensaje::Meet(info) => manejar_meet(nodo, info, bus),
                 Mensaje::Ping { from, known_nodes } => manejar_ping(nodo, from, known_nodes, bus),
-                Mensaje::Pong { from } => manejar_pong(nodo, from),
+                Mensaje::Pong { from } => manejar_pong(nodo, from, bus),
                 Mensaje::FailoverPromote { from } => manejar_promocion(nodo, from),
                 Mensaje::VoteFail {
                     voter_id,
@@ -159,12 +159,12 @@ fn manejar_ping(
         // Procesar los nodos conocidos que vienen en el PING
         for otro in known_nodes {
             if otro.id != my_id {
+                
                 let entry = n.tabla_nodos.entry(otro.id.clone()).or_insert_with(|| {
-                _ = n.get_logger_sender().send(Event::Information(format!(
-                    "[{}] Agrego {} a tabla_nodos por gossip", my_id, otro.id
-                )));
+                
                     otro.clone()
                 });
+                
 
                 // Siempre actualizamos info básica
                 entry.slots = otro.slots.clone();
@@ -190,8 +190,8 @@ fn manejar_ping(
 
 fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo, bus: &ClusterBus) {
     if let Ok(mut n) = nodo.lock() {
-        actualizado.ultimo_ping = Instant::now();
         let mut actualizado = from.clone();
+        actualizado.ultimo_ping = Instant::now();
         actualizado.estado = Estado::Active;
 
         if !n.tabla_nodos.contains_key(&from.id) {

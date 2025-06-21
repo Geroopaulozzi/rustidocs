@@ -13,17 +13,7 @@ fn main() {
     }
 
     if let Ok(config) = NodoConfig::load(&args[1]) {
-        println!("{}", config.log_path);
-        let nodo = Arc::new(Mutex::new(Nodo::new(
-            &config.node_id,
-            config.ip,
-            config.puerto_clientes,
-            config.puerto_cluster,
-            config.es_master,
-            None,
-            config.log_path,
-        )));
-
+        
         let bus = Arc::new(ClusterBus::nuevo(
             config.node_id.clone(),
             config.puerto_cluster,
@@ -34,6 +24,7 @@ fn main() {
         config.puerto_clientes,
         config.puerto_cluster,
         config.es_master,
+        config.log_path.clone()
     )));
 
         run_nodo(nodo, bus);
