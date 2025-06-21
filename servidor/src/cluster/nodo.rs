@@ -3,10 +3,15 @@ use crate::infrastructure::Infrastructure;
 use crate::redis_commands::pubsub::PubSubRegistry;
 use crate::server_logger::{Event, ServerLogger};
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::net::IpAddr;
+use std::ptr::read;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
 use std::thread;
+use common::errors::Error::CouldntReadFile;
+use crate::config::NodoConfig;
+use crate::user_db::UserDatabase;
 
 #[derive(Clone)]
 pub struct Nodo {
@@ -18,6 +23,7 @@ pub struct Nodo {
     pub pfail_reportados: HashSet<String>,
     pub pubsub_registry: Arc<PubSubRegistry>,
     logger_sender: Sender<Event>,
+    user_db: UserDatabase
 }
 
 impl Nodo {
@@ -32,6 +38,23 @@ impl Nodo {
         let mut logger = ServerLogger::new(log_path.clone());
         let logger_sender = logger.get_sender();
         thread::spawn(move || logger.listen());
+        let user_db = match log_path.as_str(){
+            "None" => UserDatabase::new(),
+            _ => {
+                if let  Ok(mut readable_file) = File::open("/tmp/dump_load_user_db"){
+                    match UserDatabase::load(&mut readable_file){
+                        Ok(db) => db,
+                        Err(e) =>{
+                            _ = logger_sender.send(Event::ErrorEvent(format!("user_db could not be loaded due to: {}", e)));
+                            UserDatabase::new()
+                        }
+                    }
+                }else{
+                    _ = logger_sender.send(Event::ErrorEvent(format!("user_db could not be loaded due to: {}", CouldntReadFile)));
+                    UserDatabase::new()
+                }
+            }
+        };
         Nodo {
             info: NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
             replicas: Vec::new(),
@@ -41,6 +64,7 @@ impl Nodo {
             pfail_reportados: HashSet::new(),
             pubsub_registry: Arc::new(PubSubRegistry::new()),
             logger_sender,
+            user_db
         }
     }
 

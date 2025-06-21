@@ -8,7 +8,7 @@ use common::errors::Error::{
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write};
-
+#[derive(Clone)]
 pub struct UserDatabase {
     users: HashMap<String, String>, // aca irian acomodados, primero el username y luego el hash mas el salt que se requiere para que sea seguro
 }

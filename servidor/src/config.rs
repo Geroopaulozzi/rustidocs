@@ -11,6 +11,7 @@ pub struct NodoConfig {
     pub puerto_cluster: u16,
     pub es_master: bool,
     pub log_path: String,
+    pub user_db_path: String,
 }
 
 impl NodoConfig {
@@ -63,6 +64,11 @@ impl NodoConfig {
             .ok_or("`log_path` no especificado")?
             .to_string();
 
+        let user_db_path = map
+            .get("user_db_path")
+            .ok_or("None")?
+            .to_string();
+
         Ok(NodoConfig {
             node_id,
             ip,
@@ -70,6 +76,7 @@ impl NodoConfig {
             puerto_cluster,
             es_master,
             log_path,
+            user_db_path,
         })
     }
 }
