@@ -1,9 +1,12 @@
 use crate::cluster::nodo_info::NodoInfo;
 use crate::infrastructure::Infrastructure;
 use crate::redis_commands::pubsub::PubSubRegistry;
+use crate::server_logger::{Event, ServerLogger};
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
+use std::thread;
 
 #[derive(Clone)]
 pub struct Nodo {
@@ -14,6 +17,7 @@ pub struct Nodo {
     pub votos_recibidos: HashMap<String, HashSet<String>>,
     pub pfail_reportados: HashSet<String>,
     pub pubsub_registry: Arc<PubSubRegistry>,
+    logger_sender: Sender<Event>,
 }
 
 impl Nodo {
@@ -23,7 +27,11 @@ impl Nodo {
         puerto_clientes: u16,
         puerto_cluster: u16,
         es_master: bool,
+        log_path: String,
     ) -> Self {
+        let mut logger = ServerLogger::new(log_path.clone());
+        let logger_sender = logger.get_sender();
+        thread::spawn(move || logger.listen());
         Nodo {
             info: NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
             replicas: Vec::new(),
@@ -32,6 +40,7 @@ impl Nodo {
             votos_recibidos: HashMap::new(),
             pfail_reportados: HashSet::new(),
             pubsub_registry: Arc::new(PubSubRegistry::new()),
+            logger_sender,
         }
     }
 
@@ -50,6 +59,10 @@ impl Nodo {
             self.tabla_nodos
                 .insert(self.info.id.clone(), self.info.clone());
         }
+    }
+
+    pub fn get_logger_sender(&self) -> Sender<Event> {
+        self.logger_sender.clone()
     }
 }
 
