@@ -17,3 +17,5 @@ Cargo.lock
 
 backups
 nodos_output
+
+.idea/
