@@ -1,9 +1,12 @@
 use crate::cluster::nodo_info::NodoInfo;
 use crate::infrastructure::Infrastructure;
 use crate::redis_commands::pubsub::PubSubRegistry;
+use crate::server_logger::{Event, ServerLogger};
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
+use std::thread;
 
 #[derive(Clone)]
 pub struct Nodo {
@@ -13,6 +16,7 @@ pub struct Nodo {
     pub tabla_nodos: HashMap<String, NodoInfo>,
     pub votos_recibidos: HashMap<String, HashSet<String>>,
     pub pubsub_registry: Arc<PubSubRegistry>,
+    logger_sender: Sender<Event>,
 }
 
 impl Nodo {
@@ -22,7 +26,11 @@ impl Nodo {
         puerto_clientes: u16,
         puerto_cluster: u16,
         es_master: bool,
+        log_path: String,
     ) -> Self {
+        let mut logger = ServerLogger::new(log_path.clone());
+        let logger_sender = logger.get_sender();
+        thread::spawn(move || logger.listen());
         Nodo {
             info: NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
             replicas: Vec::new(),
@@ -30,6 +38,7 @@ impl Nodo {
             tabla_nodos: HashMap::new(),
             votos_recibidos: HashMap::new(),
             pubsub_registry: Arc::new(PubSubRegistry::new()),
+            logger_sender,
         }
     }
 
@@ -41,52 +50,9 @@ impl Nodo {
         self.info.slots = slots; // <-- mantenerlo en sync
     }
 
-    // pub fn manejar_comando(
-    //     &mut self,
-    //     clave: &str,
-    //     comando: &str,
-    //     valor: Option<String>,
-    //     bus: &mut Bus,
-    // ) -> String {
-    //     let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
-
-    //     if !self.slots.contains(&(slot)) {
-    //         return format!(
-    //             "-MOVED {} {}:{}",
-    //             slot, self.info.ip, self.info.puerto_clientes
-    //         );
-    //     }
-
-    //     match comando {
-    //         "GET" => {
-    //             if let Some(elem) = self.db.get(clave) {
-    //                 elem.to_string()
-    //             } else {
-    //                 "(nil)".to_string()
-    //             }
-    //         }
-    //         "SET" => {
-    //             if let Some(v) = valor {
-    //                 self.db
-    //                     .insert(clave.to_string(), Element::RedisString(v.clone()));
-    //                 self.info.repl_offset += 1;
-    //                 for replica in &self.replicas {
-    //                     bus.enviar_a(
-    //                         &replica.id,
-    //                         Mensaje::ReplicaSet {
-    //                             clave: clave.to_string(),
-    //                             valor: v.clone(),
-    //                         },
-    //                     );
-    //                 }
-    //                 "OK".to_string()
-    //             } else {
-    //                 "ERR missing value".to_string()
-    //             }
-    //         }
-    //         _ => "ERR unknown command".to_string(),
-    //     }
-    // }
+    pub fn get_logger_sender(&self) -> Sender<Event> {
+        self.logger_sender.clone()
+    }
 }
 
 // #[test]

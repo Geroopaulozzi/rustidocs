@@ -26,7 +26,7 @@ fn test_sadd_new_key() {
         make_element("verde"),
         make_element("rojo"),
     ]);
-    let logger = ServerLogger::new("".to_string(), 800);
+    let logger = ServerLogger::new("".to_string());
     let logger_sender = logger.get_sender();
     let res = handle_sadd(&args, infra.clone(), logger_sender, 20);
     assert_eq!(res, Element::Integer(2));
@@ -62,7 +62,7 @@ fn test_srem_removes_elements() {
         make_element("b"),
         make_element("z"),
     ]);
-    let logger = ServerLogger::new("".to_string(), 800);
+    let logger = ServerLogger::new("".to_string());
     let logger_sender = logger.get_sender();
     let res = handle_srem(&args, infra.clone(), logger_sender, 20);
     assert_eq!(res, Element::Integer(1));
@@ -85,7 +85,7 @@ fn test_smembers_and_scard_behavior() {
 
     let args_smembers = Element::List(vec![make_element("SMEMBERS"), make_element("x")]);
     let args_scard = Element::List(vec![make_element("SCARD"), make_element("x")]);
-    let logger = ServerLogger::new("".to_string(), 800);
+    let logger = ServerLogger::new("".to_string());
     let logger_sender = logger.get_sender();
     assert_eq!(
         handle_smembers(&args_smembers, infra.clone(), logger_sender.clone(), 20),
@@ -97,7 +97,7 @@ fn test_smembers_and_scard_behavior() {
     );
 
     // Agrega y vuelve a verificar
-    let logger = ServerLogger::new("".to_string(), 800);
+    let logger = ServerLogger::new("".to_string());
     let logger_sender = logger.get_sender();
     let _ = handle_sadd(
         &Element::List(vec![
@@ -110,7 +110,7 @@ fn test_smembers_and_scard_behavior() {
         logger_sender,
         20,
     );
-    let logger = ServerLogger::new("".to_string(), 800);
+    let logger = ServerLogger::new("".to_string());
     let logger_sender = logger.get_sender();
     if let Element::Set(set) =
         handle_smembers(&args_smembers, infra.clone(), logger_sender.clone(), 20)
@@ -126,7 +126,7 @@ fn test_smembers_and_scard_behavior() {
 #[test]
 fn test_sismember_verification() {
     let infra = Arc::new(RwLock::new(Infrastructure::new()));
-    let logger = ServerLogger::new("".to_string(), 800);
+    let logger = ServerLogger::new("".to_string());
     let logger_sender = logger.get_sender();
 
     let _ = handle_sadd(
@@ -162,7 +162,7 @@ fn test_sismember_verification() {
 #[test]
 fn test_sunion_and_sinter_and_sdiff() {
     let infra = Arc::new(RwLock::new(Infrastructure::new()));
-    let logger = ServerLogger::new("".to_string(), 800);
+    let logger = ServerLogger::new("".to_string());
     let logger_sender = logger.get_sender();
     let _ = handle_sadd(
         &Element::List(vec![
@@ -223,7 +223,7 @@ fn test_sunion_and_sinter_and_sdiff() {
 #[test]
 fn test_spop_behavior() {
     let infra = Arc::new(RwLock::new(Infrastructure::new()));
-    let logger = ServerLogger::new("".to_string(), 800);
+    let logger = ServerLogger::new("".to_string());
     let logger_sender = logger.get_sender();
     let _ = handle_sadd(
         &Element::List(vec![
@@ -240,7 +240,7 @@ fn test_spop_behavior() {
 
     // Extrae un solo elemento
     let args1 = Element::List(vec![make_element("SPOP"), make_element("pop_set")]);
-    let logger = ServerLogger::new("".to_string(), 800);
+    let logger = ServerLogger::new("".to_string());
     let logger_sender = logger.get_sender();
     let res1 = handle_spop(&args1, infra.clone(), logger_sender.clone(), 20);
     assert!(matches!(res1, Element::RedisString(_) | Element::Binary(_)));
