@@ -1,13 +1,27 @@
+//! Representación de mensajes recibidos por Pub/Sub y su parser.
+//!
+//! Este módulo define la enum `MensajeRecibido`, que encapsula los tres tipos
+//! de mensajes que puede recibir un cliente mediante el canal Pub/Sub:
+//!
+//! - `JOIN|usuario` → Agrega un usuario a un documento.
+//! - `EDIT|inicio:fin|contenido` → Edita una porción del contenido.
+//! - `STATE|contenido|[usuario1,usuario2,...]` → Estado completo del documento.
+//!
+//! También incluye la función `parsear` que transforma un mensaje crudo (`&str`) en
+//! una variante estructurada de `MensajeRecibido`.
+
+/// Enum que representa los tipos de mensajes soportados en el sistema Pub/Sub.
 #[derive(Debug, Clone)]
 pub enum MensajeRecibido {
-    Join {
-        usuario: String,
-    },
+    /// Usuario se une a un documento.
+    Join { usuario: String },
+    /// Edición parcial de un documento.
     Edit {
         inicio: usize,
         fin: usize,
         contenido: String,
     },
+    /// Estado completo de un documento (contenido + usuarios).
     State {
         contenido: String,
         usuarios: Vec<String>,
@@ -15,6 +29,14 @@ pub enum MensajeRecibido {
 }
 
 impl MensajeRecibido {
+    /// Parsea un mensaje crudo (`&str`) a una variante de `MensajeRecibido`.
+    ///
+    /// Devuelve `None` si el formato no es válido o no corresponde a ninguna variante conocida.
+    ///
+    /// # Ejemplos
+    /// - `"JOIN|pepe"` → `Some(MensajeRecibido::Join { usuario: "pepe" })`
+    /// - `"EDIT|5:10|hola"` → `Some(MensajeRecibido::Edit { ... })`
+    /// - `"STATE|abc|[juan,ana]"` → `Some(MensajeRecibido::State { ... })`
     pub fn parsear(raw: &str) -> Option<Self> {
         let (tipo, resto) = raw.split_once('|')?;
         match tipo {

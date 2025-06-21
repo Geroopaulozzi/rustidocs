@@ -3,17 +3,47 @@ use std::fs;
 use std::net::IpAddr;
 use std::str::FromStr;
 
+/// Estructura de configuración para un nodo del cluster Redis.
+///
+/// La configuración se carga desde un archivo `.conf` con claves y valores separados por espacios.
+/// Los comentarios comienzan con `#` y las líneas vacías se ignoran.
+///
+/// # Claves requeridas en el archivo de configuración:
+/// - `node_id`: Identificador único del nodo (string).
+/// - `ip`: Dirección IP del nodo (IPv4 o IPv6).
+/// - `puerto_clientes`: Puerto de escucha para conexiones de clientes.
+/// - `puerto_cluster`: Puerto de comunicación entre nodos del cluster.
+/// - `es_master`: `true` si el nodo es master, `false` si es réplica.
+/// - `log_path`: Ruta del archivo de log del nodo.
 #[derive(Debug, Clone)]
 pub struct NodoConfig {
+    /// ID único del nodo.
     pub node_id: String,
+
+    /// Dirección IP del nodo.
     pub ip: IpAddr,
+
+    /// Puerto TCP para clientes.
     pub puerto_clientes: u16,
+
+    /// Puerto de comunicación con el cluster.
     pub puerto_cluster: u16,
+
+    /// Indica si el nodo es master (`true`) o réplica (`false`).
     pub es_master: bool,
+
+    /// Ruta del archivo de log para este nodo.
     pub log_path: String,
 }
 
 impl NodoConfig {
+    /// Carga una configuración de nodo desde un archivo de texto.
+    ///
+    /// # Parámetros
+    /// * `path` - Ruta del archivo de configuración.
+    ///
+    /// # Retorna
+    /// Un `NodoConfig` si se parsea exitosamente, o un error en caso contrario.
     pub fn load(path: &str) -> Result<Self, String> {
         let data = fs::read_to_string(path)
             .map_err(|e| format!("No se pudo leer config {}: {}", path, e))?;
