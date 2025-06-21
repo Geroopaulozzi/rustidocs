@@ -1,4 +1,4 @@
-use crate::cluster::backup::iniciar_backup_periodico;
+use crate::cluster::backup::{iniciar_backup_periodico, restaurar_backup_desde_archivo};
 use crate::cluster::new_command_handler::new_command_handler;
 use crate::cluster::nodo::Nodo;
 use crate::redis_commands::pubsub::{PubSubContext, PubSubRegistry, get_pubsub_handler};
@@ -41,7 +41,9 @@ pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<Pub
 
     let counter = Arc::new(AtomicUsize::new(1));
 
-    iniciar_backup_periodico(Arc::clone(&nodo));
+    let archivo = format!("{}_ultimo.bkp", nodo_id);
+    restaurar_backup_desde_archivo(Arc::clone(&nodo), &archivo);
+    iniciar_backup_periodico(Arc::clone(&nodo), 3600);
 
     for stream in listener.incoming() {
         match stream {

@@ -136,32 +136,48 @@ fn manejar_ping(
             "[{}] Recibí PING de {}",
             n.info.id, from.id
         )));
+        let mut actualizado = from.clone();
+        actualizado.ultimo_ping = Instant::now();
+        actualizado.estado = Estado::Active;
 
-        if let Some(entry) = n.tabla_nodos.get_mut(&from.id) {
-            entry.ultimo_ping = Instant::now();
-            entry.estado = Estado::Active;
-        } else {
-            let mut nuevo = from.clone();
-            nuevo.ultimo_ping = Instant::now();
-            n.tabla_nodos.insert(from.id.clone(), nuevo.clone());
+        // Log para depurar que el from trae los slots
+        println!(
+            "[{}] Recibí PING de {} con slots: {:?}",
+            n.info.id,
+            actualizado.id,
+            &actualizado.slots[..std::cmp::min(5, actualizado.slots.len())]
+        );
 
-            let direccion = format!("{}:{}", nuevo.ip, nuevo.puerto_cluster);
-            let _ = bus.conectar_a(&nuevo.id, &direccion);
-        }
+        n.tabla_nodos.insert(actualizado.id.clone(), actualizado);
 
+        let direccion = format!("{}:{}", from.ip, from.puerto_cluster);
+        let _ = bus.conectar_a(&from.id, &direccion);
+
+        // Cachear id propio para evitar errores de préstamo en el closure
+        let my_id = n.info.id.clone();
+
+        // Procesar los nodos conocidos que vienen en el PING
         for otro in known_nodes {
-            if otro.id != n.info.id && !n.tabla_nodos.contains_key(&otro.id) {
+            if otro.id != my_id {
+                let entry = n.tabla_nodos.entry(otro.id.clone()).or_insert_with(|| {
                 _ = n.get_logger_sender().send(Event::Information(format!(
-                    "[{}] Agrego {} a tabla_nodos por gossip",
-                    n.info.id, otro.id
+                    "[{}] Agrego {} a tabla_nodos por gossip", my_id, otro.id
                 )));
-                n.tabla_nodos.insert(otro.id.clone(), otro.clone());
+                    otro.clone()
+                });
+
+                // Siempre actualizamos info básica
+                entry.slots = otro.slots.clone();
+                entry.estado = otro.estado.clone();
+                entry.es_master = otro.es_master;
+                entry.master_id = otro.master_id.clone();
 
                 let direccion = format!("{}:{}", otro.ip, otro.puerto_cluster);
                 let _ = bus.conectar_a(&otro.id, &direccion);
             }
         }
 
+        // Responder con un PONG
         bus.enviar_a(
             &from.id,
             &Mensaje::Pong {
@@ -172,18 +188,23 @@ fn manejar_ping(
     }
 }
 
-fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
+fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo, bus: &ClusterBus) {
     if let Ok(mut n) = nodo.lock() {
+        actualizado.ultimo_ping = Instant::now();
+        let mut actualizado = from.clone();
+        actualizado.estado = Estado::Active;
+
+        if !n.tabla_nodos.contains_key(&from.id) {
         _ = n.get_logger_sender().send(Event::Information(format!(
             "[{}] PONG de {}",
             n.info.id, from.id
         )));
-        if let Some(entry) = n.tabla_nodos.get_mut(&from.id) {
-            entry.estado = Estado::Active;
-            entry.ultimo_ping = Instant::now();
-        } else {
-            n.tabla_nodos.insert(from.id.clone(), from);
         }
+
+        n.tabla_nodos.insert(from.id.clone(), actualizado.clone());
+
+        let direccion = format!("{}:{}", from.ip, from.puerto_cluster);
+        let _ = bus.conectar_a(&from.id, &direccion); // <- Este bus se necesita pasar al contexto si no está
     }
 }
 
@@ -275,12 +296,12 @@ fn ejecutar_gossip(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus, ultimo_gossip: &mu
                 .take(3)
                 .cloned()
                 .collect();
-
             _ = n.get_logger_sender().send(Event::Information(format!(
-                "[{}] Enviando PING a {}",
-                n.info.id, destino.id
+                "[{}] Enviando PING a {} con slots propios: {:?}",
+                n.info.id,
+                destino.id,
+                &n.info.slots[..std::cmp::min(5, n.info.slots.len())]
             )));
-
             bus.enviar_a(
                 &destino.id,
                 &Mensaje::Ping {

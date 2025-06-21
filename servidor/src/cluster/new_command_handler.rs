@@ -1,7 +1,6 @@
 use crate::cluster::nodo::Nodo;
 use crate::cluster::nodo_info::{Estado, NodoInfo};
 use common::element::Element;
-
 use crate::server_logger::Event;
 use std::sync::{Arc, Mutex};
 
@@ -20,6 +19,16 @@ pub fn new_command_handler(
         _ => return Element::ErrorType("ERR comando no reconocido".into()),
     };
 
+    // Comando especial: CLUSTER NODES
+    if comando == "CLUSTER" {
+        if let Some(Element::RedisString(subcmd)) = args.get(1) {
+            if subcmd.to_uppercase() == "NODES" {
+                return cluster_nodes(nodo);
+            }
+        }
+        return Element::ErrorType("ERR subcomando CLUSTER no soportado".into());
+    }
+
     let clave = match args.get(1) {
         Some(Element::RedisString(s)) => s.clone(),
         _ => return Element::ErrorType("ERR falta clave o no es string".into()),
@@ -32,11 +41,45 @@ pub fn new_command_handler(
         Err(_) => return Element::ErrorType("ERR no se pudo acceder al nodo".into()),
     };
 
+    println!(
+        "[{}] Ejecutando {} '{}', slot calculado: {}",
+        nodo.info.id, comando, clave, slot
+    );
+    println!(
+        "[{}] Mis slots: {}",
+        nodo.info.id,
+        format_slots(&nodo.info.slots)
+    );
+
     if !nodo.info.slots.contains(&slot) {
+        println!(
+            "[{}] No tengo el slot {}, buscando dueño...",
+            nodo.info.id, slot
+        );
+
+        for (id, info) in &nodo.tabla_nodos {
+            println!(
+                "[{}] Nodo {} - Estado: {:?}, es_master: {}, slots: {}",
+                nodo.info.id,
+                id,
+                info.estado,
+                info.es_master,
+                format_slots(&info.slots)
+            );
+        }
+
         if let Some(info) = buscar_duenio_slot(&nodo, slot) {
             let ip_port = format!("{}:{}", info.ip, info.puerto_clientes);
+            println!(
+                "[{}] Encontré dueño del slot {} → {}",
+                nodo.info.id, slot, info.id
+            );
             return Element::ErrorType(format!("-MOVED {} {}", slot, ip_port));
         } else {
+            println!(
+                "[{}] Nadie tiene el slot {}, devolviendo CLUSTERDOWN",
+                nodo.info.id, slot
+            );
             return Element::ErrorType("-CLUSTERDOWN Slot sin dueño".into());
         }
     }
@@ -67,6 +110,50 @@ fn buscar_duenio_slot(nodo: &Nodo, slot: u16) -> Option<NodoInfo> {
         .cloned()
 }
 
+fn format_slots(slots: &[u16]) -> String {
+    if slots.is_empty() {
+        return "ninguno".to_string();
+    }
+
+    let mut parts = vec![];
+    for s in slots.iter().take(5) {
+        parts.push(s.to_string());
+    }
+    if slots.len() > 5 {
+        parts.push("...".to_string());
+    }
+    parts.join(", ")
+}
+
+fn cluster_nodes(nodo: &Arc<Mutex<Nodo>>) -> Element {
+    let n = match nodo.lock() {
+        Ok(n) => n,
+        Err(_) => return Element::ErrorType("ERR no se pudo acceder al nodo".into()),
+    };
+
+    let mut resultado = vec![];
+
+    println!("[{}] === CLUSTER NODES ===", n.info.id);
+
+    for (id, info) in &n.tabla_nodos {
+        let linea = format!(
+            "{} {}:{} estado={:?} rol={} slots=({}): {}",
+            id,
+            info.ip,
+            info.puerto_clientes,
+            info.estado,
+            if info.es_master { "master" } else { "replica" },
+            info.slots.len(),
+            format_slots(&info.slots)
+        );
+
+        println!("[{}] {}", n.info.id, linea); // log a consola
+        resultado.push(Element::RedisString(linea));
+    }
+
+    Element::List(resultado)
+}
+
 pub fn handle_set(
     nodo: &mut Nodo,
     clave: &str,
@@ -95,13 +182,6 @@ pub fn handle_set(
     match nodo.db.try_write() {
         Ok(mut db) => {
             db.insert(clave.to_string(), valor.clone());
-
-            // // Replicación
-            // if let Ok(b) = bus.lock() {
-            //     for replica in &nodo.replicas {
-            //         let _ = b.enviar_a(&replica.id, Mensaje::ReplicaSet(mensaje_original.clone()));
-            //     }
-            // }
             _ = logger.send(Event::Information(format!(
                 "value:{} SET on KEY: {}",
                 valor.clone(),
@@ -150,13 +230,6 @@ pub fn handle_del(
     match nodo.db.try_write() {
         Ok(mut db) => {
             db.del(clave);
-
-            // // Replicación
-            // if let Ok(b) = bus.lock() {
-            //     for replica in &nodo.replicas {
-            //         let _ = b.enviar_a(&replica.id, Mensaje::ReplicaSet(mensaje_original.clone()));
-            //     }
-            // }
             _ = nodo.get_logger_sender().send(Event::Information(format!(
                 "client: {} deleted KEY: {}",
                 client_id, clave

@@ -27,22 +27,13 @@ impl Nodo {
         puerto_clientes: u16,
         puerto_cluster: u16,
         es_master: bool,
-        master_id: Option<String>,
         log_path: String,
     ) -> Self {
         let mut logger = ServerLogger::new(log_path.clone());
         let logger_sender = logger.get_sender();
         thread::spawn(move || logger.listen());
         Nodo {
-            info: NodoInfo::new(
-                id,
-                ip,
-                puerto_clientes,
-                puerto_cluster,
-                es_master,
-                master_id,
-            ),
-
+            info: NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
             replicas: Vec::new(),
             db: Arc::new(RwLock::new(Infrastructure::new())),
             tabla_nodos: HashMap::new(),
@@ -58,7 +49,16 @@ impl Nodo {
     }
 
     pub fn set_slots(&mut self, slots: Vec<u16>) {
-        self.info.slots = slots; // <-- mantenerlo en sync
+        // Actualiza los slots en info del propio nodo
+        self.info.slots = slots.clone();
+
+        // ⚠️ Muy importante: también actualizar slots en tabla_nodos[id]
+        if let Some(info) = self.tabla_nodos.get_mut(&self.info.id) {
+            info.slots = slots;
+        } else {
+            self.tabla_nodos
+                .insert(self.info.id.clone(), self.info.clone());
+        }
     }
 
     pub fn get_logger_sender(&self) -> Sender<Event> {
