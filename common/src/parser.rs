@@ -189,7 +189,8 @@ pub fn extract_str(items: &[Element], pos: usize) -> &str {
 
 pub fn element_to_string_comando(elem: &Element) -> String {
     match elem {
-        Element::List(elems) => elems.iter()
+        Element::List(elems) => elems
+            .iter()
             .map(|e| match e {
                 Element::RedisString(s) => s.clone(),
                 _ => format!("{:?}", e),
@@ -214,4 +215,3 @@ pub fn extraer_mensaje_pubsub(elem: &Element) -> Option<String> {
     }
     None
 }
-

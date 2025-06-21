@@ -1,6 +1,6 @@
-use eframe::egui::{self, Context};
-use crate::state::{AppState, Vista};
 use crate::components::{header_nodo::mostrar_encabezado, volver_al_menu::boton_volver_al_menu};
+use crate::state::{AppState, Vista};
+use eframe::egui::{self, Context};
 
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     use egui::TextEdit;
@@ -18,7 +18,9 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
 
         ui.separator();
         ui.label("Contenido:");
-        let mut contenido = state.cliente.obtener_contenido_documento(&state.nombre_documento);
+        let mut contenido = state
+            .cliente
+            .obtener_contenido_documento(&state.nombre_documento);
         let mut editado = false;
 
         let editor = TextEdit::multiline(&mut contenido)
@@ -33,8 +35,12 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
 
         if editado {
             // TODO: enviar cambios por Pub/Sub
-            state.cliente.actualizar_contenido_documento(&state.nombre_documento, &contenido);
-            state.cliente.enviar_edicion_pubsub(&state.nombre_documento, &contenido);
+            state
+                .cliente
+                .actualizar_contenido_documento(&state.nombre_documento, &contenido);
+            state
+                .cliente
+                .enviar_edicion_pubsub(&state.nombre_documento, &contenido);
         }
     });
 }

@@ -1,6 +1,6 @@
-use eframe::egui::{self, Context};
-use crate::state::{AppState, Vista};
 use crate::components::header_nodo::mostrar_encabezado;
+use crate::state::{AppState, Vista};
+use eframe::egui::{self, Context};
 
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {

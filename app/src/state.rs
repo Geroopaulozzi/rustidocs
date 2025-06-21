@@ -18,7 +18,7 @@ pub struct AppState {
     pub nodo_conectado: Option<String>,
     pub input_consola: String,
     pub modo_pubsub_consola: bool,
-    pub nombre_documento: String, 
+    pub nombre_documento: String,
     // ...
 }
 

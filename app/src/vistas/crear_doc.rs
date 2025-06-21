@@ -1,8 +1,8 @@
-use eframe::egui::{self, Context};
-use crate::state::{AppState, Vista};
 use crate::components::volver_al_menu::boton_volver_al_menu;
+use crate::state::{AppState, Vista};
 use common::element::Element;
 use common::parser::{element_to_string_comando, parse_input_to_element};
+use eframe::egui::{self, Context};
 
 pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
     use egui::Align;
@@ -38,12 +38,14 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                                 let canal = nombre.to_string();
                                 let log_consola = state.cliente.log_consola.clone();
 
-                                state.cliente.suscribirse_a_canal(&direccion, &canal, move |msg| {
-                                    if let Ok(mut log) = log_consola.lock() {
-                                        log.push(format!("📨 {}", msg));
-                                    }
-                                    // En el futuro: procesar EDIT/STATE
-                                });
+                                state
+                                    .cliente
+                                    .suscribirse_a_canal(&direccion, &canal, move |msg| {
+                                        if let Ok(mut log) = log_consola.lock() {
+                                            log.push(format!("📨 {}", msg));
+                                        }
+                                        // En el futuro: procesar EDIT/STATE
+                                    });
 
                                 // Avisar a microservicio con JOIN
                                 let join_msg = format!("JOIN:{}", canal);
@@ -59,7 +61,9 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                         }
                     }
                 } else {
-                    state.cliente.log("❗ Nombre de archivo no puede estar vacío.");
+                    state
+                        .cliente
+                        .log("❗ Nombre de archivo no puede estar vacío.");
                 }
             }
 

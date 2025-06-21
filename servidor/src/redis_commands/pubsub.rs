@@ -129,7 +129,10 @@ impl PubSubRegistry {
             Element::RedisString(message.into()),
         ]);
         let serialized = common::serializer::serialize_element(&payload);
-        eprintln!("[DEBUG] Dispatching to channel '{}': {:?}", channel, message);
+        eprintln!(
+            "[DEBUG] Dispatching to channel '{}': {:?}",
+            channel, message
+        );
 
         let mut count = 0;
 
@@ -162,7 +165,6 @@ impl PubSubRegistry {
 
         count
     }
-
 }
 
 impl Default for PubSubRegistry {

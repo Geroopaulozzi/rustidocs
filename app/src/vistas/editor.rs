@@ -1,8 +1,8 @@
-use egui::Context;
-use crate::state::AppState;
 use crate::components::header_nodo::mostrar_encabezado;
 use crate::components::volver_al_menu::boton_volver_al_menu;
+use crate::state::AppState;
 use crate::state::Vista;
+use egui::Context;
 
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
@@ -15,7 +15,10 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
 
         ui.add_space(10.0);
 
-        if ui.button("📄 Crear y editar nuevo documento de texto").clicked() {
+        if ui
+            .button("📄 Crear y editar nuevo documento de texto")
+            .clicked()
+        {
             state.vista_actual = Vista::CrearDoc;
         }
 

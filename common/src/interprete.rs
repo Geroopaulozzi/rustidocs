@@ -1,5 +1,5 @@
-use crate::mensaje::MensajeRecibido;
 use crate::cliente_redis::ClienteRedis;
+use crate::mensaje::MensajeRecibido;
 
 pub trait Interpretable {
     fn interpretar_mensaje(&mut self, canal: &str, mensaje: &str);
@@ -19,7 +19,10 @@ impl Interpretable for ClienteRedis {
                 } => {
                     self.actualizar_contenido_parcial(canal.to_string(), inicio, fin, &contenido);
                 }
-                MensajeRecibido::State { contenido, usuarios } => {
+                MensajeRecibido::State {
+                    contenido,
+                    usuarios,
+                } => {
                     if let Some(doc) = self.documentos.get_mut(canal) {
                         if doc.usuarios.is_empty() {
                             doc.usuarios = usuarios.into_iter().collect();

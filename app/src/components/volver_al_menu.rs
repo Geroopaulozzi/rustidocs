@@ -1,5 +1,5 @@
-use eframe::egui::{Ui};
 use crate::state::{AppState, Vista};
+use eframe::egui::Ui;
 
 pub fn boton_volver_al_menu(ui: &mut Ui, state: &mut AppState) {
     ui.separator();

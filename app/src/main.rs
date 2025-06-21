@@ -1,7 +1,7 @@
 mod app;
+mod components;
 mod state;
 mod vistas;
-mod components;
 
 fn main() -> Result<(), eframe::Error> {
     let options = eframe::NativeOptions::default();

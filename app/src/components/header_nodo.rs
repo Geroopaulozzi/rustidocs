@@ -1,5 +1,5 @@
-use egui::Ui;
 use crate::state::AppState;
+use egui::Ui;
 
 pub fn mostrar_encabezado(ui: &mut Ui, state: &AppState) {
     if let Some(nodo_id) = &state.nodo_conectado {

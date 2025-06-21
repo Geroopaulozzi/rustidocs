@@ -1,8 +1,17 @@
 #[derive(Debug, Clone)]
 pub enum MensajeRecibido {
-    Join { usuario: String },
-    Edit { inicio: usize, fin: usize, contenido: String },
-    State { contenido: String, usuarios: Vec<String> },
+    Join {
+        usuario: String,
+    },
+    Edit {
+        inicio: usize,
+        fin: usize,
+        contenido: String,
+    },
+    State {
+        contenido: String,
+        usuarios: Vec<String>,
+    },
 }
 
 impl MensajeRecibido {

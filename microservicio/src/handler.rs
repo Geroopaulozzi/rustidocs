@@ -1,14 +1,14 @@
-use common::cliente_redis::{ClienteRedis};
+use common::cliente_redis::ClienteRedis;
 use common::element::Element;
+use common::interprete::Interpretable;
+use common::mensaje::MensajeRecibido;
 use common::parser::parse_element;
-use std::io::{Read, Write};
 use std::io::{self, Result};
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use common::mensaje::MensajeRecibido;
-use std::sync::{Arc, Mutex};
-use common::interprete::Interpretable;
-use std::net::TcpStream;
 
 #[derive(Clone)]
 pub struct Microservicio {
@@ -32,9 +32,10 @@ impl Microservicio {
         }
 
         println!("[DEBUG] Suscribiéndose a '{}'", canal_control);
-        self.cliente.suscribirse_a_canal(direccion, canal_control, |msg| {
-            println!("[CONTROL] {}", msg);
-        });
+        self.cliente
+            .suscribirse_a_canal(direccion, canal_control, |msg| {
+                println!("[CONTROL] {}", msg);
+            });
 
         let micro = Arc::new(Mutex::new(Self {
             cliente: self.cliente.clone(),
@@ -138,7 +139,11 @@ impl Microservicio {
         }
     }
 
-    fn lanzar_loop_documento(microservicio: Arc<Mutex<Microservicio>>, nodo_id: String, canal: String) {
+    fn lanzar_loop_documento(
+        microservicio: Arc<Mutex<Microservicio>>,
+        nodo_id: String,
+        canal: String,
+    ) {
         let nodo_id_clon = nodo_id.clone();
         let canal_clon = canal.clone();
 
@@ -187,23 +192,25 @@ impl Microservicio {
     }
 
     fn lanzar_loop_persistencia(micro: Arc<Mutex<Microservicio>>) {
-        thread::spawn(move || loop {
-            let cliente = micro.lock().unwrap();
-            for (canal, doc) in &cliente.cliente.documentos {
-                if let Element::RedisString(texto) = &doc.contenido {
-                    let cmd = format!("SET {} {}\r\n", canal, texto);
-                    for nodo_arc in cliente.cliente.nodos.values() {
-                        if let Ok(mut nodo) = nodo_arc.lock() {
-                            if let Some(stream) = nodo.stream_comandos.as_mut() {
-                                let _ = stream.write_all(cmd.as_bytes());
-                                println!("[DEBUG] Persistido '{}': '{}'", canal, texto);
+        thread::spawn(move || {
+            loop {
+                let cliente = micro.lock().unwrap();
+                for (canal, doc) in &cliente.cliente.documentos {
+                    if let Element::RedisString(texto) = &doc.contenido {
+                        let cmd = format!("SET {} {}\r\n", canal, texto);
+                        for nodo_arc in cliente.cliente.nodos.values() {
+                            if let Ok(mut nodo) = nodo_arc.lock() {
+                                if let Some(stream) = nodo.stream_comandos.as_mut() {
+                                    let _ = stream.write_all(cmd.as_bytes());
+                                    println!("[DEBUG] Persistido '{}': '{}'", canal, texto);
+                                }
                             }
                         }
                     }
                 }
+                drop(cliente); // liberar el lock antes de dormir
+                thread::sleep(Duration::from_secs(30));
             }
-            drop(cliente); // liberar el lock antes de dormir
-            thread::sleep(Duration::from_secs(30));
         });
     }
 
