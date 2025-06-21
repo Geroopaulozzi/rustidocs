@@ -21,6 +21,11 @@ pub enum Error {
     StringCouldntBeParsed,
     PathNotConfigured,
     InvalidPath,
+    UserAlreadyInUse,
+    HashFailed,
+    UserNotFound,
+    MalformedHash,
+    IncorrectPassword,
 }
 
 impl std::fmt::Display for Error {
@@ -35,6 +40,11 @@ impl std::fmt::Display for Error {
             Error::StringCouldntBeParsed => writeln!(f, "String could not be parsed"),
             Error::PathNotConfigured => writeln!(f, "Path not configured"),
             Error::InvalidPath => writeln!(f, "Invalid path"),
+            Error::UserAlreadyInUse => writeln!(f, "User is already in use"),
+            Error::HashFailed => writeln!(f, "Password could not be hashed"),
+            Error::UserNotFound => writeln!(f, "User not found"),
+            Error::MalformedHash => writeln!(f, "Hash was malformed"),
+            Error::IncorrectPassword => writeln!(f, "Incorrect password"),
         }
     }
 }
