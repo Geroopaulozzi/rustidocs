@@ -14,9 +14,7 @@
 #[derive(Debug, Clone)]
 pub enum MensajeRecibido {
     /// Usuario se une a un documento.
-    Join {
-        usuario: String,
-    },
+    Join { usuario: String },
     /// Edición parcial de un documento.
     Edit {
         inicio: usize,

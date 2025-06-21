@@ -1,3 +1,13 @@
+use crate::cluster::nodo_info::NodoInfo;
+use crate::infrastructure::Infrastructure;
+use crate::redis_commands::pubsub::PubSubRegistry;
+use crate::server_logger::{Event, ServerLogger};
+use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, RwLock};
+use std::thread;
+
 /// Representa un nodo del cluster Redis. Puede actuar como master o réplica.
 /// Almacena información de estado, réplicas, base de datos, nodos conocidos,
 /// votos recibidos para detección de fallos, y registros de Pub/Sub.
