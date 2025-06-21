@@ -3,10 +3,12 @@ use common::cliente_redis::ClienteRedis;
 /// Representa la vista actual de la aplicación
 #[derive(Clone, PartialEq)]
 pub enum Vista {
-    Conexion, // Elegir nodo
-    Modo,     // Elegir consola o editor
-    Consola,  // Modo consola Redis
-    Editor,   // Modo editor colaborativo
+    Conexion,
+    Modo,
+    Consola,
+    Editor,
+    CrearDoc,
+    EditorTxt,
 }
 
 /// Estado global de la aplicación
@@ -14,8 +16,10 @@ pub struct AppState {
     pub vista_actual: Vista,
     pub cliente: ClienteRedis,
     pub nodo_conectado: Option<String>,
-    pub input_consola: String, // ← nuevo campo
+    pub input_consola: String,
     pub modo_pubsub_consola: bool,
+    pub nombre_documento: String, 
+    // ...
 }
 
 impl Default for AppState {
@@ -26,6 +30,7 @@ impl Default for AppState {
             nodo_conectado: None,
             input_consola: String::new(),
             modo_pubsub_consola: false,
+            nombre_documento: String::new(),
         }
     }
 }

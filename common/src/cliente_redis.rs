@@ -65,7 +65,7 @@ impl ClienteRedis {
         }
     }
 
-    fn log(&self, mensaje: &str) {
+    pub fn log(&self, mensaje: &str) {
         if let Ok(mut log) = self.log_consola.lock() {
             log.push(mensaje.to_string());
         }
@@ -126,7 +126,23 @@ impl ClienteRedis {
         }
     }
 
+    /// Obtiene el contenido actual del documento en edición.
+    pub fn obtener_contenido_documento(&self, nombre: &str) -> String {
+        // A implementar más adelante
+        "".to_string()
+    }
 
+    /// Actualiza el contenido interno del documento editado.
+    pub fn actualizar_contenido_documento(&mut self, nombre: &str, contenido: &str) {
+        // A implementar más adelante
+    }
+
+    /// Envía una edición del documento por Pub/Sub.
+    pub fn enviar_edicion_pubsub(&mut self, nombre: &str, nuevo_contenido: &str) {
+        // A implementar más adelante
+    }
+
+    
     pub fn suscribirse_a_canal<F>(
         &mut self,
         direccion: &str,

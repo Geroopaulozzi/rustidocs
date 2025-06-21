@@ -42,7 +42,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                                     if let Element::RedisString(canal) = &elems[1] {
                                         if let Some(direccion) = state.cliente.obtener_direccion_actual() {
                                             let canal = canal.clone();
-                                            let log_consola = Arc::clone(&state.cliente.log_consola);
+                                            let log_consola: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Arc::clone(&state.cliente.log_consola);
 
                                             state.cliente.suscribirse_a_canal(&direccion, &canal, move |msg| {
                                                 if let Ok(mut log) = log_consola.lock() {
