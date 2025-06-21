@@ -1,3 +1,15 @@
+//! # Cluster Manager
+//!
+//! Este módulo ejecuta el rol de administrador del Redis Cluster. Su objetivo es:
+//!
+//! 1. Cargar las configuraciones de los nodos desde archivos `.conf`.
+//! 2. Enviar mensajes `MEET` a todos los nodos para que se conozcan entre sí.
+//! 3. Esperar a que todos los nodos estén online y conectados.
+//! 4. Asignar slots de manera equitativa entre los nodos master.
+//! 5. Asignar réplicas en round-robin a cada master.
+//!
+//! Este programa debe ejecutarse una vez que todos los nodos están activos.
+
 use servidor::cluster::bus::Mensaje;
 use servidor::cluster::cluster_bus::ClusterBus;
 use servidor::cluster::nodo_info::NodoInfo;
@@ -10,6 +22,9 @@ use std::time::Duration;
 const RETRIES: usize = 5;
 const RETRY_INTERVAL_MS: u64 = 1000;
 
+/// Punto de entrada principal del `cluster_manager`.
+///
+/// Ejecuta todas las etapas de coordinación del cluster.
 fn main() {
     println!("Iniciando Cluster Manager");
 
@@ -32,12 +47,12 @@ fn main() {
 
     ejecutar_meet(&nodos);
     sleep(Duration::from_secs(2));
-
     esperar_que_todos_esten_online(&nodos);
     asignar_slots(&masters);
     asignar_replicas_round_robin(&masters, &replicas);
 }
 
+/// Carga todos los archivos `.conf` del directorio indicado y los convierte en `NodoConfig`.
 fn cargar_nodos_desde_configs(path: &str) -> Vec<(String, NodoConfig)> {
     let mut nodos = Vec::new();
 
@@ -53,11 +68,11 @@ fn cargar_nodos_desde_configs(path: &str) -> Vec<(String, NodoConfig)> {
     nodos
 }
 
+/// Envia mensajes `MEET` entre todos los nodos del cluster para que se conozcan entre sí.
 fn ejecutar_meet(nodos: &Vec<(String, NodoConfig)>) {
     for (id_a, nodo_a) in nodos {
         let direccion_a = format!("{}:{}", nodo_a.ip, nodo_a.puerto_cluster);
         let bus = ClusterBus::nuevo("manager".to_string(), 0);
-
         let _ = bus.conectar_a(id_a, &direccion_a);
 
         for (id_b, nodo_b) in nodos {
@@ -77,6 +92,7 @@ fn ejecutar_meet(nodos: &Vec<(String, NodoConfig)>) {
     println!("MEET completo.");
 }
 
+/// Espera a que todos los nodos respondan una conexión TCP en su puerto de cluster.
 fn esperar_que_todos_esten_online(nodos: &Vec<(String, NodoConfig)>) {
     println!("Esperando que todos los nodos estén online...");
 
@@ -107,6 +123,7 @@ fn esperar_que_todos_esten_online(nodos: &Vec<(String, NodoConfig)>) {
     println!("Todos los nodos disponibles.");
 }
 
+/// Asigna los 16384 slots de Redis de forma uniforme entre los nodos master.
 fn asignar_slots(masters: &Vec<(&String, &NodoConfig)>) {
     let total_slots = 16384;
     let slots_por_nodo = total_slots / masters.len();
@@ -130,12 +147,12 @@ fn asignar_slots(masters: &Vec<(&String, &NodoConfig)>) {
     }
 }
 
+/// Asigna réplicas a los masters utilizando round-robin y les asigna los mismos slots.
 fn asignar_replicas_round_robin(
     masters: &[(&String, &NodoConfig)],
     replicas: &Vec<(&String, &NodoConfig)>,
 ) {
     let total_masters = masters.len();
-
     let total_slots = 16384;
     let slots_por_nodo = total_slots / total_masters;
 
@@ -175,5 +192,5 @@ fn asignar_replicas_round_robin(
         );
     }
 
-    println!("Asignación de replicas (round-robin) finalizada.");
+    println!("Asignación de réplicas (round-robin) finalizada.");
 }

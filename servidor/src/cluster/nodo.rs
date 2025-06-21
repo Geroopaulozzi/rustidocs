@@ -1,25 +1,43 @@
-use crate::cluster::nodo_info::NodoInfo;
-use crate::infrastructure::Infrastructure;
-use crate::redis_commands::pubsub::PubSubRegistry;
-use crate::server_logger::{Event, ServerLogger};
-use std::collections::{HashMap, HashSet};
-use std::net::IpAddr;
-use std::sync::mpsc::Sender;
-use std::sync::{Arc, RwLock};
-use std::thread;
-
+/// Representa un nodo del cluster Redis. Puede actuar como master o réplica.
+/// Almacena información de estado, réplicas, base de datos, nodos conocidos,
+/// votos recibidos para detección de fallos, y registros de Pub/Sub.
 #[derive(Clone)]
 pub struct Nodo {
+    /// Información de identificación y estado del nodo.
     pub info: NodoInfo,
+
+    /// Réplicas asignadas a este nodo (si es master).
     pub replicas: Vec<NodoInfo>,
+
+    /// Base de datos interna (concurrente) del nodo.
     pub db: Arc<RwLock<Infrastructure>>,
+
+    /// Tabla con información de los nodos conocidos en el cluster.
     pub tabla_nodos: HashMap<String, NodoInfo>,
+
+    /// Mapa de votos recibidos de otros nodos para declarar FAIL a un nodo.
     pub votos_recibidos: HashMap<String, HashSet<String>>,
+
+    /// Registro de suscripciones Pub/Sub activas en este nodo.
     pub pubsub_registry: Arc<PubSubRegistry>,
+
+    /// Canal para enviar eventos de log al `ServerLogger`.
     logger_sender: Sender<Event>,
 }
 
 impl Nodo {
+    /// Crea un nuevo nodo Redis con configuración inicial.
+    ///
+    /// # Parámetros
+    /// * `id` - Identificador único del nodo.
+    /// * `ip` - Dirección IP del nodo.
+    /// * `puerto_clientes` - Puerto TCP para clientes.
+    /// * `puerto_cluster` - Puerto de comunicación con otros nodos del cluster.
+    /// * `es_master` - Indica si el nodo arranca como master.
+    /// * `log_path` - Ruta del archivo de log del nodo.
+    ///
+    /// # Retorna
+    /// Un nodo inicializado con una base de datos vacía y logger activado.
     pub fn new(
         id: &str,
         ip: IpAddr,
@@ -42,30 +60,26 @@ impl Nodo {
         }
     }
 
+    /// Agrega una réplica a este nodo (válido si es master).
+    ///
+    /// # Parámetros
+    /// * `replica` - Información del nodo réplica a registrar.
     pub fn agregar_replica(&mut self, replica: NodoInfo) {
         self.replicas.push(replica);
     }
 
+    /// Asigna el conjunto de slots de hash que debe manejar este nodo.
+    ///
+    /// # Parámetros
+    /// * `slots` - Vector con los números de slot asignados.
     pub fn set_slots(&mut self, slots: Vec<u16>) {
-        self.info.slots = slots; // <-- mantenerlo en sync
+        self.info.slots = slots;
     }
 
+    /// Devuelve un clon del canal de logger asociado al nodo.
+    ///
+    /// Este canal se puede usar para registrar eventos desde otros contextos.
     pub fn get_logger_sender(&self) -> Sender<Event> {
         self.logger_sender.clone()
     }
 }
-
-// #[test]
-// fn test_slots_se_asignan_correctamente() {
-//     let id = "abc123".to_string();
-//     let ip_str = "127.0.0.1";
-//     let ip: IpAddr = ip_str.parse().unwrap();
-//     let puerto = 7000;
-//     let slots = vec![0, 1, 2];
-
-//     let mut nodo = Nodo::new(&id, ip, puerto, puerto + 10000, true);
-//     nodo.slots = slots.clone();
-
-//     assert_eq!(nodo.info.id, id);
-//     assert_eq!(nodo.slots, slots);
-// }

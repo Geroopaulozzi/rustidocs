@@ -1,3 +1,10 @@
+/// Módulo que implementa el servidor TCP de un nodo del cluster Redis.
+///
+/// Este servidor se encarga de aceptar conexiones entrantes de clientes, manejar
+/// comandos Redis (incluyendo Pub/Sub), e iniciar el mecanismo de backup y restauración
+/// de datos. Además, despacha mensajes publicados en canales globales a todos los
+/// suscriptores registrados.
+
 use crate::cluster::backup::{iniciar_backup_periodico, restaurar_backup_desde_archivo};
 use crate::cluster::new_command_handler::new_command_handler;
 use crate::cluster::nodo::Nodo;
@@ -17,6 +24,10 @@ use std::thread;
 
 type GlobalPubSubMessage = (String, String);
 
+/// Inicia el servidor TCP para aceptar conexiones de clientes en el nodo.
+/// - Restaura backup inicial y lanza el backup periódico.
+/// - Lanza un thread por cada cliente conectado.
+/// - Lanza el dispatcher global para mensajes Pub/Sub.
 pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<PubSubRegistry>) {
     let addr = format!("0.0.0.0:{}", puerto);
     let listener = match TcpListener::bind(&addr) {
@@ -85,6 +96,10 @@ pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<Pub
     }
 }
 
+/// Maneja la conexión de un cliente Redis.
+/// - Lee comandos RESP desde el stream TCP.
+/// - Determina si se trata de un comando Pub/Sub o regular.
+/// - Ejecuta el comando y envía la respuesta al cliente.
 fn manejar_cliente(
     mut stream: TcpStream,
     nodo: Arc<Mutex<Nodo>>,
@@ -96,7 +111,6 @@ fn manejar_cliente(
     let mut my_channels = Vec::new();
     let mut my_patterns = Vec::new();
 
-    // Clonamos el stream para el thread de escritura, protegemos el unwrap
     let mut writer = match stream.try_clone() {
         Ok(w) => w,
         Err(e) => {
@@ -105,7 +119,7 @@ fn manejar_cliente(
         }
     };
 
-    // Thread escritor
+    // Thread para escribir respuestas al cliente
     thread::spawn(move || {
         for msg in write_rx {
             if writer.write_all(msg.as_bytes()).is_err() {
@@ -164,28 +178,8 @@ fn manejar_cliente(
     }
 }
 
-// fn extraer_slot(elem: &Element, nodo: &Arc<Mutex<Nodo>>) -> (String, bool) {
-//     if let Element::List(items) = elem {
-//         if items.len() >= 2 {
-//             if let Element::RedisString(clave) = &items[1] {
-//                 let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
-//                 let nodo_guard = nodo.lock().unwrap();
-//                 return (clave.clone(), nodo_guard.slots.contains(&(slot)));
-//             }
-//         }
-//     }
-//     ("".to_string(), true)
-// }
-
-// fn generar_moved(nodo: &Arc<Mutex<Nodo>>, clave: &str) -> Element {
-//     let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
-//     let nodo_guard = nodo.lock().unwrap();
-//     Element::ErrorType(format!(
-//         "MOVED {} {}:{}",
-//         slot, nodo_guard.info.ip, nodo_guard.info.puerto_clientes
-//     ))
-// }
-
+/// Despacha mensajes publicados globalmente a todos los suscriptores de Pub/Sub.
+/// Este thread se mantiene activo durante toda la vida del servidor TCP.
 fn start_pubsub_dispatcher(registry: Arc<PubSubRegistry>, rx: mpsc::Receiver<GlobalPubSubMessage>) {
     thread::spawn(move || {
         for (channel, message) in rx {
@@ -193,9 +187,3 @@ fn start_pubsub_dispatcher(registry: Arc<PubSubRegistry>, rx: mpsc::Receiver<Glo
         }
     });
 }
-
-// Agrego esto para no integrar logger aun e ir integrando de a poco
-// fn dummy_logger() -> mpsc::Sender<Event> {
-//     let (_tx, _rx) = mpsc::channel();
-//     _tx
-// }
