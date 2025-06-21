@@ -89,3 +89,5 @@ Una vez iniciado, ingresar la IP y puerto (`127.0.0.1` y `6381` por defecto) y p
 ```sh
 cargo test
 ```
+
+para levantar cluster : ./levantar_cluster.sh
