@@ -1,4 +1,3 @@
-use std::fmt::format;
 use crate::cluster::bus::Mensaje;
 use crate::cluster::cluster_bus::ClusterBus;
 use crate::cluster::nodo::Nodo;
@@ -254,7 +253,7 @@ fn ejecutar_gossip(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus, ultimo_gossip: &mu
                 .cloned()
                 .collect();
             
-            _ = n.get_logger_sender().send(Event::ErrorEvent(format!("[{}] Enviando PING a {}", n.info.id, destino.id)));
+            _ = n.get_logger_sender().send(Event::Information(format!("[{}] Enviando PING a {}", n.info.id, destino.id)));
             
             bus.enviar_a(
                 &destino.id,
