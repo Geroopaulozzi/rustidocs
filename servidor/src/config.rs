@@ -57,8 +57,11 @@ impl NodoConfig {
             .ok_or("`es_master` no especificado")?
             .parse::<bool>()
             .map_err(|_| "`es_master` inválido (true/false)")?;
-        
-        let log_path = map.get("log_path").ok_or("`log_path` no especificado")?.to_string();
+
+        let log_path = map
+            .get("log_path")
+            .ok_or("`log_path` no especificado")?
+            .to_string();
 
         Ok(NodoConfig {
             node_id,

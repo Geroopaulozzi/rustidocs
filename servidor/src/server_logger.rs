@@ -4,11 +4,11 @@
 //! de manera desacoplada del hilo principal. Utiliza un canal para recibir eventos y los escribe
 //! en disco cuando se acumulan una cierta cantidad o cuando se recibe una señal de finalización.
 
+use chrono::Local;
 use common::errors;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use chrono::Local;
 
 /// Tipos de eventos que se pueden loguear.
 pub enum Event {
@@ -69,12 +69,12 @@ impl ServerLogger {
         while let Some(event) = self.buffer.pop() {
             let line = match event {
                 Event::Information(msg) => {
-                    println!("[{}] [INFO] {}",now.format("%Y-%m-%d %H:%M:%S"), msg);
-                    format!("[{}] [INFO] {}\n",now.format("%Y-%m-%d %H:%M:%S"), msg)
+                    println!("[{}] [INFO] {}", now.format("%Y-%m-%d %H:%M:%S"), msg);
+                    format!("[{}] [INFO] {}\n", now.format("%Y-%m-%d %H:%M:%S"), msg)
                 }
                 Event::ErrorEvent(msg) => {
-                    println!("[{}] [ERROR] {}",now.format("%Y-%m-%d %H:%M:%S"), msg);
-                    format!("[{}] [ERROR] {}\n",now.format("%Y-%m-%d %H:%M:%S"), msg)
+                    println!("[{}] [ERROR] {}", now.format("%Y-%m-%d %H:%M:%S"), msg);
+                    format!("[{}] [ERROR] {}\n", now.format("%Y-%m-%d %H:%M:%S"), msg)
                 }
                 Event::Kill => continue,
             };
@@ -109,11 +109,10 @@ impl ServerLogger {
                 Event::Kill => break,
                 _ => {
                     self.buffer.push(event);
-                    
+
                     if let Err(e) = self.flush_log() {
                         println!("{}", e);
                     }
-                    
                 }
             }
         }

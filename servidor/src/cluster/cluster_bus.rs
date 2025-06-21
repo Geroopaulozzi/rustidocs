@@ -1,7 +1,9 @@
 use crate::cluster::bus::Mensaje;
+use crate::server_logger::Event;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -73,7 +75,7 @@ impl ClusterBus {
     }
 
     /// Envía un mensaje a un nodo conocido.
-    pub fn enviar_a(&self, id_peer: &str, mensaje: &Mensaje) {
+    pub fn enviar_a(&self, id_peer: &str, mensaje: &Mensaje, logger: Option<Sender<Event>>) {
         if let Ok(conexiones) = self.conexiones.lock() {
             if let Some(stream_arc) = conexiones.get(id_peer) {
                 match stream_arc.lock() {
@@ -81,38 +83,50 @@ impl ClusterBus {
                         let data = mensaje.to_bytes();
                         let len = (data.len() as u32).to_le_bytes();
                         if let Err(e) = stream.write_all(&len) {
-                            eprintln!(
-                                "[{}] Error escribiendo longitud a {}: {:?}",
-                                self.id, id_peer, e
-                            );
+                            if let Some(logger) = logger {
+                                _ = logger.send(Event::ErrorEvent(format!(
+                                    "[{}] Error escribiendo longitud a {}: {:?}",
+                                    self.id, id_peer, e
+                                )));
+                            }
                         } else if let Err(e) = stream.write_all(&data) {
-                            eprintln!(
-                                "[{}] Error escribiendo datos a {}: {:?}",
-                                self.id, id_peer, e
-                            );
+                            if let Some(logger) = logger {
+                                _ = logger.send(Event::ErrorEvent(format!(
+                                    "[{}] Error escribiendo datos a {}: {:?}",
+                                    self.id, id_peer, e
+                                )));
+                            }
                         }
                     }
                     Err(e) => {
-                        eprintln!(
-                            "[{}] Error al hacer lock del stream para {}: {:?}",
-                            self.id, id_peer, e
-                        );
+                        if let Some(logger) = logger {
+                            _ = logger.send(Event::ErrorEvent(format!(
+                                "[{}] Error al hacer lock del stream para {}: {:?}",
+                                self.id, id_peer, e
+                            )));
+                        }
                     }
                 }
-            } else {
-                eprintln!("[{}] No hay conexión activa con {}", self.id, id_peer);
+            } else if let Some(logger) = logger {
+                _ = logger.send(Event::ErrorEvent(format!(
+                    "[{}] No hay conexión activa con {}",
+                    self.id, id_peer
+                )));
             }
-        } else {
-            eprintln!("[{}] Error al hacer lock de conexiones", self.id);
+        } else if let Some(logger) = logger {
+            _ = logger.send(Event::ErrorEvent(format!(
+                "[{}] Error al hacer lock de conexiones",
+                self.id
+            )));
         }
     }
 
     /// Broadcast manual: enviar a todos los conectados excepto al propio.
-    pub fn broadcast(&self, origen_id: &str, mensaje: &Mensaje) {
+    pub fn broadcast(&self, origen_id: &str, mensaje: &Mensaje, logger: Sender<Event>) {
         if let Ok(conexiones) = self.conexiones.lock() {
             for (peer_id, _) in conexiones.iter() {
                 if peer_id != origen_id {
-                    self.enviar_a(peer_id, mensaje);
+                    self.enviar_a(peer_id, mensaje, Some(logger.clone()));
                 }
             }
         }

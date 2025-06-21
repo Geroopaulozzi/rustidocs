@@ -12,9 +12,8 @@ fn main() {
         return;
     }
 
-    if let Ok(config) = NodoConfig::load(&args[1]){
-
-        println!("{}",config.log_path);
+    if let Ok(config) = NodoConfig::load(&args[1]) {
+        println!("{}", config.log_path);
         let nodo = Arc::new(Mutex::new(Nodo::new(
             &config.node_id,
             config.ip,
@@ -22,7 +21,7 @@ fn main() {
             config.puerto_cluster,
             config.es_master,
             None,
-            config.log_path
+            config.log_path,
         )));
 
         let bus = Arc::new(ClusterBus::nuevo(
@@ -31,7 +30,7 @@ fn main() {
         ));
 
         run_nodo(nodo, bus);
-    }else{
+    } else {
         eprint!("Error cargando configuración");
     }
 }
