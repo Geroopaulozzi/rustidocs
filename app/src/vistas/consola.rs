@@ -11,19 +11,8 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         mostrar_encabezado(ui, state);
         ui.heading("Consola de comandos Redis Cluster");
 
-        // Botón para volver al menú
-        if ui.button("🔙 Volver al menú").clicked() {
-            state.modo_pubsub_consola = false;
-            state.input_consola.clear();
-
-            // Limpiar historial
-            if let Ok(mut log) = state.cliente.log_consola.lock() {
-                log.clear();
-            }
-
-            state.vista_actual = Vista::Modo;
-            return;
-        }
+        
+        boton_volver_al_menu(ui, state);
 
         // Campo de entrada para comandos (habilitado incluso en modo Pub/Sub)
         ui.horizontal(|ui| {
@@ -71,6 +60,18 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                         }
                         "PUBLISH" => {
                             state.cliente.enviar_elemento(&elem);
+                        }
+                        "UNSUBSCRIBE" => {
+                            state.modo_pubsub_consola = true;
+                            state.cliente.enviar_elemento(&elem);
+
+                            if let Element::List(elems) = &elem {
+                                if elems.len() >= 2 {
+                                    if let Element::RedisString(canal) = &elems[1] {
+                                        state.cliente.limpiar_canal(&canal);
+                                    }
+                                }
+                            }
                         }
                         _ => {
                             // Otros comandos permitidos incluso en modo Pub/Sub

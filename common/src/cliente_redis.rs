@@ -148,11 +148,11 @@ impl ClienteRedis {
                 ]);
                 let data = serialize_element(&subscribe);
                 if stream.write_all(data.as_bytes()).is_err() {
-                    self.log("❌ Error al enviar SUBSCRIBE.");
+                    self.log("Error al enviar SUBSCRIBE.");
                     return false;
                 }
 
-                self.log(&format!("✅ Suscripto a canal '{}'", canal));
+                self.log(&format!("Suscripto a canal '{}'", canal));
 
                 // Clon del stream para el hilo
                 let mut stream_clon = match stream.try_clone() {
@@ -197,7 +197,7 @@ impl ClienteRedis {
                 true
             }
             Err(err) => {
-                self.log(&format!("❌ Error al conectar: {}", err));
+                self.log(&format!("Error al conectar: {}", err));
                 false
             }
         }
@@ -223,25 +223,46 @@ impl ClienteRedis {
         }
     }
 
-    pub fn desuscribirse_de_todo(&mut self) {
-        if let Some(nodo_arc) = &self.nodo_actual {
-            if let Ok(mut nodo) = nodo_arc.lock() {
-                if let Some(stream) = nodo.stream_pubsub.as_mut() {
-                    // Enviar UNSUBSCRIBE sin argumentos (todos)
-                    let unsubscribe = Element::List(vec![
-                        Element::RedisString("UNSUBSCRIBE".into()),
-                    ]);
-                    let data = serialize_element(&unsubscribe);
+pub fn desuscribirse_de_todo(&mut self) {
+    if let Some(nodo_arc) = &self.nodo_actual {
+        if let Ok(mut nodo) = nodo_arc.lock() {
+            if let Some(stream) = nodo.stream_pubsub.as_mut() {
+                // Enviar UNSUBSCRIBE sin argumentos (todos)
+                let unsubscribe = Element::List(vec![
+                    Element::RedisString("UNSUBSCRIBE".into()),
+                ]);
+                let data = serialize_element(&unsubscribe);
 
-                    if let Err(e) = stream.write_all(data.as_bytes()) {
-                        self.log(&format!("Error al enviar UNSUBSCRIBE: {}", e));
-                    } else {
-                        self.log("Enviado UNSUBSCRIBE a todos los canales.");
+                if let Err(e) = stream.write_all(data.as_bytes()) {
+                    self.log(&format!("Error al enviar UNSUBSCRIBE: {}", e));
+                    return;
+                }
+
+                self.log(" Enviado UNSUBSCRIBE a todos los canales.");
+
+                // Leer respuesta (esperamos una lista de ["unsubscribe", canal, count] por cada canal)
+                let mut buffer = [0u8; 2048];
+                if let Ok(n) = stream.read(&mut buffer) {
+                    let mut datos = buffer[..n].to_vec();
+                    if let Ok(Some(Element::List(respuestas))) = parse_element(&mut datos) {
+
+                        for respuesta in respuestas {
+                            if let Element::List(partes) = respuesta {
+                                if partes.len() >= 2 {
+                                    if let Element::RedisString(canal) = &partes[1] {
+                                        self.documentos.remove(canal);
+                                        self.log(&format!(" Desuscripto del canal '{}'", canal));
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
 
 
     //funciones a implementar:
@@ -253,6 +274,29 @@ impl ClienteRedis {
         self.nodo_actual.as_ref().and_then(|arc| {
             arc.lock().ok().map(|nodo| nodo.direccion.clone())
         })
+    }
+
+    pub fn limpiar_canal(&mut self, canal: &str) {
+        // Eliminar el documento si está asociado al canal
+        self.documentos.remove(canal);
+
+        // Eliminar canal del stream de Pub/Sub si corresponde
+        if let Some(nodo_arc) = &self.nodo_actual {
+            if let Ok(mut nodo) = nodo_arc.lock() {
+                if let Some(stream) = nodo.stream_pubsub.as_mut() {
+                    let comando = Element::List(vec![
+                        Element::RedisString("UNSUBSCRIBE".to_string()),
+                        Element::RedisString(canal.to_string()),
+                    ]);
+                    let data = serialize_element(&comando);
+                    if let Err(e) = stream.write_all(data.as_bytes()) {
+                        self.log(&format!("Error al desuscribirse de canal '{}': {}", canal, e));
+                    } else {
+                        self.log(&format!("Enviado UNSUBSCRIBE para canal '{}'", canal));
+                    }
+                }
+            }
+        }
     }
 }
 
