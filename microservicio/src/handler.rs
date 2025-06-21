@@ -220,7 +220,7 @@ impl Microservicio {
             .get(nodo_id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Nodo no encontrado"))?
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "Fallo el lock del nodo"))?
+            .map_err(|_| io::Error::other("Fallo el lock del nodo"))?
             .stream_pubsub
             .as_ref()
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Stream no conectado"))?
