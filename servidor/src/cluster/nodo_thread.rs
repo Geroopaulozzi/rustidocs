@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const TIMEOUT_MS: u128 = 3000;
-const INTERVALO_GOSSIP_MS: u64 = 150;
+const INTERVALO_GOSSIP_MS: u64 = 100;
 
 pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, rx: Receiver<Mensaje>, bus: Arc<Mutex<Bus>>) {
     let mut ultimo_gossip = Instant::now();
@@ -76,7 +76,7 @@ fn manejar_ping(
     bus: &Arc<Mutex<Bus>>,
 ) {
     if let Ok(mut n) = nodo.lock() {
-        println!("[{}] Recibí PING de {}", n.info.id, from.id);
+        //println!("[{}] Recibí PING de {}", n.info.id, from.id);
 
         if let Some(entry) = n.tabla_nodos.get_mut(&from.id) {
             entry.ultimo_ping = Instant::now();
@@ -110,7 +110,7 @@ fn manejar_ping(
 
 fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
     if let Ok(mut n) = nodo.lock() {
-        println!("[{}] PONG de {}", n.info.id, from.id);
+        //println!("[{}] PONG de {}", n.info.id, from.id);
         if let Some(entry) = n.tabla_nodos.get_mut(&from.id) {
             entry.estado = Estado::Active;
             entry.ultimo_ping = Instant::now();
@@ -220,7 +220,7 @@ fn ejecutar_gossip(
                 .cloned()
                 .collect();
 
-            println!("[{}] Enviando PING a {}", n.info.id, destino.id);
+            //println!("[{}] Enviando PING a {}", n.info.id, destino.id);
             if let Ok(bus) = bus.lock() {
                 bus.enviar_a(
                     &destino.id,

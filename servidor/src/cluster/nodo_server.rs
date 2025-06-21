@@ -101,7 +101,8 @@ fn manejar_cliente(
             Ok(n) => {
                 buffer.extend_from_slice(&tmp[..n]);
                 while let Ok(Some(elem)) = parse_element(&mut buffer) {
-                     println!("[DEBUG] Recibido del cliente: {:?}", elem);
+                    println!("[DEBUG] Recibido del cliente: {:?}", elem);
+
                     let cmd = match &elem {
                         Element::List(items) => match &items.first() {
                             Some(Element::RedisString(s)) => s.to_uppercase(),
@@ -130,8 +131,9 @@ fn manejar_cliente(
                 };
 
                     let out = serialize_element(&reply);
-                    if let Err(_) = write_tx.send(out) {
-                        return;
+                    if let Err(e) = write_tx.send(out) {
+                        eprintln!("Client {} send error: {}", client_id, e);
+                        continue; // 👈 sigue escuchando
                     }
                 }
             }

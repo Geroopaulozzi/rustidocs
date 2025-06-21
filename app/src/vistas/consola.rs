@@ -10,13 +10,23 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
         mostrar_encabezado(ui, state);
         ui.heading("Consola de comandos Redis Cluster");
-        boton_volver_al_menu(ui, state);
 
-        // Si está en modo Pub/Sub, no permite enviar otros comandos
-        if state.modo_pubsub_consola {
-            ui.label("🔄 Modo Pub/Sub activo. Esperando mensajes...");
-        } else {
-            ui.horizontal(|ui| {
+        // Botón para volver al menú
+        if ui.button("🔙 Volver al menú").clicked() {
+            state.modo_pubsub_consola = false;
+            state.input_consola.clear();
+
+            // Limpiar historial
+            if let Ok(mut log) = state.cliente.log_consola.lock() {
+                log.clear();
+            }
+
+            state.vista_actual = Vista::Modo;
+            return;
+        }
+
+        // Campo de entrada para comandos (habilitado incluso en modo Pub/Sub)
+        ui.horizontal(|ui| {
             ui.label("Comando:");
             ui.text_edit_singleline(&mut state.input_consola);
 
@@ -35,39 +45,43 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                         _ => "".into(),
                     };
 
-                    if comando == "SUBSCRIBE" {
-                        // Activar modo pubsub
-                        state.modo_pubsub_consola = true;
-                        if let Element::List(elems) = &elem {
-                            if elems.len() >= 2 {
-                                if let Element::RedisString(canal) = &elems[1] {
-                                    if let Some(direccion) = state.cliente.obtener_direccion_actual() {
-                                        let canal = canal.clone();
-                                        let log_consola = Arc::clone(&state.cliente.log_consola);
+                    match comando.as_str() {
+                        "SUBSCRIBE" => {
+                            state.modo_pubsub_consola = true;
+                            if let Element::List(elems) = &elem {
+                                if elems.len() >= 2 {
+                                    if let Element::RedisString(canal) = &elems[1] {
+                                        if let Some(direccion) = state.cliente.obtener_direccion_actual() {
+                                            let canal = canal.clone();
+                                            let log_consola = Arc::clone(&state.cliente.log_consola);
 
-                                        state.cliente.suscribirse_a_canal(&direccion, &canal, move |msg| {
-                                            if let Ok(mut log) = log_consola.lock() {
-                                                log.push(format!("📨 {}", msg));
+                                            state.cliente.suscribirse_a_canal(&direccion, &canal, move |msg| {
+                                                if let Ok(mut log) = log_consola.lock() {
+                                                    log.push(format!("📨 {}", msg));
+                                                }
+                                            });
+                                        } else {
+                                            if let Ok(mut log) = state.cliente.log_consola.lock() {
+                                                log.push("❌ No hay nodo conectado para suscribirse.".into());
                                             }
-                                        });
-                                    } else {
-                                        if let Ok(mut log) = state.cliente.log_consola.lock() {
-                                            log.push("❌ No hay nodo conectado para suscribirse.".into());
                                         }
                                     }
                                 }
                             }
                         }
-                    } else if comando == "PUBLISH" {
-                        state.cliente.enviar_elemento(&elem);
-                    } else if !state.modo_pubsub_consola {
-                        state.cliente.enviar_elemento(&elem);
+                        "PUBLISH" => {
+                            state.cliente.enviar_elemento(&elem);
+                        }
+                        _ => {
+                            // Otros comandos permitidos incluso en modo Pub/Sub
+                            state.cliente.enviar_elemento(&elem);
+                        }
                     }
+
                     state.input_consola.clear();
                 }
             }
         });
-        }
 
         // Mostrar log de consola
         ui.separator();
@@ -81,4 +95,5 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         }
     });
 }
+
 

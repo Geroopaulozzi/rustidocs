@@ -73,19 +73,19 @@ impl PubSubRegistry {
     }
 
     /// Suscribe un cliente a un canal específico.
-pub fn subscribe(&self, channel: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
-    match self.channels.lock() {
-        Ok(mut ch) => {
-            let entry = ch.entry(channel.to_string()).or_default();
-            entry.push((client_id, tx));
-            entry.len() as i32
-        }
-        Err(e) => {
-            eprintln!("Error: mutex channels envenenado al subscribir: {}", e);
-            0
+    pub fn subscribe(&self, channel: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
+        match self.channels.lock() {
+            Ok(mut ch) => {
+                let entry = ch.entry(channel.to_string()).or_default();
+                entry.push((client_id, tx));
+                entry.len() as i32
+            }
+            Err(e) => {
+                eprintln!("Error: mutex channels envenenado al subscribir: {}", e);
+                0
+            }
         }
     }
-}
     /// Desuscribe un cliente de un canal.
     pub fn unsubscribe(&self, channel: &str, client_id: usize) -> i32 {
         let ch_lock = self.channels.lock();
@@ -129,32 +129,40 @@ pub fn subscribe(&self, channel: &str, client_id: usize, tx: mpsc::Sender<String
             Element::RedisString(message.into()),
         ]);
         let serialized = common::serializer::serialize_element(&payload);
+        eprintln!("[DEBUG] Dispatching to channel '{}': {:?}", channel, message);
 
         let mut count = 0;
-        {
-            let ch = self.channels.lock().unwrap();
-            if let Some(list) = ch.get(channel) {
-                for (_id, tx) in list {
-                    if tx.send(serialized.clone()).is_ok() {
-                        count += 1;
-                    }
-                }
+
+        if let Ok(mut ch) = self.channels.lock() {
+            if let Some(list) = ch.get_mut(channel) {
+                let removed = list.len();
+                count += limpiar_senders(list, &serialized);
+                eprintln!(
+                    "[DEBUG] Channel '{}': {} senders -> {} vivos",
+                    channel,
+                    removed,
+                    list.len()
+                );
             }
         }
-        {
-            let pat = self.patterns.lock().unwrap();
-            for (pattern, list) in pat.iter() {
-                if matches_simple_pattern(pattern, channel) {
-                    for (_id, tx) in list {
-                        if tx.send(serialized.clone()).is_ok() {
-                            count += 1;
-                        }
-                    }
-                }
+
+        if let Ok(mut pat) = self.patterns.lock() {
+            for (pat_str, list) in pat.iter_mut() {
+                let before = list.len();
+                let added = limpiar_senders(list, &serialized);
+                count += added;
+                eprintln!(
+                    "[DEBUG] Pattern '{}': {} senders -> {} vivos",
+                    pat_str,
+                    before,
+                    list.len()
+                );
             }
         }
+
         count
     }
+
 }
 
 impl Default for PubSubRegistry {
@@ -163,6 +171,19 @@ impl Default for PubSubRegistry {
     }
 }
 
+fn limpiar_senders(list: &mut Vec<(usize, mpsc::Sender<String>)>, msg: &str) -> i32 {
+    let mut count = 0;
+    list.retain(|(_id, tx)| {
+        match tx.send(msg.to_string()) {
+            Ok(_) => {
+                count += 1;
+                true
+            }
+            Err(_) => false, // Elimina el sender roto sin panic
+        }
+    });
+    count
+}
 /// Contexto que se pasa a cada handler de comando Pub/Sub.
 ///
 /// Incluye el ID del cliente, los canales y patrones a los que está suscripto,
@@ -227,27 +248,38 @@ fn handle_unsubscribe(
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
-        if let Element::RedisString(chan) = &items[1] {
-            println!(
-                "🧩 UNSUBSCRIBE solicitado: client_id={}, canal={}",
-                ctx.client_id, chan
-            );
+        let mut respuestas = Vec::new();
 
-            let count = ctx.registry.unsubscribe(chan, ctx.client_id);
-            println!(
-                "🔧 UNSUBSCRIBE ejecutado: canal={}, client_id={} → suscripciones restantes en ese canal: {}",
-                chan, ctx.client_id, count
-            );
+        // Si hay argumentos, se desuscribe de esos canales
+        if items.len() > 1 {
+            for item in items.iter().skip(1) {
+                if let Element::RedisString(chan) = item {
+                    let count = ctx.registry.unsubscribe(chan, ctx.client_id);
+                    ctx.my_channels.retain(|c| c != chan);
 
-            ctx.my_channels.retain(|c| c != chan);
-            Element::List(vec![
-                Element::RedisString("unsubscribe".into()),
-                Element::RedisString(chan.clone()),
-                Element::Integer(count),
-            ])
+                    respuestas.push(Element::List(vec![
+                        Element::RedisString("unsubscribe".into()),
+                        Element::RedisString(chan.clone()),
+                        Element::Integer(count),
+                    ]));
+                } else {
+                    respuestas.push(Element::ErrorType("ERR UNSUBSCRIBE canal invalido".into()));
+                }
+            }
         } else {
-            Element::ErrorType("ERR UNSUBSCRIBE canal invalido".into())
+            // Sin argumentos → desuscribir de todos los canales
+            let canales = ctx.my_channels.drain(..).collect::<Vec<_>>();
+            for chan in canales {
+                let count = ctx.registry.unsubscribe(&chan, ctx.client_id);
+                respuestas.push(Element::List(vec![
+                    Element::RedisString("unsubscribe".into()),
+                    Element::RedisString(chan),
+                    Element::Integer(count),
+                ]));
+            }
         }
+
+        Element::List(respuestas)
     } else {
         Element::ErrorType("ERR comando mal formado".into())
     }
