@@ -25,13 +25,7 @@ impl Nodo {
         es_master: bool,
     ) -> Self {
         Nodo {
-            info: NodoInfo::new(
-                id,
-                ip,
-                puerto_clientes,
-                puerto_cluster,
-                es_master,
-            ),
+            info: NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
             replicas: Vec::new(),
             db: Arc::new(RwLock::new(Infrastructure::new())),
             tabla_nodos: HashMap::new(),
@@ -48,15 +42,15 @@ impl Nodo {
     pub fn set_slots(&mut self, slots: Vec<u16>) {
         // Actualiza los slots en info del propio nodo
         self.info.slots = slots.clone();
-    
+
         // ⚠️ Muy importante: también actualizar slots en tabla_nodos[id]
         if let Some(info) = self.tabla_nodos.get_mut(&self.info.id) {
             info.slots = slots;
         } else {
-            self.tabla_nodos.insert(self.info.id.clone(), self.info.clone());
+            self.tabla_nodos
+                .insert(self.info.id.clone(), self.info.clone());
         }
     }
-    
 }
 
 // #[test]

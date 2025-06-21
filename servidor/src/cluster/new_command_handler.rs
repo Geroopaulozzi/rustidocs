@@ -101,7 +101,7 @@ fn buscar_duenio_slot(nodo: &Nodo, slot: u16) -> Option<NodoInfo> {
         .cloned()
 }
 
-fn format_slots(slots: &Vec<u16>) -> String {
+fn format_slots(slots: &[u16]) -> String {
     if slots.is_empty() {
         return "ninguno".to_string();
     }
@@ -144,7 +144,6 @@ fn cluster_nodes(nodo: &Arc<Mutex<Nodo>>) -> Element {
 
     Element::List(resultado)
 }
-
 
 pub fn handle_set(
     nodo: &mut Nodo,

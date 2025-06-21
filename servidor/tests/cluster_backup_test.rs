@@ -1,10 +1,10 @@
-use servidor::cluster::nodo::Nodo;
-use servidor::cluster::backup::{iniciar_backup_periodico, restaurar_backup_desde_archivo};
 use common::element::Element;
+use servidor::cluster::backup::{iniciar_backup_periodico, restaurar_backup_desde_archivo};
+use servidor::cluster::nodo::Nodo;
+use std::fs::remove_file;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use std::fs::remove_file;
 
 #[test]
 fn test_backup_y_restauracion() {
@@ -22,15 +22,20 @@ fn test_backup_y_restauracion() {
     )));
     {
         let n = nodo.lock().unwrap();
-        n.db.write().unwrap().insert("clave1".to_string(), Element::RedisString("valor1".to_string()));
+        n.db.write().unwrap().insert(
+            "clave1".to_string(),
+            Element::RedisString("valor1".to_string()),
+        );
     }
 
     // 2. Iniciar backup y esperar
     iniciar_backup_periodico(Arc::clone(&nodo), 2);
     thread::sleep(Duration::from_secs(4));
 
-
-    assert!(std::fs::metadata(&archivo_backup).is_ok(), "Backup no generado");
+    assert!(
+        std::fs::metadata(&archivo_backup).is_ok(),
+        "Backup no generado"
+    );
 
     // 3. Simular apagado y restauración
     let nodo_restaurado = Arc::new(Mutex::new(Nodo::new(
@@ -46,5 +51,4 @@ fn test_backup_y_restauracion() {
     let db_guard = n.db.read().unwrap();
     let val = db_guard.get("clave1").unwrap();
     assert_eq!(val, &Element::RedisString("valor1".to_string()));
-
 }

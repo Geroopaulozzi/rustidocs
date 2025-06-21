@@ -1,8 +1,8 @@
 use common::element::Element;
 use common::serializer::serialize_element;
 use std::{
-    io::{ErrorKind, Read, Write, BufReader},
-    net::{TcpStream, ToSocketAddrs},
+    io::{ErrorKind, Read, Write},
+    net::TcpStream,
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -50,21 +50,17 @@ fn read_resp(stream: &mut TcpStream) -> String {
 
 #[test]
 fn test_pubsub_nodo_individual() {
-    // Lanzar nodo_0
     let mut nodo = lanzar_nodo("../nodos/nodo_0.conf");
 
-    // Esperar que puerto 7000 esté activo
     assert!(
         esperar_tcp_puerto(7000, Duration::from_secs(5)),
         "El nodo no levantó en el puerto 7000"
     );
 
-    // Conectarse como clientes
     let mut sub1 = TcpStream::connect("127.0.0.1:7000").unwrap();
     let mut sub2 = TcpStream::connect("127.0.0.1:7000").unwrap();
     let mut pubcli = TcpStream::connect("127.0.0.1:7000").unwrap();
 
-    // SUBSCRIBE canal
     send_elem(
         &mut sub1,
         &Element::List(vec![
@@ -85,7 +81,6 @@ fn test_pubsub_nodo_individual() {
 
     thread::sleep(Duration::from_millis(300));
 
-    // PUBLISH mensaje
     send_elem(
         &mut pubcli,
         &Element::List(vec![
@@ -96,10 +91,7 @@ fn test_pubsub_nodo_individual() {
     );
 
     let ack = read_resp(&mut pubcli);
-    assert!(
-        ack.contains(":2"),
-        "Esperaba ack :2 pero recibí: {:?}", ack
-    );
+    assert!(ack.contains(":2"), "Esperaba ack :2 pero recibí: {:?}", ack);
 
     let m1 = read_resp(&mut sub1);
     let m2 = read_resp(&mut sub2);
@@ -107,4 +99,5 @@ fn test_pubsub_nodo_individual() {
     assert!(m2.contains("message") && m2.contains("Hola!"));
 
     let _ = nodo.kill();
+    let _ = nodo.wait(); // <- Esto elimina el warning de zombie process
 }

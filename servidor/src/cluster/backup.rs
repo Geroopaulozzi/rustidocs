@@ -1,16 +1,16 @@
 use crate::cluster::nodo::Nodo;
+use crate::infrastructure::Infrastructure;
 use chrono::Local;
 use std::fs::{File, copy};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use std::path::Path;
-use crate::infrastructure::Infrastructure;
 
 pub fn iniciar_backup_periodico(nodo: Arc<Mutex<Nodo>>, intervalo_secs: u64) {
     thread::spawn(move || {
         loop {
-            thread::sleep(Duration::from_secs(intervalo_secs)); 
+            thread::sleep(Duration::from_secs(intervalo_secs));
 
             let (id, db_arc) = match nodo.lock() {
                 Ok(nodo_guard) => (nodo_guard.info.id.clone(), nodo_guard.db.clone()),
@@ -55,8 +55,7 @@ pub fn restaurar_backup_desde_archivo<P: AsRef<Path>>(nodo: Arc<Mutex<Nodo>>, ru
                         *db_guard = backup_db;
                         println!(
                             "[{}] Backup restaurado correctamente desde {:?}",
-                            nodo_guard.info.id,
-                            path
+                            nodo_guard.info.id, path
                         );
                     } else {
                         eprintln!(
@@ -76,7 +75,10 @@ pub fn restaurar_backup_desde_archivo<P: AsRef<Path>>(nodo: Arc<Mutex<Nodo>>, ru
             }
         },
         Err(e) => {
-            eprintln!("[RESTORE] No se pudo abrir archivo de backup {:?}: {}", path, e);
+            eprintln!(
+                "[RESTORE] No se pudo abrir archivo de backup {:?}: {}",
+                path, e
+            );
         }
     }
 }

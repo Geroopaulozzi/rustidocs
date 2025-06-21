@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-
 //const TIMEOUT_MS: u128 = 6000;
 const INTERVALO_GOSSIP_MS: u64 = 50;
 
@@ -64,11 +63,10 @@ fn procesar_mensajes(
             Mensaje::ReplicaSet { clave, valor } => aplicar_replicacion(nodo, clave, valor),
             Mensaje::AssignSlots(slots) => {
                 {
-                    let mut n = nodo.lock().unwrap();            
+                    let mut n = nodo.lock().unwrap();
                     n.set_slots(slots.clone());
-            
                 }
-            
+
                 // Lock nuevo para el println
                 let n = nodo.lock().unwrap();
                 println!(
@@ -78,8 +76,7 @@ fn procesar_mensajes(
                     &slots[..std::cmp::min(5, slots.len())]
                 );
             }
-            
-            
+
             Mensaje::AssignReplica {
                 replica_id,
                 master_id,
@@ -165,7 +162,6 @@ fn manejar_ping(
     }
 }
 
-
 fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo, bus: &ClusterBus) {
     if let Ok(mut n) = nodo.lock() {
         let mut actualizado = from.clone();
@@ -182,7 +178,6 @@ fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo, bus: &ClusterBus) {
         let _ = bus.conectar_a(&from.id, &direccion); // <- Este bus se necesita pasar al contexto si no está
     }
 }
-
 
 fn manejar_promocion(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo) {
     if let Ok(mut n) = nodo.lock() {
