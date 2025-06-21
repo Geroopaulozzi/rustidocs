@@ -68,7 +68,6 @@ fn ejecutar_meet(nodos: &Vec<(String, NodoConfig)>) {
                     nodo_b.puerto_clientes,
                     nodo_b.puerto_cluster,
                     nodo_b.es_master,
-                    None,
                 );
                 bus.enviar_a(id_a, &Mensaje::Meet(info_b));
             }

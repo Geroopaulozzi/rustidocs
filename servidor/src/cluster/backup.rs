@@ -1,14 +1,16 @@
 use crate::cluster::nodo::Nodo;
+use crate::infrastructure::Infrastructure;
 use chrono::Local;
 use std::fs::{File, copy};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-pub fn iniciar_backup_periodico(nodo: Arc<Mutex<Nodo>>) {
+pub fn iniciar_backup_periodico(nodo: Arc<Mutex<Nodo>>, intervalo_secs: u64) {
     thread::spawn(move || {
         loop {
-            thread::sleep(Duration::from_secs(3600)); // cadaa(10 para test)
+            thread::sleep(Duration::from_secs(intervalo_secs));
 
             let (id, db_arc) = match nodo.lock() {
                 Ok(nodo_guard) => (nodo_guard.info.id.clone(), nodo_guard.db.clone()),
@@ -40,4 +42,43 @@ pub fn iniciar_backup_periodico(nodo: Arc<Mutex<Nodo>>) {
             }
         }
     });
+}
+
+pub fn restaurar_backup_desde_archivo<P: AsRef<Path>>(nodo: Arc<Mutex<Nodo>>, ruta: P) {
+    let path = ruta.as_ref();
+
+    match File::open(path) {
+        Ok(mut archivo) => match Infrastructure::load(&mut archivo) {
+            Ok(backup_db) => {
+                if let Ok(nodo_guard) = nodo.lock() {
+                    if let Ok(mut db_guard) = nodo_guard.db.write() {
+                        *db_guard = backup_db;
+                        println!(
+                            "[{}] Backup restaurado correctamente desde {:?}",
+                            nodo_guard.info.id, path
+                        );
+                    } else {
+                        eprintln!(
+                            "[{}] No se pudo obtener el write-lock de la DB para restaurar",
+                            nodo_guard.info.id
+                        );
+                    }
+                } else {
+                    eprintln!("[RESTORE] No se pudo bloquear el nodo para restaurar");
+                }
+            }
+            Err(e) => {
+                eprintln!(
+                    "[RESTORE] Fallo al cargar backup desde archivo {:?}: {:?}",
+                    path, e
+                );
+            }
+        },
+        Err(e) => {
+            eprintln!(
+                "[RESTORE] No se pudo abrir archivo de backup {:?}: {}",
+                path, e
+            );
+        }
+    }
 }

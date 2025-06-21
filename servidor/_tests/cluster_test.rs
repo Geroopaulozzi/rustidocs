@@ -1,170 +1,129 @@
-use servidor::cluster::redis_cluster_bootstrap::inicializar_cluster_con_bus;
-// use std::sync::{Arc, Mutex, mpsc};
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::Duration;
+use std::io::{BufRead, BufReader};
+use std::net::TcpStream;
 
-// use crc16::*;
+/// Lanza un nodo y devuelve el proceso y su salida
+fn lanzar_nodo_con_salida(config_path: &str) -> (Child, std::process::ChildStdout) {
+    let mut child = Command::new("cargo")
+        .args(["run", "--bin", "nodo_main", "--", config_path])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("No se pudo lanzar nodo");
 
-#[test]
-fn test_estado_gossip_despues_de_15_segundos() {
-    let (_bus, nodos) = inicializar_cluster_con_bus(3); // Suponiendo 3 nodos
-
-    println!("Cluster inicializado, esperando 5 segundos para gossip...");
-    thread::sleep(Duration::from_secs(5));
-    println!("Tiempo de espera finalizado. Evaluando estado de los nodos:\n");
-
-    for nodo_arc in &nodos {
-        let nodo = nodo_arc.lock().unwrap();
-        let conocidos = nodo.tabla_nodos.len();
-
-        println!("Nodo ID: {}", nodo.info.id);
-        println!("  Es master: {}", nodo.info.es_master);
-        println!("  Total conocidos: {}", conocidos);
-        println!("  Lista de conocidos:");
-
-        for (id, info) in &nodo.tabla_nodos {
-            let duracion = info.ultimo_ping.elapsed();
-            let segundos = duracion.as_secs();
-            let largo = info.slots.len();
-
-            println!(
-                "    - {} (master: {}, estado: {:?}, ultimo_ping: {}s cant_slots: {})",
-                id, info.es_master, info.estado, segundos, largo
-            );
-        }
-        println!();
-
-        // Ajustamos el assert: si tengo 3 nodos total, debería conocer 2
-        assert!(
-            conocidos >= 2,
-            "Nodo {} conoce muy pocos nodos",
-            nodo.info.id
-        );
-    }
-
-    println!("Test completado después de 5 segundos.");
+    let stdout = child.stdout.take().expect("No se pudo capturar stdout");
+    (child, stdout)
 }
 
-// #[test]
-// fn test_slots_distribuidos_correctamente() {
-//     let (_bus, nodos) = inicializar_cluster_con_bus(3);
+fn lanzar_cluster_manager() -> Child {
+    Command::new("cargo")
+        .args(["run", "--bin", "cluster_manager", "--", "./nodos"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("No se pudo lanzar cluster manager")
+}
 
-//     let mut total: HashSet<u16> = HashSet::new();
-//     for nodo in &nodos {
-//         let n = nodo.lock().unwrap();
-//         if n.info.es_master {
-//             for &slot in &n.slots {
-//                 assert!(total.insert(slot), "Slot duplicado: {}", slot);
-//             }
-//         } else {
-//             assert!(n.slots.is_empty(), "Las réplicas no deben tener slots");
-//         }
-//     }
+fn esperar_tcp_puertos(puertos: &[u16], timeout: Duration) -> usize {
+    let inicio = std::time::Instant::now();
+    loop {
+        let activos = puertos.iter()
+            .filter(|p| TcpStream::connect(("127.0.0.1", **p)).is_ok())
+            .count();
+        if activos == puertos.len() || inicio.elapsed() > timeout {
+            return activos;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
 
-//     assert_eq!(total.len(), 16384, "No se cubrieron todos los slots");
-// }
-// #[test]
-// fn test_promueve_replica_mas_actualizada() {
-//     let ip = IpAddr::from([127, 0, 0, 1]);
+#[test]
+fn test_lanzar_nodos_individualmente() {
+    let mut nodos = vec![
+        lanzar_nodo_con_salida("../nodos/nodo_0.conf"),
+        lanzar_nodo_con_salida("../nodos/nodo_1.conf"),
+        lanzar_nodo_con_salida("../nodos/nodo_2.conf"),
+    ];
 
-//     // Master
-//     let master_id = "master";
-//     let master_info = NodoInfo::new(master_id, ip, 7000, 17000, true);
+    let activos = esperar_tcp_puertos(&[7000, 7001, 7002], Duration::from_secs(5));
+    assert_eq!(activos, 3, "No todos los nodos están activos");
 
-//     // Réplica con menor offset
-//     let r1_id = "r1";
-//     let mut r1_info = NodoInfo::new(r1_id, ip, 7001, 17001, false);
-//     r1_info.repl_offset = 5;
+    for (mut n, _) in nodos.drain(..) {
+        let _ = n.kill();
+    }
+}
 
-//     // Réplica con mayor offset
-//     let r2_id = "r2";
-//     let mut r2_info = NodoInfo::new(r2_id, ip, 7002, 17002, false);
-//     r2_info.repl_offset = 20;
+#[test]
+fn test_cluster_manager_asigna_slots() {
+    let nodos_info: Vec<_> = vec![
+        lanzar_nodo_con_salida("../nodos/nodo_0.conf"),
+        lanzar_nodo_con_salida("../nodos/nodo_1.conf"),
+        lanzar_nodo_con_salida("../nodos/nodo_2.conf"),
+    ];
 
-//     // Nodo réplica R2 (el que debería promoverse)
-//     let r2 = Arc::new(Mutex::new(Nodo::new(r2_id, ip, 7002, 17002, false)));
-//     {
-//         let mut n = r2.lock().unwrap();
-//         n.replicas.push(master_info.clone());
-//         n.tabla_nodos
-//             .insert(master_id.to_string(), master_info.clone());
-//         n.tabla_nodos.insert(r1_id.to_string(), r1_info.clone());
-//         n.tabla_nodos.insert(r2_id.to_string(), r2_info.clone()); // Se incluye a sí mismo
-//     }
+    let mut procesos: Vec<_> = nodos_info.iter().map(|(c, _)| c.id()).collect();
+    let salidas: Vec<_> = nodos_info.into_iter().map(|(_, out)| BufReader::new(out)).collect();
 
-//     // Bus y canales
-//     let (tx_m, rx_m) = mpsc::channel();
-//     let (tx_r2, rx_r2) = mpsc::channel();
-//     let mut bus = Bus::new();
-//     bus.registrar_nodo(master_id, tx_m);
-//     bus.registrar_nodo(r2_id, tx_r2);
+    thread::sleep(Duration::from_secs(3));
+    let mut manager = lanzar_cluster_manager();
+    thread::sleep(Duration::from_secs(6));
 
-//     let bus_clonado = bus.clone_bus();
+    for (i, mut reader) in salidas.into_iter().enumerate() {
+        let mut tiene_slots = false;
+        for _ in 0..10 {
+            let mut linea = String::new();
+            if let Ok(_) = reader.read_line(&mut linea) {
+                if linea.contains("Slots") {
+                    tiene_slots = true;
+                    break;
+                }
+            }
+        }
+        assert!(tiene_slots, "El nodo {} no recibió slots", i);
+    }
 
-//     // Correr el nodo en otro hilo
-//     thread::spawn(move || {
-//         run_nodo(r2, rx_r2, bus_clonado);
-//     });
+    let _ = manager.kill();
+    for pid in procesos {
+        let _ = Command::new("kill").arg("-9").arg(pid.to_string()).status();
+    }
+}
 
-//     // Enviar suficientes votos de fallo para master
-//     for i in 0..3 {
-//         let voter_id = format!("peer_{}", i);
-//         bus.enviar_a(
-//             r2_id,
-//             Mensaje::VoteFail {
-//                 voter_id,
-//                 target_id: master_id.to_string(),
-//             },
-//         );
-//     }
+#[test]
+fn test_cluster_gossip_funciona() {
+    let nodos_info: Vec<_> = vec![
+        lanzar_nodo_con_salida("../nodos/nodo_0.conf"),
+        lanzar_nodo_con_salida("../nodos/nodo_1.conf"),
+        lanzar_nodo_con_salida("../nodos/nodo_2.conf"),
+    ];
 
-//     thread::sleep(Duration::from_secs(2));
+    let mut procesos: Vec<_> = nodos_info.iter().map(|(c, _)| c.id()).collect();
+    let salidas: Vec<_> = nodos_info.into_iter().map(|(_, out)| BufReader::new(out)).collect();
 
-//     let mensajes_master: Vec<_> = rx_m.try_iter().collect();
-//     let promovio = mensajes_master
-//         .iter()
-//         .any(|msg| matches!(msg, Mensaje::FailoverPromote { from } if from.id == r2_id));
+    thread::sleep(Duration::from_secs(3));
+    let mut manager = lanzar_cluster_manager();
+    thread::sleep(Duration::from_secs(10));
 
-//     assert!(promovio, "La réplica con mayor offset no fue promovida");
-// }
+    for (i, mut reader) in salidas.into_iter().enumerate() {
+        let mut conoce_dos = false;
+        let mut nodos_conocidos = 0;
+        for _ in 0..20 {
+            let mut linea = String::new();
+            if let Ok(_) = reader.read_line(&mut linea) {
+                if linea.contains("Agrego") {
+                    nodos_conocidos += 1;
+                }
+            }
+        }
+        if nodos_conocidos >= 2 {
+            conoce_dos = true;
+        }
+        assert!(conoce_dos, "Nodo {} no conoce a al menos 2 nodos", i);
+    }
 
-// #[test]
-// fn test_set_envia_mensaje_a_replicas() {
-//     // Setup nodo master
-//     let ip = IpAddr::from_str("127.0.0.1").unwrap();
-//     let mut nodo = Nodo::new("master", ip, 7000, 17000, true);
-
-//     // Calcular slot real para la clave
-//     let slot = State::<XMODEM>::calculate(b"clave1") % 16384;
-//     nodo.set_slots(vec![slot]); // Ahora acepta la clave
-
-//     // Setup réplica y bus
-//     let (tx, rx) = mpsc::channel();
-//     let replica_info = NodoInfo::new("replica1", ip, 7001, 17001, false);
-//     nodo.agregar_replica(replica_info.clone());
-
-//     let mut bus = Bus::new();
-//     bus.registrar_nodo("replica1", tx);
-
-//     // Ejecutar comando SET
-//     let resultado = nodo.manejar_comando("clave1", "SET", Some("valor1".to_string()), &mut bus);
-
-//     // Verificar respuesta del SET
-//     assert_eq!(resultado, "OK");
-
-//     // Verificar que se insertó el dato localmente
-//     let almacenado = nodo.db.get("clave1").unwrap().to_string();
-//     assert_eq!(almacenado, "valor1");
-
-//     // Verificar que se incrementó el offset
-//     assert_eq!(nodo.info.repl_offset, 1);
-
-//     // Verificar que se envió el mensaje a la réplica
-//     match rx.try_recv() {
-//         Ok(Mensaje::ReplicaSet { clave, valor }) => {
-//             assert_eq!(clave, "clave1");
-//             assert_eq!(valor, "valor1");
-//         }
-//         _ => panic!("No se recibió mensaje ReplicaSet correcto"),
-//     }
-// }
+    let _ = manager.kill();
+    for pid in procesos {
+        let _ = Command::new("kill").arg("-9").arg(pid.to_string()).status();
+    }
+}
