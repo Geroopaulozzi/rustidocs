@@ -1,4 +1,4 @@
-use eframe::egui::{self, Ui};
+use eframe::egui::{Ui};
 use crate::state::{AppState, Vista};
 
 pub fn boton_volver_al_menu(ui: &mut Ui, state: &mut AppState) {

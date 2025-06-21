@@ -1,17 +1,15 @@
 use std::collections::{HashMap, HashSet};
-use std::io::Result;
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 use crate::element::Element;
 use crate::serializer::serialize_element;
-use std::io::{Write, BufReader, BufRead};
-use crate::parser::{parse_element, parse_input_to_element, extract_str, extraer_mensaje_pubsub,element_to_string_comando};
+use std::io::{Write};
+use crate::parser::{parse_element, extraer_mensaje_pubsub,element_to_string_comando};
 use std::thread;
-use std::time::Duration;
 use std::io::Read;
 
-
+#[derive(Clone)]
 pub struct ClienteRedis {
     pub documentos: HashMap<String, Documento>,
     pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,
@@ -33,7 +31,6 @@ pub struct ConexionNodo {
     pub stream_comandos: Option<TcpStream>,
     pub stream_pubsub: Option<TcpStream>, 
 }
-
 impl ClienteRedis {
     pub fn nuevo() -> Self {
         ClienteRedis {
@@ -298,6 +295,16 @@ pub fn desuscribirse_de_todo(&mut self) {
             }
         }
     }
+
+    pub fn suscribirse_a_documento(&mut self, canal: &str) {
+        if !self.documentos.contains_key(canal) {
+            self.documentos.insert(canal.to_string(), Documento::nuevo(canal));
+        }
+    }
+     pub fn obtener_estado(&self, canal: &str) -> Option<Documento> {
+        self.documentos.get(canal).cloned()
+    }
+
 }
 
 impl Documento {

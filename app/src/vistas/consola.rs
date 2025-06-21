@@ -1,8 +1,8 @@
 use eframe::egui::{self, Context};
-use crate::state::{AppState, Vista};
+use crate::state::{AppState};
 use crate::components::header_nodo::mostrar_encabezado;
 use crate::components::volver_al_menu::boton_volver_al_menu;
-use common::parser::{parse_input_to_element, element_to_string_comando};
+use common::parser::{parse_input_to_element};
 use common::element::Element;
 use std::sync::Arc;
 
