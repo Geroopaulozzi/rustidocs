@@ -2,16 +2,9 @@ use crate::state::{AppState, Vista};
 use crate::vistas;
 use eframe::egui;
 
+#[derive(Default)]
 pub struct AppUI {
     pub state: AppState,
-}
-
-impl Default for AppUI {
-    fn default() -> Self {
-        Self {
-            state: AppState::default(),
-        }
-    }
 }
 
 impl eframe::App for AppUI {

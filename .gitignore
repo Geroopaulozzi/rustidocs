@@ -17,3 +17,6 @@ Cargo.lock
 
 backups
 nodos_output
+
+# Archivos de backup personalizados
+*.bkp

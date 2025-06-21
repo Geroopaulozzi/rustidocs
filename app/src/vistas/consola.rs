@@ -23,7 +23,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                 if !input.is_empty() && state.cliente.nodo_actual.is_some() {
                     let elem = parse_input_to_element(input);
                     let comando = match &elem {
-                        Element::List(elems) if elems.len() >= 1 => {
+                        Element::List(elems) if !elems.is_empty() => {
                             if let Element::RedisString(cmd) = &elems[0] {
                                 cmd.to_uppercase()
                             } else {
@@ -56,13 +56,11 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                                                     }
                                                 },
                                             );
-                                        } else {
-                                            if let Ok(mut log) = state.cliente.log_consola.lock() {
-                                                log.push(
-                                                    "❌ No hay nodo conectado para suscribirse."
-                                                        .into(),
-                                                );
-                                            }
+                                        } else if let Ok(mut log) = state.cliente.log_consola.lock()
+                                        {
+                                            log.push(
+                                                "No hay nodo conectado para suscribirse.".into(),
+                                            );
                                         }
                                     }
                                 }
@@ -78,7 +76,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                             if let Element::List(elems) = &elem {
                                 if elems.len() >= 2 {
                                     if let Element::RedisString(canal) = &elems[1] {
-                                        state.cliente.limpiar_canal(&canal);
+                                        state.cliente.limpiar_canal(canal);
                                     }
                                 }
                             }

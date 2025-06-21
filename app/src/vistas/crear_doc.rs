@@ -1,11 +1,9 @@
 use crate::components::volver_al_menu::boton_volver_al_menu;
 use crate::state::{AppState, Vista};
 use common::element::Element;
-use common::parser::{element_to_string_comando, parse_input_to_element};
 use eframe::egui::{self, Context};
 
 pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
-
     egui::CentralPanel::default().show(ctx, |ui| {
         ui.vertical_centered(|ui| {
             ui.heading("📝 Crear nuevo documento de texto");

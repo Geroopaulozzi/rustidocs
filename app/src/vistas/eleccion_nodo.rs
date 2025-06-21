@@ -1,6 +1,6 @@
-use egui::Context;
-use crate::state::{AppState, Vista};
 use crate::components::header_nodo::mostrar_encabezado;
+use crate::state::{AppState, Vista};
+use egui::Context;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -46,12 +46,14 @@ pub fn cargar_nodos_master() -> Vec<(String, String)> {
             }
         }
     } else {
-        println!("[WARN] No se pudo leer la carpeta de nodos: {}", ruta_base.display());
+        println!(
+            "[WARN] No se pudo leer la carpeta de nodos: {}",
+            ruta_base.display()
+        );
     }
 
     masters
 }
-
 
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {

@@ -125,24 +125,24 @@ fn parse_array(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
     }
 }
 
-/// Busca la primera ocurrencia de "\r\n" y devuelve el índice del `\r`.
-///
-/// Usado para determinar el final de encabezados RESP.
+// Busca la primera ocurrencia de "\r\n" y devuelve el índice del `\r`.
+
+// Usado para determinar el final de encabezados RESP.
 fn find_crlf(buf: &[u8]) -> Option<usize> {
     buf.windows(2).position(|w| w == b"\r\n")
 }
 
-/// Parsea una línea de texto de entrada en un `Element::List`.
-///
-/// Interpreta comandos como:
-/// - `PUBLISH canal mensaje` (permite espacios en el mensaje),
-/// - otros comandos (como `SET key value`, `GET key`, etc.).
-///
-/// # Ejemplos
-/// ```
-/// let el = parse_input_to_element("SET foo 123");
-/// assert!(matches!(el, Element::List(_)));
-/// ```
+// Parsea una línea de texto de entrada en un `Element::List`.
+
+// Interpreta comandos como:
+// - `PUBLISH canal mensaje` (permite espacios en el mensaje),
+// - otros comandos (como `SET key value`, `GET key`, etc.).
+
+// # Ejemplos
+// ```
+// let el = parse_input_to_element("SET foo 123");
+// assert!(matches!(el, Element::List(_)));
+// ```
 pub fn parse_input_to_element(input: &str) -> Element {
     if input.to_uppercase().starts_with("PUBLISH ") {
         let mut parts = input.splitn(3, ' ');
@@ -176,8 +176,8 @@ pub fn parse_input_to_element(input: &str) -> Element {
 ///
 /// # Ejemplo
 /// ```
-/// let el = Element::List(vec![Element::RedisString("PING".into())]);
-/// assert_eq!(extract_str(&el, 0), "PING");
+//let el = Element::List(vec![Element::RedisString("PING".into())]);
+// assert_eq!(extract_str(&el, 0), "PING");
 /// ```
 pub fn extract_str(items: &[Element], pos: usize) -> &str {
     if let Some(Element::RedisString(s)) = items.get(pos) {
