@@ -27,7 +27,7 @@ use std::time::Duration;
 /// * `intervalo_secs` - Intervalo de tiempo entre backups consecutivos, en segundos.
 ///
 /// # Ejemplo
-/// ```
+/// ```text
 /// let nodo = Arc::new(Mutex::new(Nodo::new(...)));
 /// iniciar_backup_periodico(nodo.clone(), 300); // Backup cada 5 minutos
 /// ```
@@ -78,7 +78,7 @@ pub fn iniciar_backup_periodico(nodo: Arc<Mutex<Nodo>>, intervalo_secs: u64) {
 /// * `ruta` - Ruta al archivo de backup `.bkp` desde donde se desea cargar el estado.
 ///
 /// # Ejemplo
-/// ```
+/// ```text
 /// restaurar_backup_desde_archivo(nodo.clone(), "./nodo_1_ultimo.bkp");
 /// ```
 pub fn restaurar_backup_desde_archivo<P: AsRef<Path>>(nodo: Arc<Mutex<Nodo>>, ruta: P) {

@@ -44,16 +44,6 @@ impl NodoConfig {
     ///
     /// # Retorna
     /// Un `NodoConfig` si se parsea exitosamente, o un error en caso contrario.
-    ///
-    /// # Ejemplo de archivo `.conf`
-    /// ```
-    /// node_id nodo_1
-    /// ip 127.0.0.1
-    /// puerto_clientes 7000
-    /// puerto_cluster 17000
-    /// es_master true
-    /// log_path nodo_1.log
-    /// ```
     pub fn load(path: &str) -> Result<Self, String> {
         let data = fs::read_to_string(path)
             .map_err(|e| format!("No se pudo leer config {}: {}", path, e))?;
