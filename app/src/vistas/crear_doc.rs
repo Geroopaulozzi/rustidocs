@@ -5,7 +5,6 @@ use common::parser::{element_to_string_comando, parse_input_to_element};
 use eframe::egui::{self, Context};
 
 pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
-    use egui::Align;
 
     egui::CentralPanel::default().show(ctx, |ui| {
         ui.vertical_centered(|ui| {
@@ -51,7 +50,10 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                                 let join_msg = format!("JOIN:{}", canal);
                                 let _ = state.cliente.publicar_mensaje(&canal, &join_msg);
 
-                                // Cambiar a vista de editor
+                                // Inicializar buffer de edición vacío (por ahora)
+                                state.buffer_edicion = "".to_string();
+
+                                // Cambiar a vista de edición
                                 state.vista_actual = Vista::EditorTxt;
                             } else {
                                 state.cliente.log("❌ No hay nodo conectado.");

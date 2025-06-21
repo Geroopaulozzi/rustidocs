@@ -18,8 +18,8 @@ pub struct AppState {
     pub nodo_conectado: Option<String>,
     pub input_consola: String,
     pub modo_pubsub_consola: bool,
-    pub nombre_documento: String,
-    // ...
+    pub nombre_documento: String, 
+    pub buffer_edicion: String,
 }
 
 impl Default for AppState {
@@ -31,6 +31,7 @@ impl Default for AppState {
             input_consola: String::new(),
             modo_pubsub_consola: false,
             nombre_documento: String::new(),
+            buffer_edicion: String::new(),
         }
     }
 }

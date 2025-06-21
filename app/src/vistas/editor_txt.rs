@@ -23,7 +23,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             .obtener_contenido_documento(&state.nombre_documento);
         let mut editado = false;
 
-        let editor = TextEdit::multiline(&mut contenido)
+        let editor = TextEdit::multiline(&mut state.buffer_edicion)
             .desired_rows(20)
             .lock_focus(true)
             .frame(true);
@@ -44,3 +44,4 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         }
     });
 }
+
