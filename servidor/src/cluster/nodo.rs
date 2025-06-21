@@ -15,7 +15,6 @@ pub struct Nodo {
     pub db: Arc<RwLock<Infrastructure>>,
     pub tabla_nodos: HashMap<String, NodoInfo>,
     pub votos_recibidos: HashMap<String, HashSet<String>>,
-    pub pfail_reportados: HashSet<String>,
     pub pubsub_registry: Arc<PubSubRegistry>,
     logger_sender: Sender<Event>,
 }
@@ -38,7 +37,6 @@ impl Nodo {
             db: Arc::new(RwLock::new(Infrastructure::new())),
             tabla_nodos: HashMap::new(),
             votos_recibidos: HashMap::new(),
-            pfail_reportados: HashSet::new(),
             pubsub_registry: Arc::new(PubSubRegistry::new()),
             logger_sender,
         }
@@ -49,16 +47,7 @@ impl Nodo {
     }
 
     pub fn set_slots(&mut self, slots: Vec<u16>) {
-        // Actualiza los slots en info del propio nodo
-        self.info.slots = slots.clone();
-
-        // ⚠️ Muy importante: también actualizar slots en tabla_nodos[id]
-        if let Some(info) = self.tabla_nodos.get_mut(&self.info.id) {
-            info.slots = slots;
-        } else {
-            self.tabla_nodos
-                .insert(self.info.id.clone(), self.info.clone());
-        }
+        self.info.slots = slots; // <-- mantenerlo en sync
     }
 
     pub fn get_logger_sender(&self) -> Sender<Event> {
