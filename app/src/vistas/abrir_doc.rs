@@ -1,0 +1,59 @@
+use crate::components::header_nodo::mostrar_encabezado;
+use crate::components::volver_al_menu::boton_volver_al_menu;
+use crate::state::{AppState, Vista};
+use common::element::Element;
+use egui::Context;
+use crate::components::mensajes::mostrar_mensaje_error;
+
+pub fn mostrar(ctx: &Context, state: &mut AppState) {
+    egui::CentralPanel::default().show(ctx, |ui| {
+        mostrar_encabezado(ui, state);
+        boton_volver_al_menu(ui, state);
+
+        ui.heading("Abrir documento existente");
+
+        ui.label("Ingresá el nombre del documento a abrir:");
+
+        let input = &mut state.nombre_documento;
+        ui.text_edit_singleline(input);
+
+        ui.add_space(10.0);
+
+        if ui.button("🔍 Abrir documento").clicked() {
+            let nombre = input.trim();
+            if nombre.is_empty() {
+                mostrar_mensaje_error(ui, "El nombre del documento no puede estar vacío.");
+                return;
+            }
+
+            // Intentar abrir el documento usando el cliente
+            let cliente_lock = state.cliente.lock();
+            if let Ok(mut cliente) = cliente_lock {
+                match cliente.abrir_documento(nombre) {
+                    Ok(Some(contenido)) => {
+                        println!("[INFO] Documento '{}' cargado correctamente.", nombre);
+
+                        // Guardar en el buffer local y cambiar de vista
+                        state.buffer_edicion = match contenido {
+                            Element::RedisString(s) => s,
+                            _ => {
+                                mostrar_mensaje_error(ui, "El contenido del documento no es texto.");
+                                return;
+                            }
+                        };
+                        state.nombre_documento = nombre.to_string();
+                        state.vista_actual = Vista::EditorTxt;
+                    }
+                    Ok(None) => {
+                        mostrar_mensaje_error(ui, "El documento no existe o está vacío.");
+                    }
+                    Err(e) => {
+                        mostrar_mensaje_error(ui, &format!("Error al abrir el documento: {}", e));
+                    }
+                }
+            } else {
+                mostrar_mensaje_error(ui, "No se pudo acceder al cliente.");
+            }
+        }
+    });
+}

@@ -8,11 +8,13 @@ pub fn boton_volver_al_menu(ui: &mut Ui, state: &mut AppState) {
         state.input_consola.clear();
 
         // Desuscribirse de todos los canales
-        state.cliente.desuscribirse_de_todo();
+        if let Ok(mut cliente) = state.cliente.lock() {
+            cliente.desuscribirse_de_todo();
 
-        // Limpiar historial
-        if let Ok(mut log) = state.cliente.log_consola.lock() {
-            log.clear();
+            // Limpiar historial
+            if let Ok(mut log) = cliente.log_consola.lock() {
+                log.clear();
+            }
         }
 
         // Volver a la vista de selección de modo

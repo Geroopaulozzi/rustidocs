@@ -1,4 +1,5 @@
 use common::cliente_redis::ClienteRedis;
+use std::sync::{Arc, Mutex};
 
 /// Representa la vista actual de la aplicación
 #[derive(Clone, PartialEq)]
@@ -9,29 +10,32 @@ pub enum Vista {
     Editor,
     CrearDoc,
     EditorTxt,
+    AbrirDoc,
 }
 
 /// Estado global de la aplicación
 pub struct AppState {
     pub vista_actual: Vista,
-    pub cliente: ClienteRedis,
+    pub cliente: Arc<Mutex<ClienteRedis>>,
     pub nodo_conectado: Option<String>,
     pub input_consola: String,
     pub modo_pubsub_consola: bool,
     pub nombre_documento: String,
     pub buffer_edicion: String,
+    pub rx_mensajes: Option<std::sync::mpsc::Receiver<(String, String)>>,
 }
 
 impl Default for AppState {
     fn default() -> Self {
         Self {
             vista_actual: Vista::Conexion,
-            cliente: ClienteRedis::nuevo(),
+            cliente: Arc::new(Mutex::new(ClienteRedis::nuevo())),
             nodo_conectado: None,
             input_consola: String::new(),
             modo_pubsub_consola: false,
             nombre_documento: String::new(),
             buffer_edicion: String::new(),
+            rx_mensajes: None
         }
     }
 }

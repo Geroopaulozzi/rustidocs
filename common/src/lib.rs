@@ -5,3 +5,4 @@ pub mod interprete;
 pub mod mensaje;
 pub mod parser;
 pub mod serializer;
+pub mod nodo_utils;

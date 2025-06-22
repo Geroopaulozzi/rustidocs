@@ -141,12 +141,12 @@ fn manejar_ping(
         actualizado.estado = Estado::Active;
 
         // Log para depurar que el from trae los slots
-        println!(
-            "[{}] Recibí PING de {} con slots: {:?}",
-            n.info.id,
-            actualizado.id,
-            &actualizado.slots[..std::cmp::min(5, actualizado.slots.len())]
-        );
+        // println!(
+        //     "[{}] Recibí PING de {} con slots: {:?}",
+        //     n.info.id,
+        //     actualizado.id,
+        //     &actualizado.slots[..std::cmp::min(5, actualizado.slots.len())]
+        // );
 
         n.tabla_nodos.insert(actualizado.id.clone(), actualizado);
 

@@ -12,28 +12,43 @@ pub enum MensajeRecibido {
         contenido: String,
         usuarios: Vec<String>,
     },
+    Leave {
+        usuario: String,
+    },
 }
 
 impl MensajeRecibido {
-    pub fn parsear(raw: &str) -> Option<Self> {
+    pub fn parsear(raw: &str, id_local: &str) -> Option<Self> {
         let (tipo, resto) = raw.split_once('|')?;
         match tipo {
             "JOIN" => Self::parsear_join(resto),
-            "EDIT" => Self::parsear_edit(resto),
+            "EDIT" => Self::parsear_edit(resto, id_local),
             "STATE" => Self::parsear_state(resto),
+            "LEAVE" => Self::parsear_leave(resto),
             _ => None,
         }
     }
 
+    fn parsear_leave(resto: &str) -> Option<Self> {
+        Some(MensajeRecibido::Leave {
+            usuario: resto.to_string(),
+        })
+    }
     fn parsear_join(resto: &str) -> Option<Self> {
         Some(MensajeRecibido::Join {
             usuario: resto.to_string(),
         })
     }
-
-    fn parsear_edit(resto: &str) -> Option<Self> {
-        let (rango, contenido) = resto.split_once('|')?;
+    
+    fn parsear_edit(resto: &str, id_local: &str) -> Option<Self> {
+        let (rango, resto) = resto.split_once('|')?;
         let (inicio, fin) = rango.split_once(':')?;
+        let (contenido, id_emisor) = resto.split_once('|')?;
+
+        if id_emisor == id_local {
+            return None; // Ignorar si el mensaje es mío
+        }
+
         Some(MensajeRecibido::Edit {
             inicio: inicio.parse().ok()?,
             fin: fin.parse().ok()?,
