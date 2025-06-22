@@ -29,6 +29,7 @@ pub struct ServerLogger {
     receiver: Receiver<Event>,
     sender: Sender<Event>,
     log_file: String,
+    info_mode: bool,
 }
 
 impl ServerLogger {
@@ -37,15 +38,18 @@ impl ServerLogger {
     /// # Argumentos
     /// - `log_file`: Ruta al archivo donde se escriben los logs.
     /// - `log_amount_to_flush`: Cantidad de eventos a acumular antes de hacer `flush` automático.
-    pub fn new(log_file: String) -> ServerLogger {
+    pub fn new(log_file: String, info_mode: bool) -> ServerLogger {
         let (sender, receiver): (Sender<Event>, Receiver<Event>) = channel();
         ServerLogger {
             buffer: Vec::new(),
             receiver,
             sender,
             log_file,
+            info_mode,
         }
     }
+    
+    
 
     /// Devuelve un clon del `Sender` para enviar eventos desde otros hilos.
     pub fn get_sender(&self) -> Sender<Event> {
@@ -69,7 +73,9 @@ impl ServerLogger {
         while let Some(event) = self.buffer.pop() {
             let line = match event {
                 Event::Information(msg) => {
-                    println!("[{}] [INFO] {}", now.format("%Y-%m-%d %H:%M:%S"), msg);
+                    if self.info_mode {
+                        println!("[{}] [INFO] {}", now.format("%Y-%m-%d %H:%M:%S"), msg);
+                    }
                     format!("[{}] [INFO] {}\n", now.format("%Y-%m-%d %H:%M:%S"), msg)
                 }
                 Event::ErrorEvent(msg) => {

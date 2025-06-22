@@ -53,6 +53,7 @@ fn main() {
             config.puerto_cluster,
             config.es_master,
             config.log_path.clone(),
+            config.log_info_mode,
         )));
 
         // Ejecutar ciclo de vida del nodo
