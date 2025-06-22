@@ -34,7 +34,7 @@ pub struct NodoConfig {
 
     /// Ruta del archivo de log para este nodo.
     pub log_path: String,
-    
+
     pub log_info_mode: bool,
 }
 
@@ -95,13 +95,12 @@ impl NodoConfig {
             .ok_or("`log_path` no especificado")?
             .to_string();
 
-        let log_info_mode= map
+        let log_info_mode = map
             .get("log_info_mode")
-            .map(String::as_str)   
-            .unwrap_or("false")    
-            .parse()               
+            .map(String::as_str)
+            .unwrap_or("false")
+            .parse()
             .unwrap_or(false);
-
 
         Ok(NodoConfig {
             node_id,

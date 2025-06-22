@@ -20,7 +20,7 @@ fn test_backup_y_restauracion() {
         17000,
         true,
         "/tmp/test_backup_y_restauracion.log".to_string(),
-        false
+        false,
     )));
     {
         let n = nodo.lock().unwrap();
@@ -47,7 +47,7 @@ fn test_backup_y_restauracion() {
         17001,
         true,
         "/tmp/test_backup_y_restauracion.log".to_string(),
-        false
+        false,
     )));
     restaurar_backup_desde_archivo(Arc::clone(&nodo_restaurado), &archivo_backup);
 

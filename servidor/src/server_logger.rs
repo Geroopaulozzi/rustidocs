@@ -48,8 +48,6 @@ impl ServerLogger {
             info_mode,
         }
     }
-    
-    
 
     /// Devuelve un clon del `Sender` para enviar eventos desde otros hilos.
     pub fn get_sender(&self) -> Sender<Event> {
