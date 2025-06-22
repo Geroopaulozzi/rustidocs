@@ -55,8 +55,9 @@ impl Nodo {
         puerto_cluster: u16,
         es_master: bool,
         log_path: String,
+        info_mode: bool,
     ) -> Self {
-        let mut logger = ServerLogger::new(log_path.clone());
+        let mut logger = ServerLogger::new(log_path.clone(), info_mode);
         let logger_sender = logger.get_sender();
         thread::spawn(move || logger.listen());
         Nodo {
