@@ -1,8 +1,10 @@
-use std::sync::mpsc;
-use crate::state::{AppState, Vista};
 use crate::components::volver_al_menu::boton_volver_al_menu;
+use crate::state::{AppState, Vista};
 use common::{cliente_redis::ClienteRedis, element::Element};
 use eframe::egui::{self, Context};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
@@ -35,6 +37,12 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                                         cliente.suscribirse_a_documento(&nombre);
                                         state.rx_mensajes = Some(rx); // guardamos receiver
 
+                                        let nuevo_msg = format!("NUEVO|{}", nombre);
+                                        let _ =
+                                            cliente.publicar_mensaje("canal_control", &nuevo_msg);
+
+                                        // TEMPORAL - esperar a que el microservicio se suscriba
+                                        thread::sleep(Duration::from_millis(100));
                                         // Publicamos JOIN
                                         let join_msg = format!("JOIN|{}", cliente.id);
                                         let _ = cliente.publicar_mensaje(&nombre, &join_msg);

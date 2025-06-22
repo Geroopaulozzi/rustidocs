@@ -22,10 +22,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             state.vista_actual = Vista::CrearDoc;
         }
 
-        if ui
-            .button("📂 Abrir documento existente")
-            .clicked()
-        {
+        if ui.button("📂 Abrir documento existente").clicked() {
             state.vista_actual = Vista::AbrirDoc;
         }
         // Más adelante podés agregar abrir documentos existentes, planillas, etc.

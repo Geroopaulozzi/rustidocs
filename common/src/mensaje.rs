@@ -39,7 +39,7 @@ impl MensajeRecibido {
             usuario: resto.to_string(),
         })
     }
-    
+
     fn parsear_edit(resto: &str, id_local: &str) -> Option<Self> {
         let (rango, resto) = resto.split_once('|')?;
         let (inicio, fin) = rango.split_once(':')?;

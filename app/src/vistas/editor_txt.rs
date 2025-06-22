@@ -1,7 +1,7 @@
 use crate::components::header_nodo::mostrar_encabezado;
 use crate::state::{AppState, Vista};
-use eframe::egui::{self, Context, TextEdit};
 use common::interprete::Interpretable;
+use eframe::egui::{self, Context, TextEdit};
 
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
@@ -24,7 +24,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         println!("[DEBUG] Intentando procesar mensajes recibidos");
         // ✅ Procesar mensajes del canal
         if let Some(rx) = &state.rx_mensajes {
-            while let Ok((canal, mensaje)) = rx.try_recv() { 
+            while let Ok((canal, mensaje)) = rx.try_recv() {
                 println!("[DEBUG] Mensaje recibido de canal '{}': {}", canal, mensaje);
                 if let Ok(mut cliente) = state.cliente.lock() {
                     println!("[DEBUG] Lock cliente obtenido, interpretando mensaje");
@@ -34,7 +34,10 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             }
         }
 
-        println!("[DEBUG] Obteniendo contenido actual del documento '{}'", state.nombre_documento);
+        println!(
+            "[DEBUG] Obteniendo contenido actual del documento '{}'",
+            state.nombre_documento
+        );
         // Obtenemos el contenido actual del documento
         let contenido_actual = state
             .cliente
@@ -66,10 +69,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                         &nuevo_texto,
                     );
 
-                    let mensaje = format!(
-                        "EDIT|{}:{}|{}|{}",
-                        inicio, fin, nuevo_texto, id_usuario
-                    );
+                    let mensaje = format!("EDIT|{}:{}|{}|{}", inicio, fin, nuevo_texto, id_usuario);
                     let _ = cliente.publicar_mensaje(&state.nombre_documento, &mensaje);
                 }
             }

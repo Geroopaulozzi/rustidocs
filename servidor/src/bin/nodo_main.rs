@@ -13,19 +13,18 @@ fn main() {
     }
 
     if let Ok(config) = NodoConfig::load(&args[1]) {
-        
         let bus = Arc::new(ClusterBus::nuevo(
             config.node_id.clone(),
             config.puerto_cluster,
         ));
-    let nodo = Arc::new(Mutex::new(Nodo::new(
-        &config.node_id,
-        config.ip,
-        config.puerto_clientes,
-        config.puerto_cluster,
-        config.es_master,
-        config.log_path.clone()
-    )));
+        let nodo = Arc::new(Mutex::new(Nodo::new(
+            &config.node_id,
+            config.ip,
+            config.puerto_clientes,
+            config.puerto_cluster,
+            config.es_master,
+            config.log_path.clone(),
+        )));
 
         run_nodo(nodo, bus);
     } else {

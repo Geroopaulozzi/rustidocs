@@ -1,13 +1,12 @@
 use crate::components::header_nodo::mostrar_encabezado;
 use crate::components::volver_al_menu::boton_volver_al_menu;
 use crate::state::AppState;
-use common::element::Element;
-use common::parser::parse_input_to_element;
 use common::cliente_redis::ClienteRedis;
+use common::element::Element;
+use common::interprete::Interpretable;
+use common::parser::parse_input_to_element;
 use eframe::egui::{self, Context};
 use std::sync::Arc;
-use common::interprete::Interpretable;
-
 
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
@@ -59,10 +58,13 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                             if let Element::List(elems) = &elem {
                                 if elems.len() >= 2 {
                                     if let Element::RedisString(canal) = &elems[1] {
-                                        if let Some(direccion) = cliente.obtener_direccion_actual() {
+                                        if let Some(direccion) = cliente.obtener_direccion_actual()
+                                        {
                                             let cliente_arc = Arc::clone(&state.cliente);
                                             let (tx, rx) = std::sync::mpsc::channel();
-                                           if ClienteRedis::suscribirse_a_canal(&direccion, canal, tx) {
+                                            if ClienteRedis::suscribirse_a_canal(
+                                                &direccion, canal, tx,
+                                            ) {
                                                 state.rx_mensajes = Some(rx);
                                             }
                                         } else {
@@ -114,4 +116,3 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         }
     });
 }
-

@@ -52,10 +52,9 @@ impl ClienteRedis {
         format!("cliente-{}", nanos)
     }
 
-pub fn conectar_a_nodo(&mut self, direccion: &str) -> bool {
-    match TcpStream::connect(direccion) {
-        Ok(stream_comandos) => {
-            match TcpStream::connect(direccion) {
+    pub fn conectar_a_nodo(&mut self, direccion: &str) -> bool {
+        match TcpStream::connect(direccion) {
+            Ok(stream_comandos) => match TcpStream::connect(direccion) {
                 Ok(stream_pubsub) => {
                     let nodo = ConexionNodo {
                         id: direccion.to_string(),
@@ -76,14 +75,13 @@ pub fn conectar_a_nodo(&mut self, direccion: &str) -> bool {
                     self.log(&format!("Error conectando stream_pubsub: {}", e));
                     false
                 }
+            },
+            Err(err) => {
+                self.log(&format!("Error al conectar a nodo {}: {}", direccion, err));
+                false
             }
         }
-        Err(err) => {
-            self.log(&format!("Error al conectar a nodo {}: {}", direccion, err));
-            false
-        }
     }
-}
 
     pub fn log(&self, mensaje: &str) {
         if let Ok(mut log) = self.log_consola.lock() {
@@ -161,35 +159,52 @@ pub fn conectar_a_nodo(&mut self, direccion: &str) -> bool {
     }
 
     /// Actualiza el contenido interno del documento editado.
-    pub fn actualizar_contenido_parcial(&mut self, canal: String, inicio: usize, fin: usize, nuevo: &str) {
-            println!("[DEBUG] Entrando a actualizar_contenido_parcial para canal '{}'", canal);
-            for k in self.documentos.keys() {
-                println!("[DEBUG] Documento actual: '{}'", k);
-            }
-            
-            if let Some(doc) = self.documentos.get_mut(&canal) {
-                if let Element::RedisString(contenido_actual) = &mut doc.contenido {
-                    // Validar rango válido
-                    if inicio <= fin && fin <= contenido_actual.len() {
-                        let nueva_version = format!(
-                            "{}{}{}",
-                            &contenido_actual[..inicio],
-                            nuevo,
-                            &contenido_actual[fin..]
-                        );
-                        *contenido_actual = nueva_version;
-                        doc.ultima_actualizacion = SystemTime::now();
-                    } else {
-                        eprintln!("[ADVERTENCIA] Rango inválido en EDIT para canal '{}': {}..{}", canal, inicio, fin);
-                    }
+    pub fn actualizar_contenido_parcial(
+        &mut self,
+        canal: String,
+        inicio: usize,
+        fin: usize,
+        nuevo: &str,
+    ) {
+        println!(
+            "[DEBUG] Entrando a actualizar_contenido_parcial para canal '{}'",
+            canal
+        );
+        for k in self.documentos.keys() {
+            println!("[DEBUG] Documento actual: '{}'", k);
+        }
+
+        if let Some(doc) = self.documentos.get_mut(&canal) {
+            if let Element::RedisString(contenido_actual) = &mut doc.contenido {
+                // Validar rango válido
+                if inicio <= fin && fin <= contenido_actual.len() {
+                    let nueva_version = format!(
+                        "{}{}{}",
+                        &contenido_actual[..inicio],
+                        nuevo,
+                        &contenido_actual[fin..]
+                    );
+                    *contenido_actual = nueva_version;
+                    doc.ultima_actualizacion = SystemTime::now();
                 } else {
-                    eprintln!("[ADVERTENCIA] El contenido del documento en '{}' no es texto plano", canal);
+                    eprintln!(
+                        "[ADVERTENCIA] Rango inválido en EDIT para canal '{}': {}..{}",
+                        canal, inicio, fin
+                    );
                 }
             } else {
-                eprintln!("[ADVERTENCIA] No se encontró el documento asociado al canal '{}'", canal);
+                eprintln!(
+                    "[ADVERTENCIA] El contenido del documento en '{}' no es texto plano",
+                    canal
+                );
             }
+        } else {
+            eprintln!(
+                "[ADVERTENCIA] No se encontró el documento asociado al canal '{}'",
+                canal
+            );
+        }
     }
-
 
     pub fn publicar_mensaje(&mut self, canal: &str, mensaje: &str) -> bool {
         let comando = Element::List(vec![
@@ -200,7 +215,6 @@ pub fn conectar_a_nodo(&mut self, direccion: &str) -> bool {
 
         self.enviar_elemento(&comando).is_some()
     }
-
 
     pub fn suscribirse_a_canal(
         direccion: &str,
@@ -255,7 +269,10 @@ pub fn conectar_a_nodo(&mut self, direccion: &str) -> bool {
             self.desuscribirse_de_canal(nombre);
             println!("[INFO] Cerrado el documento '{}'", doc.nombre);
         } else {
-            println!("[WARN] Intento de cerrar documento no abierto: '{}'", nombre);
+            println!(
+                "[WARN] Intento de cerrar documento no abierto: '{}'",
+                nombre
+            );
         }
     }
     pub fn desuscribirse_de_canal(&mut self, canal: &str) {
@@ -265,7 +282,10 @@ pub fn conectar_a_nodo(&mut self, direccion: &str) -> bool {
             if let Ok(mut nodo_lock) = nodo.lock() {
                 if let Some(stream) = nodo_lock.stream_pubsub.as_mut() {
                     if let Err(e) = stream.write_all(comando.as_bytes()) {
-                        eprintln!("[ERROR] No se pudo enviar UNSUBSCRIBE para '{}': {}", canal, e);
+                        eprintln!(
+                            "[ERROR] No se pudo enviar UNSUBSCRIBE para '{}': {}",
+                            canal, e
+                        );
                     } else {
                         println!("[INFO] UNSUBSCRIBE enviado para '{}'", canal);
                     }
@@ -325,6 +345,9 @@ pub fn conectar_a_nodo(&mut self, direccion: &str) -> bool {
             Some(Element::RedisString(contenido)) => {
                 // Suscribirse al canal si el GET fue exitoso
                 self.suscribirse_a_documento(nombre);
+
+                // let nuevo_msg = format!("NUEVO|{}", nombre);
+                // self.publicar_mensaje("canal_control", &nuevo_msg);
 
                 let join_msg = format!("JOIN|{}", self.id);
                 self.publicar_mensaje(nombre, &join_msg);

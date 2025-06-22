@@ -1,9 +1,9 @@
 use crate::components::header_nodo::mostrar_encabezado;
+use crate::components::mensajes::mostrar_mensaje_error;
 use crate::components::volver_al_menu::boton_volver_al_menu;
 use crate::state::{AppState, Vista};
 use common::element::Element;
 use egui::Context;
-use crate::components::mensajes::mostrar_mensaje_error;
 
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
@@ -33,11 +33,28 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                     Ok(Some(contenido)) => {
                         println!("[INFO] Documento '{}' cargado correctamente.", nombre);
 
+                        if let Some(direccion) = cliente.obtener_direccion_actual() {
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            if common::cliente_redis::ClienteRedis::suscribirse_a_canal(
+                                &direccion, nombre, tx,
+                            ) {
+                                state.rx_mensajes = Some(rx);
+                                println!("[DEBUG] ✅ Suscripto a canal '{}'", nombre);
+                            } else {
+                                cliente.log("❌ Falló la suscripción al canal al abrir documento.");
+                            }
+                        } else {
+                            cliente.log("❌ No se pudo obtener la dirección del nodo.");
+                        }
+
                         // Guardar en el buffer local y cambiar de vista
                         state.buffer_edicion = match contenido {
                             Element::RedisString(s) => s,
                             _ => {
-                                mostrar_mensaje_error(ui, "El contenido del documento no es texto.");
+                                mostrar_mensaje_error(
+                                    ui,
+                                    "El contenido del documento no es texto.",
+                                );
                                 return;
                             }
                         };

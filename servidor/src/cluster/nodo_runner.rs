@@ -159,12 +159,10 @@ fn manejar_ping(
         // Procesar los nodos conocidos que vienen en el PING
         for otro in known_nodes {
             if otro.id != my_id {
-                
-                let entry = n.tabla_nodos.entry(otro.id.clone()).or_insert_with(|| {
-                
-                    otro.clone()
-                });
-                
+                let entry = n
+                    .tabla_nodos
+                    .entry(otro.id.clone())
+                    .or_insert_with(|| otro.clone());
 
                 // Siempre actualizamos info básica
                 entry.slots = otro.slots.clone();
@@ -195,10 +193,10 @@ fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo, bus: &ClusterBus) {
         actualizado.estado = Estado::Active;
 
         if !n.tabla_nodos.contains_key(&from.id) {
-        _ = n.get_logger_sender().send(Event::Information(format!(
-            "[{}] PONG de {}",
-            n.info.id, from.id
-        )));
+            _ = n.get_logger_sender().send(Event::Information(format!(
+                "[{}] PONG de {}",
+                n.info.id, from.id
+            )));
         }
 
         n.tabla_nodos.insert(from.id.clone(), actualizado.clone());

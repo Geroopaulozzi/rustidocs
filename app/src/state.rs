@@ -35,7 +35,7 @@ impl Default for AppState {
             modo_pubsub_consola: false,
             nombre_documento: String::new(),
             buffer_edicion: String::new(),
-            rx_mensajes: None
+            rx_mensajes: None,
         }
     }
 }

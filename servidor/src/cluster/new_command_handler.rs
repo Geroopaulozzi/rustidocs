@@ -1,7 +1,7 @@
 use crate::cluster::nodo::Nodo;
 use crate::cluster::nodo_info::{Estado, NodoInfo};
-use common::element::Element;
 use crate::server_logger::Event;
+use common::element::Element;
 use std::sync::{Arc, Mutex};
 
 pub fn new_command_handler(

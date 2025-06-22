@@ -1,8 +1,6 @@
 use crate::cliente_redis::ClienteRedis;
 use crate::mensaje::MensajeRecibido;
 
-
-
 pub trait Interpretable {
     fn interpretar_mensaje(&mut self, canal: &str, mensaje: &str);
 }
@@ -21,13 +19,23 @@ impl Interpretable for ClienteRedis {
                     self.agregar_usuario(canal.to_string(), &usuario);
                 }
 
-                MensajeRecibido::Edit { inicio, fin, contenido } => {
+                MensajeRecibido::Edit {
+                    inicio,
+                    fin,
+                    contenido,
+                } => {
                     println!("[DEBUG] Suscribiéndose a documento '{}'", canal);
                     self.suscribirse_a_documento(canal);
-                    println!("[DEBUG] EDIT recibido para '{}', reemplazando {}..{} con '{}'", canal, inicio, fin, contenido);
+                    println!(
+                        "[DEBUG] EDIT recibido para '{}', reemplazando {}..{} con '{}'",
+                        canal, inicio, fin, contenido
+                    );
                     self.actualizar_contenido_parcial(canal.to_string(), inicio, fin, &contenido);
                 }
-                MensajeRecibido::State { contenido, usuarios } => {
+                MensajeRecibido::State {
+                    contenido,
+                    usuarios,
+                } => {
                     self.suscribirse_a_documento(canal);
 
                     // Reemplazar completamente el contenido (abrir archivo)
@@ -44,9 +52,7 @@ impl Interpretable for ClienteRedis {
                         println!("[DEBUG] '{}' se fue del documento '{}'", usuario, canal);
                     }
                 }
-
             }
         }
     }
 }
-
