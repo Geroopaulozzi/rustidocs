@@ -125,9 +125,93 @@ fn parse_array(buf: &mut Vec<u8>) -> io::Result<Option<Element>> {
     }
 }
 
-/// Busca la primera ocurrencia de "\r\n" y devuelve el índice del `\r`.
-///
-/// Usado para determinar el final de encabezados RESP.
+// Busca la primera ocurrencia de "\r\n" y devuelve el índice del `\r`.
+
+// Usado para determinar el final de encabezados RESP.
 fn find_crlf(buf: &[u8]) -> Option<usize> {
     buf.windows(2).position(|w| w == b"\r\n")
+}
+
+// Parsea una línea de texto de entrada en un `Element::List`.
+
+// Interpreta comandos como:
+// - `PUBLISH canal mensaje` (permite espacios en el mensaje),
+// - otros comandos (como `SET key value`, `GET key`, etc.).
+
+// # Ejemplos
+// ```
+// let el = parse_input_to_element("SET foo 123");
+// assert!(matches!(el, Element::List(_)));
+// ```
+pub fn parse_input_to_element(input: &str) -> Element {
+    if input.to_uppercase().starts_with("PUBLISH ") {
+        let mut parts = input.splitn(3, ' ');
+        let cmd = parts.next().unwrap().to_string();
+        let chan = parts.next().unwrap_or("").to_string();
+        let msg = parts.next().unwrap_or("").to_string();
+        Element::List(vec![
+            Element::RedisString(cmd),
+            Element::RedisString(chan),
+            Element::RedisString(msg),
+        ])
+    } else {
+        let args = input
+            .split_whitespace()
+            .map(|p| {
+                if let Ok(n) = p.parse::<i64>() {
+                    Element::Integer(n as i32)
+                } else {
+                    Element::RedisString(p.to_string())
+                }
+            })
+            .collect();
+        Element::List(args)
+    }
+}
+
+/// Extrae una cadena desde una posición en un `Element::List`.
+///
+/// Si el elemento en esa posición es un `Element::RedisString`, lo devuelve.
+/// Caso contrario, devuelve `""`.
+///
+/// # Ejemplo
+/// ```
+//let el = Element::List(vec![Element::RedisString("PING".into())]);
+// assert_eq!(extract_str(&el, 0), "PING");
+/// ```
+pub fn extract_str(items: &[Element], pos: usize) -> &str {
+    if let Some(Element::RedisString(s)) = items.get(pos) {
+        s
+    } else {
+        ""
+    }
+}
+
+pub fn element_to_string_comando(elem: &Element) -> String {
+    match elem {
+        Element::List(elems) => elems
+            .iter()
+            .map(|e| match e {
+                Element::RedisString(s) => s.clone(),
+                _ => format!("{:?}", e),
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => format!("{:?}", elem),
+    }
+}
+
+pub fn extraer_mensaje_pubsub(elem: &Element) -> Option<String> {
+    if let Element::List(items) = elem {
+        if items.len() == 3 {
+            if let Element::RedisString(kind) = &items[0] {
+                if kind == "message" {
+                    if let Element::RedisString(msg) = &items[2] {
+                        return Some(msg.clone());
+                    }
+                }
+            }
+        }
+    }
+    None
 }

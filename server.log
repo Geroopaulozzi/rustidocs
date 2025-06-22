@@ -71,3 +71,56 @@
 [INFO] Server listening on 0.0.0.0:6379
 [INFO] Client 1 connected: 127.0.0.1:50486
 [INFO] Client 1 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:44530
+[INFO] Client 1 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:41364
+[INFO] Client 1 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:41142
+[INFO] Client 2 connected: 127.0.0.1:46178
+[INFO] Client 2 disconnected
+[INFO] Client 2 connected: 127.0.0.1:37020
+[INFO] Client 2 disconnected
+[INFO] Client 2 connected: 127.0.0.1:57946
+[INFO] Client 2 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:43210
+[INFO] Client 2 connected: 127.0.0.1:54298
+[INFO] Client 3 connected: 127.0.0.1:51164
+[INFO] Client 3 disconnected
+[INFO] Client 2 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:51892
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:53474
+[INFO] Client 2 connected: 127.0.0.1:53482
+[INFO] Client 2 disconnected
+[INFO] Client 1 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:43290
+[INFO] Client 2 connected: 127.0.0.1:50328
+[INFO] Client 2 disconnected
+[INFO] Client 1 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:59204
+[INFO] Client 2 connected: 127.0.0.1:41252
+[INFO] Client 2 disconnected
+[ERROR] Could not load infrastructure from database
+[INFO] Server listening on 0.0.0.0:6379
+[INFO] Client 1 connected: 127.0.0.1:38324
+[INFO] Client 2 connected: 127.0.0.1:51976
+[INFO] Client 3 connected: 127.0.0.1:51260
