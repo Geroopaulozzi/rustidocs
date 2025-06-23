@@ -1,16 +1,11 @@
-//! Representación de mensajes recibidos por Pub/Sub y su parser.
-//!
-//! Este módulo define la enum `MensajeRecibido`, que encapsula los tres tipos
-//! de mensajes que puede recibir un cliente mediante el canal Pub/Sub:
-//!
-//! - `JOIN|usuario` → Agrega un usuario a un documento.
-//! - `EDIT|inicio:fin|contenido` → Edita una porción del contenido.
-//! - `STATE|contenido|[usuario1,usuario2,...]` → Estado completo del documento.
-//!
-//! También incluye la función `parsear` que transforma un mensaje crudo (`&str`) en
-//! una variante estructurada de `MensajeRecibido`.
-
-/// Enum que representa los tipos de mensajes soportados en el sistema Pub/Sub.
+/// Representa los distintos tipos de mensajes que pueden recibirse por Pub/Sub
+/// en el sistema colaborativo de edición de documentos.
+///
+/// Cada variante refleja una operación del protocolo distribuido usado entre clientes y microservicio:
+/// - `Join`: un usuario se une al documento.
+/// - `Edit`: un usuario edita parcialmente el contenido.
+/// - `State`: sincronización del estado completo del documento.
+/// - `Leave`: un usuario abandona el documento.
 #[derive(Debug, Clone)]
 pub enum MensajeRecibido {
     /// Indica que un usuario se unió a la edición de un documento.

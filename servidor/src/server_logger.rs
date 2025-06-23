@@ -4,7 +4,6 @@
 //! de manera desacoplada del hilo principal. Utiliza un canal para recibir eventos y los escribe
 //! en disco cuando se acumulan una cierta cantidad o cuando se recibe una señal de finalización.
 
-use chrono::Local;
 use common::errors;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -29,7 +28,7 @@ pub struct ServerLogger {
     receiver: Receiver<Event>,
     sender: Sender<Event>,
     log_file: String,
-    info_mode: bool,
+    log_amount_to_flush: usize,
 }
 
 impl ServerLogger {
@@ -38,14 +37,14 @@ impl ServerLogger {
     /// # Argumentos
     /// - `log_file`: Ruta al archivo donde se escriben los logs.
     /// - `log_amount_to_flush`: Cantidad de eventos a acumular antes de hacer `flush` automático.
-    pub fn new(log_file: String, info_mode: bool) -> ServerLogger {
+    pub fn new(log_file: String, log_amount_to_flush: usize) -> ServerLogger {
         let (sender, receiver): (Sender<Event>, Receiver<Event>) = channel();
         ServerLogger {
             buffer: Vec::new(),
             receiver,
             sender,
             log_file,
-            info_mode,
+            log_amount_to_flush,
         }
     }
 
@@ -58,7 +57,6 @@ impl ServerLogger {
     ///
     /// Devuelve un `Result` que indica si la operación fue exitosa o no.
     fn flush_log(&mut self) -> Result<(), errors::Error> {
-        let now = Local::now();
         let mut file = match OpenOptions::new()
             .create(true)
             .append(true)
@@ -71,14 +69,12 @@ impl ServerLogger {
         while let Some(event) = self.buffer.pop() {
             let line = match event {
                 Event::Information(msg) => {
-                    if self.info_mode {
-                        println!("[{}] [INFO] {}", now.format("%Y-%m-%d %H:%M:%S"), msg);
-                    }
-                    format!("[{}] [INFO] {}\n", now.format("%Y-%m-%d %H:%M:%S"), msg)
+                    println!("[INFO] {}", msg);
+                    format!("[INFO] {}\n", msg)
                 }
                 Event::ErrorEvent(msg) => {
-                    println!("[{}] [ERROR] {}", now.format("%Y-%m-%d %H:%M:%S"), msg);
-                    format!("[{}] [ERROR] {}\n", now.format("%Y-%m-%d %H:%M:%S"), msg)
+                    println!("[ERROR] {}", msg);
+                    format!("[ERROR] {}\n", msg)
                 }
                 Event::Kill => continue,
             };
@@ -113,9 +109,10 @@ impl ServerLogger {
                 Event::Kill => break,
                 _ => {
                     self.buffer.push(event);
-
-                    if let Err(e) = self.flush_log() {
-                        println!("{}", e);
+                    if self.buffer.len() >= self.log_amount_to_flush {
+                        if let Err(e) = self.flush_log() {
+                            println!("{}", e);
+                        }
                     }
                 }
             }

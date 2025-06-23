@@ -1,27 +1,6 @@
-//! Módulo de definición y serialización de mensajes entre nodos del Redis Cluster.
-//!
-//! Este módulo define el enum `Mensaje` con todas las variantes de mensajes posibles
-//! que se intercambian entre nodos del cluster para sincronización, detección de fallos,
-//! replicación, y asignación de slots.
-//!
-//! Además, se proveen métodos para convertir estos mensajes a bytes (`to_bytes`) y para
-//! reconstruirlos desde bytes (`from_bytes`), respetando un protocolo binario simple.
-
 use crate::cluster::mensaje_tipo::*;
 use crate::cluster::nodo_info::NodoInfo;
 
-/// Enum de mensajes utilizados para la comunicación internodo.
-///
-/// Cada variante representa un tipo de mensaje que puede ser enviado por TCP entre nodos del cluster.
-///
-/// - `Meet` comunica la existencia de un nuevo nodo.
-/// - `Ping`/`Pong` se usan para detectar conectividad y compartir estado.
-/// - `FailoverPromote` notifica una promoción de réplica a master.
-/// - `VoteFail` reporta un voto sobre un nodo considerado en falla.
-/// - `ReplicaSet` replica una clave/valor entre nodos.
-/// - `AssignSlots` asigna slots hash a un nodo.
-/// - `AssignReplica` vincula una réplica a un master.
-/// - `Fail` notifica la detección de un nodo fallido.
 #[derive(Clone, Debug)]
 pub enum Mensaje {
     Meet(NodoInfo),
@@ -34,6 +13,7 @@ pub enum Mensaje {
     },
     FailoverPromote {
         from: NodoInfo,
+        reemplaza_a: String,
     },
     VoteFail {
         voter_id: String,
@@ -54,10 +34,6 @@ pub enum Mensaje {
 }
 
 impl Mensaje {
-    /// Serializa un mensaje en un vector de bytes para ser transmitido por TCP.
-    ///
-    /// Cada tipo de mensaje comienza con un byte que indica el tipo, seguido por
-    /// los datos correspondientes a cada variante.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut buf = Vec::new();
         match self {
@@ -77,14 +53,12 @@ impl Mensaje {
                 buf.push(PONG);
                 buf.extend(from.to_bytes());
             }
-            Mensaje::FailoverPromote { from } => {
+            Mensaje::FailoverPromote { from, reemplaza_a } => {
                 buf.push(FAILOVER_PROMOTE);
                 buf.extend(from.to_bytes());
+                buf.extend(string_to_bytes(reemplaza_a));
             }
-            Mensaje::VoteFail {
-                voter_id,
-                target_id,
-            } => {
+            Mensaje::VoteFail { voter_id, target_id } => {
                 buf.push(VOTE_FAIL);
                 buf.extend(string_to_bytes(voter_id));
                 buf.extend(string_to_bytes(target_id));
@@ -117,14 +91,10 @@ impl Mensaje {
         buf
     }
 
-    /// Deserializa un mensaje desde un buffer de bytes.
-    ///
-    /// Esta función reconstruye la variante adecuada del enum `Mensaje` a partir del
-    /// primer byte (tipo) y los datos binarios subsiguientes.
-    ///
-    /// # Errores
-    /// Devuelve `Err(String)` si el buffer está mal formado o contiene un tipo desconocido.
     pub fn from_bytes(buf: &[u8]) -> Result<Self, String> {
+        if buf.is_empty() {
+            return Err("Buffer vacío".into());
+        }
         let tipo = buf[0];
         let mut offset = 1;
         match tipo {
@@ -161,8 +131,10 @@ impl Mensaje {
                 Ok(Mensaje::Pong { from: info })
             }
             FAILOVER_PROMOTE => {
-                let (info, _) = NodoInfo::from_bytes(&buf[offset..])?;
-                Ok(Mensaje::FailoverPromote { from: info })
+                let (from, used1) = NodoInfo::from_bytes(&buf[offset..])?;
+                offset += used1;
+                let (reemplaza_a, _) = string_from_bytes(&buf[offset..])?;
+                Ok(Mensaje::FailoverPromote { from, reemplaza_a })
             }
             VOTE_FAIL => {
                 let (voter_id, used1) = string_from_bytes(&buf[offset..])?;
@@ -223,9 +195,7 @@ impl Mensaje {
     }
 }
 
-/// Serializa un string a bytes con prefijo de longitud de 4 bytes.
-///
-/// El formato es: `[longitud: u32][contenido UTF-8]`.
+// Helpers
 fn string_to_bytes(s: &str) -> Vec<u8> {
     let mut buf = Vec::new();
     buf.extend((s.len() as u32).to_le_bytes());
@@ -233,13 +203,6 @@ fn string_to_bytes(s: &str) -> Vec<u8> {
     buf
 }
 
-/// Deserializa un string desde un buffer con prefijo de longitud.
-///
-/// Retorna una tupla `(String, bytes_usados)`, donde `bytes_usados` incluye
-/// los 4 bytes de longitud y los bytes del string.
-///
-/// # Errores
-/// Devuelve `Err` si el buffer es muy corto o no contiene un string UTF-8 válido.
 fn string_from_bytes(buf: &[u8]) -> Result<(String, usize), String> {
     if buf.len() < 4 {
         return Err("Buffer muy corto para leer longitud".into());

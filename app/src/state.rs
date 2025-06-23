@@ -20,7 +20,6 @@ pub enum Vista {
     EditorTxt,      // Editor de texto colaborativo
     AbrirDoc,       // Vista para abrir documentos existentes
     EditorPlanilla, // Editor de planillas (matriz 2D)
-    Login,
 }
 
 /// Estado global compartido entre vistas de la aplicación.
@@ -54,9 +53,6 @@ pub struct AppState {
 
     /// Indica si el buffer local necesita ser sincronizado con Redis.
     pub buffer_desactualizado: bool,
-    pub username: String,
-    pub password: String,
-    pub login_error: Option<String>,
 }
 
 impl Default for AppState {
@@ -66,8 +62,8 @@ impl Default for AppState {
     /// - Buffer y campos vacíos.
     fn default() -> Self {
         Self {
+            vista_actual: Vista::Editor,
             cliente: Arc::new(Mutex::new(ClienteRedis::nuevo())),
-            vista_actual: Vista::Login,
             nodo_conectado: None,
             input_consola: String::new(),
             modo_pubsub_consola: false,
@@ -75,9 +71,6 @@ impl Default for AppState {
             buffer_edicion: String::new(),
             rx_mensajes: None,
             buffer_desactualizado: true, // Se fuerza la sincronización inicial
-            username: String::new(),
-            password: String::new(),
-            login_error: None,
         }
     }
 }

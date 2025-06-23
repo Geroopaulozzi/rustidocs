@@ -18,7 +18,7 @@ fn test_lpush_returns_length_and_builds_list() {
         Element::RedisString("a".into()),
         Element::RedisString("b".into()),
     ]);
-    let logger = ServerLogger::new("".to_string(), false);
+    let logger = ServerLogger::new("".to_string(), 800);
     let logger_sender = logger.get_sender();
     let infra = Arc::new(RwLock::new(Infrastructure::new()));
     let db_clone = infra.clone();
@@ -31,7 +31,7 @@ fn test_lpush_returns_length_and_builds_list() {
         Element::Integer(0),
         Element::Integer(-1),
     ]);
-    let logger = ServerLogger::new("".to_string(), false);
+    let logger = ServerLogger::new("".to_string(), 800);
     let logger_sender = logger.get_sender();
     let full = handle_lrange(&args_lr, db_clone, logger_sender, 20);
     assert_eq!(
@@ -55,7 +55,7 @@ fn test_lrange_partial() {
         Element::RedisString("2".into()),
         Element::RedisString("3".into()),
     ]);
-    let logger = ServerLogger::new("".to_string(), false);
+    let logger = ServerLogger::new("".to_string(), 800);
     let logger_sender = logger.get_sender();
     handle_lpush(&args, infra, logger_sender, 20);
 
@@ -65,7 +65,7 @@ fn test_lrange_partial() {
         Element::Integer(1),
         Element::Integer(2),
     ]);
-    let logger = ServerLogger::new("".to_string(), false);
+    let logger = ServerLogger::new("".to_string(), 800);
     let logger_sender = logger.get_sender();
     let slice = handle_lrange(&args_lr, db_clone, logger_sender, 20);
     assert_eq!(
@@ -85,7 +85,7 @@ fn test_lpop_sequence_and_nil() {
     let db_clone = infra.clone();
     let db_clone2 = infra.clone();
     let db_clone3 = infra.clone();
-    let logger = ServerLogger::new("".to_string(), false);
+    let logger = ServerLogger::new("".to_string(), 800);
     let logger_sender = logger.get_sender();
     let args_push = Element::List(vec![
         Element::RedisString("LPUSH".into()),
@@ -100,7 +100,7 @@ fn test_lpop_sequence_and_nil() {
         Element::RedisString("LPOP".into()),
         Element::RedisString("list".into()),
     ]);
-    let logger = ServerLogger::new("".to_string(), false);
+    let logger = ServerLogger::new("".to_string(), 800);
     let logger_sender = logger.get_sender();
     let first = handle_lpop(&args_pop, db_clone, logger_sender.clone(), 20);
     assert_eq!(first, Element::RedisString("y".into()));

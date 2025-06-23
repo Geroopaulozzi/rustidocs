@@ -10,7 +10,7 @@ common = {path= "../common"}
 
 rand = "0.8"
 chrono = "0.4.41"
-argon2 = "0.5.3"
+log = "0.4.27"
 crc16 = "0.4.0"
 
 [lib]
