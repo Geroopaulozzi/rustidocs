@@ -27,7 +27,7 @@ impl Interpretable for ClienteRedis {
                         "[DEBUG] EDIT recibido para '{}', reemplazando {}..{} con '{}'",
                         canal, inicio, fin, contenido
                     );
-                    self.actualizar_contenido_parcial(canal.to_string(), inicio, fin, &contenido);
+                    self.actualizar_contenido_parcial(canal, inicio, fin, &contenido);
                 }
                 MensajeRecibido::State {
                     contenido,

@@ -76,7 +76,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                     );
 
                     cliente.actualizar_contenido_parcial(
-                        state.nombre_documento.clone(),
+                        &state.nombre_documento.clone(),
                         inicio,
                         fin,
                         &nuevo_texto,

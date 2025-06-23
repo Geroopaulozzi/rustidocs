@@ -394,7 +394,7 @@ impl Interpretable for Microservicio {
                                         cliente.documentos.keys()
                                     );
                                     cliente.actualizar_contenido_parcial(
-                                        canal.to_string(),
+                                        canal,
                                         0,
                                         usize::MAX,
                                         &contenido,
@@ -418,7 +418,7 @@ impl Interpretable for Microservicio {
             } => {
                 if let Ok(mut cliente) = self.cliente.lock() {
                     cliente.actualizar_contenido_parcial(
-                        canal.to_string(),
+                        canal,
                         inicio,
                         fin,
                         &contenido,
