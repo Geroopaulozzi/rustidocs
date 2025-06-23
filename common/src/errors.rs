@@ -26,6 +26,12 @@ pub enum Error {
     UserNotFound,
     MalformedHash,
     IncorrectPassword,
+    BadHandshakeFormat,
+    CouldNotLockNode,
+    ConnectionLost,
+    ConnectionClosed,
+    NotAuthenticated,
+    InvalidCredentials
 }
 
 impl std::fmt::Display for Error {
@@ -45,6 +51,12 @@ impl std::fmt::Display for Error {
             Error::UserNotFound => writeln!(f, "User not found"),
             Error::MalformedHash => writeln!(f, "Hash was malformed"),
             Error::IncorrectPassword => writeln!(f, "Incorrect password"),
+            Error::BadHandshakeFormat => writeln!(f, "Incorrect handshake format"),
+            Error::CouldNotLockNode => writeln!(f, "Could not acquire lock for node"),
+            Error::ConnectionLost => writeln!(f, "Connection lost"),
+            Error::ConnectionClosed => writeln!(f, "Connection closed"),
+            Error::NotAuthenticated => writeln!(f, "User is not authenticated"),
+            Error::InvalidCredentials => writeln!(f, "Invalid credentials"),
         }
     }
 }

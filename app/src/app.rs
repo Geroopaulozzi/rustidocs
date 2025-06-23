@@ -16,6 +16,7 @@ impl eframe::App for AppUI {
             Vista::Editor => vistas::editor::mostrar(ctx, &mut self.state),
             Vista::CrearDoc => vistas::crear_doc::vista_crear_documento(ctx, &mut self.state),
             Vista::EditorTxt => vistas::editor_txt::mostrar(ctx, &mut self.state),
+            Vista::Login => {vistas::login::mostrar_login(ctx, &mut self.state)},
         }
     }
 }

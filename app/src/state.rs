@@ -9,6 +9,7 @@ pub enum Vista {
     Editor,
     CrearDoc,
     EditorTxt,
+    Login
 }
 
 /// Estado global de la aplicación
@@ -20,18 +21,24 @@ pub struct AppState {
     pub modo_pubsub_consola: bool,
     pub nombre_documento: String,
     pub buffer_edicion: String,
+    pub username: String,
+    pub password: String,
+    pub login_error: Option<String>,
 }
 
 impl Default for AppState {
     fn default() -> Self {
         Self {
-            vista_actual: Vista::Conexion,
+            vista_actual: Vista::Login,
             cliente: ClienteRedis::nuevo(),
             nodo_conectado: None,
             input_consola: String::new(),
             modo_pubsub_consola: false,
             nombre_documento: String::new(),
             buffer_edicion: String::new(),
+            username: String::new(),
+            password: String::new(),
+            login_error: None,
         }
     }
 }

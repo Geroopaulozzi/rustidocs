@@ -105,8 +105,8 @@ impl NodoConfig {
 
         let user_db_path = map
             .get("user_db_path")
-            .ok_or("None")?
-            .to_string();
+            .map(String::to_string)
+            .unwrap_or_else(|| "None".to_string());
 
         Ok(NodoConfig {
             node_id,

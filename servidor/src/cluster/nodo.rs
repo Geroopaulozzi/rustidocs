@@ -38,7 +38,7 @@ pub struct Nodo {
 
     /// Canal para enviar eventos de log al `ServerLogger`.
     logger_sender: Sender<Event>,
-    user_db: UserDatabase
+    pub user_db: UserDatabase
 }
 
 impl Nodo {
@@ -66,7 +66,7 @@ impl Nodo {
         let mut logger = ServerLogger::new(log_path.clone(), info_mode);
         let logger_sender = logger.get_sender();
         thread::spawn(move || logger.listen());
-        let user_db = match log_path.as_str(){
+        let mut user_db = match log_path.as_str(){
             "None" => UserDatabase::new(),
             _ => {
                 if let  Ok(mut readable_file) = File::open("/tmp/dump_load_user_db"){
@@ -83,6 +83,7 @@ impl Nodo {
                 }
             }
         };
+        _ = user_db.register_user("camel_case","camel_case");
         Nodo {
             info: NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
             replicas: Vec::new(),
