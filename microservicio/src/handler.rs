@@ -2,258 +2,450 @@ use common::cliente_redis::ClienteRedis;
 use common::element::Element;
 use common::interprete::Interpretable;
 use common::mensaje::MensajeRecibido;
+use common::nodo_utils::cargar_nodos_master;
 use common::parser::parse_element;
-use std::io::{self, Result};
+// use std::io::{self, Result};
 use std::io::{Read, Write};
-use std::net::TcpStream;
+// use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use std::sync::mpsc::Receiver;
+
+/// Microservicio responsable de:
+/// - Conectarse a nodos master Redis simulados;
+/// - Escuchar el canal `canal_control` para nuevos documentos (`NUEVO|...`);
+/// - Responder a eventos de colaboración (`JOIN`, `EDIT`, `LEAVE`);
+/// - Publicar el estado actual (`STATE|...`) a nuevos editores;
+/// - Persistir periódicamente el contenido en Redis.
+///
+/// Este microservicio implementa la lógica de colaboración para documentos compartidos.
 #[derive(Clone)]
 pub struct Microservicio {
-    pub cliente: ClienteRedis,
+    /// Cliente Redis con capacidades extendidas (Pub/Sub, manejo de documentos, etc.)
+    pub cliente: Arc<Mutex<ClienteRedis>>,
 }
 
 impl Microservicio {
     pub fn nuevo() -> Self {
         Self {
-            cliente: ClienteRedis::nuevo(),
+            cliente: Arc::new(Mutex::new(ClienteRedis::nuevo())),
         }
     }
-
+    /// Inicia el microservicio:
+    /// - Se conecta a todos los nodos master.
+    /// - Se suscribe al canal de control.
+    /// - Lanza hilos para manejar nuevos documentos y persistencia.
     pub fn iniciar(&mut self) {
-        let direccion = "127.0.0.1:7000";
-        let canal_control = "canal_control";
-
-        println!("[DEBUG] Conectando al nodo '{}'", direccion);
-        if self.cliente.conectar_a_nodo(direccion).is_err() {
-            panic!("No se pudo conectar al nodo");
+        let masters = cargar_nodos_master();
+        if masters.is_empty() {
+            eprintln!("[ERROR] No se detectaron nodos master");
+            return;
         }
-
-        println!("[DEBUG] Suscribiéndose a '{}'", canal_control);
-        self.cliente
-            .suscribirse_a_canal(direccion, canal_control, |msg| {
-                println!("[CONTROL] {}", msg);
-            });
 
         let micro = Arc::new(Mutex::new(Self {
-            cliente: self.cliente.clone(),
+            cliente: Arc::clone(&self.cliente),
         }));
 
-        Self::lanzar_loop_control(
-            direccion.to_string(),
-            canal_control.to_string(),
-            Arc::clone(&micro),
-        );
+        for (_id_nodo, direccion) in masters {
+            let canal = "canal_control";
+            println!("[DEBUG] Conectando al nodo '{}'", direccion);
 
-        Self::lanzar_loop_persistencia(Arc::clone(&micro));
-
-        loop {
-            std::thread::sleep(Duration::from_secs(60));
-        }
-    }
-
-    fn responder_estado(&mut self, canal: &str) {
-        if let Some(doc) = self.cliente.obtener_estado(canal) {
-            let contenido = match &doc.contenido {
-                Element::RedisString(t) => t.clone(),
-                Element::List(_) => "<planilla>".to_string(),
-                _ => "<desconocido>".to_string(),
+            let cliente_ok = if let Ok(mut cliente) = self.cliente.lock() {
+                if cliente.conectar_a_nodo(&direccion).is_ok() {
+                    if cliente.nodo_actual.is_none() {
+                        if let Some(nodo) = cliente.nodos.get(&direccion) {
+                            cliente.nodo_actual = Some(Arc::clone(nodo));
+                        }
+                    }
+                    true
+                } else {
+                    false
+                }
+            } else {
+                eprintln!("[ERROR] No se pudo obtener lock del cliente");
+                false
             };
 
-            let usuarios: Vec<String> = doc.usuarios.iter().cloned().collect();
-            let respuesta = format!("STATE|{}|{:?}", contenido, usuarios);
+            if !cliente_ok {
+                eprintln!("[ERROR] No se pudo conectar al nodo {}", direccion);
+                continue;
+            }
 
-            let _ = self.cliente.publicar_mensaje(canal, &respuesta);
+            println!("[DEBUG] Suscribiéndose a '{}'", canal);
+            let (tx, rx) = std::sync::mpsc::channel();
+            if !ClienteRedis::suscribirse_a_canal(&direccion, canal, tx) {
+                eprintln!(
+                    "[ERROR] Falló la suscripción a canal_control en {}",
+                    direccion
+                );
+                continue;
+            }
+
+            // Lanzar loop de control con el rx que escucha canal_control
+            Microservicio::lanzar_loop_control(
+                Arc::clone(&self.cliente),
+                direccion.clone(),
+                canal.to_string(),
+                Arc::clone(&micro),
+                rx,
+            );
+        }
+
+        // Lanzar loop de persistencia global
+        Microservicio::lanzar_loop_persistencia(Arc::clone(&micro));
+
+        // Mantener el microservicio corriendo
+        loop {
+            thread::sleep(Duration::from_secs(60));
         }
     }
 
-    fn lanzar_loop_control(
+    /// Publica el estado actual del documento (`STATE`) en el canal correspondiente.
+    /// Esto ocurre en respuesta a un `JOIN`.
+    fn responder_estado(&self, canal: &str) {
+        if let Ok(cliente) = self.cliente.lock() {
+            if let Some(doc) = cliente.obtener_estado(canal) {
+                let contenido = match &doc.contenido {
+                    Element::RedisString(t) => t.clone(),
+                    Element::List(_) => "<planilla>".to_string(),
+                    _ => "<desconocido>".to_string(),
+                };
+
+                let usuarios: Vec<String> = doc.usuarios.iter().cloned().collect();
+                let usuarios_csv = usuarios.join(",");
+                let respuesta = format!("STATE|{}|{}", contenido, usuarios_csv);
+
+                // Liberamos el lock antes de volver a usar el cliente (buena práctica)
+                drop(cliente);
+
+                if let Ok(mut cliente) = self.cliente.lock() {
+                    let _ = cliente.publicar_mensaje(canal, &respuesta);
+                } else {
+                    eprintln!("[ERROR] No se pudo lockear el cliente para enviar mensaje");
+                }
+            }
+        } else {
+            eprintln!("[ERROR] No se pudo lockear el cliente para obtener estado");
+        }
+    }
+    /// Lanza un hilo que escucha el canal de control del nodo.
+    /// Interpreta mensajes como `NUEVO|doc_id`.
+    pub fn lanzar_loop_control(
+        _cliente: Arc<Mutex<ClienteRedis>>, // opcional pero lo dejamos por firma
         nodo_id: String,
         _canal: String,
         microservicio: Arc<Mutex<Microservicio>>,
+        rx: Receiver<(String, String)>, // el canal que recibe (canal, payload)
     ) {
         thread::spawn(move || {
-            let mut buffer = Vec::new();
-            let mut tmp = [0u8; 512];
+            while let Ok((_canal_recibido, payload)) = rx.recv() {
+                let payload_limpio = payload.trim();
 
-            let stream_result = {
-                let guard = microservicio.lock().expect("Lock fallido");
-                Self::obtener_stream(&guard.cliente, &nodo_id)
-            };
+                if let Some(doc_id) = payload_limpio.strip_prefix("NUEVO|") {
+                    println!("[DEBUG] ✅ Match con NUEVO para documento '{}'", doc_id);
 
-            let mut stream = match stream_result {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("[ERROR] No se pudo obtener el stream: {}", e);
+                    if let Ok(ms) = microservicio.lock() {
+                        ms.manejar_nuevo_documento(&nodo_id, doc_id);
+                    } else {
+                        eprintln!("[ERROR] No se pudo lockear el microservicio para manejar NUEVO");
+                    }
+                } else {
+                    println!(
+                        "[DEBUG] Payload no coincide con 'NUEVO|': '{}'",
+                        payload_limpio
+                    );
+                }
+            }
+
+            println!("[DEBUG]Finalizado loop_control del nodo '{}'", nodo_id);
+        });
+    }
+
+    /// Maneja un nuevo documento anunciado en `canal_control`:
+    /// - Se suscribe al canal del documento.
+    /// - Crea la entrada en el cliente.
+    /// - Lanza el hilo de escucha del documento.
+    fn manejar_nuevo_documento(&self, direccion: &str, canal: &str) {
+        let cliente_arc = Arc::clone(&self.cliente);
+
+        let (tx, rx) = {
+            let mut cliente = match cliente_arc.lock() {
+                Ok(c) => c,
+                Err(_) => {
+                    eprintln!("[ERROR] No se pudo lockear el cliente");
                     return;
                 }
             };
 
-            loop {
-                match stream.read(&mut tmp) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        buffer.extend_from_slice(&tmp[..n]);
-                        while let Ok(Some(elem)) = parse_element(&mut buffer) {
-                            println!("[DEBUG] Mensaje recibido: {:?}", elem);
-                            if let Element::List(parts) = elem {
-                                if parts.len() == 3 {
-                                    if let Element::RedisString(payload) = &parts[2] {
-                                        if let Some(doc_id) = payload.strip_prefix("NUEVO|") {
-                                            println!("[DEBUG] Documento nuevo: '{}'", doc_id);
-                                            if let Ok(micro) = microservicio.lock() {
-                                                micro.manejar_nuevo_documento(&nodo_id, doc_id);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("[ERROR] Fallo leyendo stream: {}", e);
-                        break;
-                    }
-                }
-                thread::sleep(Duration::from_millis(50));
+            if cliente.documentos.contains_key(canal) {
+                println!("[DEBUG] Documento '{}' ya existe", canal);
+                return;
             }
-        });
-    }
-
-    fn manejar_nuevo_documento(&self, direccion: &str, canal: &str) {
-        if !self.cliente.documentos.contains_key(canal) {
-            let mut cliente = self.cliente.clone();
 
             cliente.suscribirse_a_documento(canal);
-            cliente.suscribirse_a_canal(direccion, canal, |_msg| {});
 
-            let micro = Arc::new(Mutex::new(Self {
-                cliente: cliente.clone(),
-            }));
+            // Creamos el canal para escuchar PubSub
+            std::sync::mpsc::channel()
+        };
 
-            Self::lanzar_loop_documento(micro, direccion.to_string(), canal.to_string());
+        if !ClienteRedis::suscribirse_a_canal(direccion, canal, tx) {
+            eprintln!("[ERROR] Falló suscripción al canal '{}'", canal);
+            return;
         } else {
-            println!("[DEBUG] Documento '{}' ya existe", canal);
+            println!("[DEBUG] Suscripto correctamente al canal '{}'", canal);
         }
-    }
 
+        let micro = Arc::new(Mutex::new(Self {
+            cliente: Arc::clone(&self.cliente),
+        }));
+
+        Self::lanzar_loop_documento(micro, canal.to_string(), rx);
+    }
+    /// Lanza un hilo que escucha un canal específico del documento.
+    /// Interpreta mensajes `JOIN`, `EDIT`, `LEAVE`.
     fn lanzar_loop_documento(
         microservicio: Arc<Mutex<Microservicio>>,
-        nodo_id: String,
         canal: String,
+        rx: std::sync::mpsc::Receiver<(String, String)>,
     ) {
-        let nodo_id_clon = nodo_id.clone();
         let canal_clon = canal.clone();
 
         thread::spawn(move || {
-            let mut buffer = Vec::new();
-            let mut tmp = [0u8; 512];
-            let cliente = {
-                let guard = microservicio.lock().unwrap();
-                guard.cliente.clone()
-            };
-            let mut stream = match Self::obtener_stream(&cliente, &nodo_id_clon) {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("[ERROR] No se pudo obtener el stream: {}", e);
-                    return;
+            println!(
+                "[DEBUG] Lanzado loop de escucha para canal '{}'",
+                canal_clon
+            );
+
+            while let Ok((canal_rx, mensaje)) = rx.recv() {
+                println!(
+                    "[DEBUG] Mensaje recibido de canal '{}': {}",
+                    canal_rx, mensaje
+                );
+
+                if let Ok(mut ms) = microservicio.lock() {
+                    println!("[DEBUG] 🔧 Interpretando mensaje en canal '{}'", canal_clon);
+                    ms.interpretar_mensaje(&canal_clon, &mensaje);
+                } else {
+                    eprintln!("[ERROR] No se pudo lockear microservicio para interpretar mensaje");
                 }
-            };
-
-            loop {
-                match stream.read(&mut tmp) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        buffer.extend_from_slice(&tmp[..n]);
-
-                        while let Ok(Some(elem)) = parse_element(&mut buffer) {
-                            if let Element::List(parts) = elem {
-                                if parts.len() == 3 {
-                                    if let Element::RedisString(payload) = &parts[2] {
-                                        if let Ok(mut ms) = microservicio.lock() {
-                                            ms.interpretar_mensaje(&canal_clon, payload);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("[ERROR] Error en stream del canal '{}': {}", canal_clon, e);
-                        break;
-                    }
-                }
-
-                thread::sleep(Duration::from_millis(50));
             }
+
+            println!(
+                "[DEBUG] Finalizado loop de escucha para canal '{}'",
+                canal_clon
+            );
         });
     }
-
+    /// Lanza un hilo que persiste periódicamente todos los documentos activos.
+    /// Guarda contenido tipo RedisString en Redis mediante comandos `SET`.
     fn lanzar_loop_persistencia(micro: Arc<Mutex<Microservicio>>) {
         thread::spawn(move || {
+            println!("[DEBUG] 🌀 Lanzando loop de persistencia...");
+
             loop {
-                let cliente = micro.lock().unwrap();
-                for (canal, doc) in &cliente.cliente.documentos {
-                    if let Element::RedisString(texto) = &doc.contenido {
-                        let cmd = format!("SET {} {}\r\n", canal, texto);
-                        for nodo_arc in cliente.cliente.nodos.values() {
-                            if let Ok(mut nodo) = nodo_arc.lock() {
-                                if let Some(stream) = nodo.stream_comandos.as_mut() {
-                                    let _ = stream.write_all(cmd.as_bytes());
-                                    println!("[DEBUG] Persistido '{}': '{}'", canal, texto);
+                println!("[DEBUG] ⏳ Intentando obtener lock del microservicio...");
+                let cliente_arc = match micro.lock().map(|ms| Arc::clone(&ms.cliente)) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        eprintln!(
+                            "[ERROR] No se pudo obtener cliente del microservicio: {}",
+                            e
+                        );
+                        thread::sleep(std::time::Duration::from_secs(30));
+                        continue;
+                    }
+                };
+
+                let (documentos, nodo_actual_opt) = match cliente_arc.lock() {
+                    Ok(cliente) => (cliente.documentos.clone(), cliente.nodo_actual.clone()),
+                    Err(e) => {
+                        eprintln!(
+                            "[ERROR] No se pudo lockear cliente para persistencia: {}",
+                            e
+                        );
+                        thread::sleep(std::time::Duration::from_secs(30));
+                        continue;
+                    }
+                };
+
+                let Some(_nodo_actual_arc) = nodo_actual_opt else {
+                    eprintln!("[WARN]  No hay nodo_actual configurado en el cliente");
+                    thread::sleep(std::time::Duration::from_secs(30));
+                    continue;
+                };
+
+                for (canal, doc) in documentos {
+                    if let Element::RedisString(texto) = doc.contenido {
+                        println!(
+                            "[DEBUG] Preparando persistencia para documento '{}': '{}'",
+                            canal, texto
+                        );
+
+                        let comando = Element::List(vec![
+                            Element::RedisString("SET".into()),
+                            Element::RedisString(canal.clone()),
+                            Element::RedisString(texto.clone()),
+                        ]);
+
+                        println!(
+                            "[DEBUG] 📨 Enviando comando SET para '{}': {:?}",
+                            canal, comando
+                        );
+
+                        let envio_resultado = cliente_arc
+                            .lock()
+                            .ok()
+                            .and_then(|mut c| c.enviar_elemento(&comando));
+
+                        match envio_resultado {
+                            Some(resp) => println!("[DEBUG] Persistido '{}': {:?}", canal, resp),
+                            None => eprintln!("[ERROR] No se pudo persistir '{}'", canal),
+                        }
+                    } else {
+                        println!(
+                            "[DEBUG] Documento '{}' no es RedisString, se omite persistencia",
+                            canal
+                        );
+                    }
+                }
+
+                println!("[DEBUG] 💤 Durmiendo 30s antes de la próxima persistencia...");
+                thread::sleep(std::time::Duration::from_secs(30));
+            }
+        });
+    }
+}
+/// Interpreta un mensaje recibido de un canal Pub/Sub:
+/// - `JOIN`: Agrega usuario, responde con `STATE`, y sincroniza contenido si es necesario.
+/// - `EDIT`: Aplica los cambios en el buffer local.
+/// - `LEAVE`: Elimina el usuario del documento; si está vacío, lo cierra.
+/// - `STATE`: Ignorado por el microservicio.
+impl Interpretable for Microservicio {
+    fn interpretar_mensaje(&mut self, canal: &str, mensaje: &str) {
+        let id_local = match self.cliente.lock() {
+            Ok(cliente) => cliente.id.clone(),
+            Err(_) => {
+                eprintln!("[ERROR] No se pudo obtener el ID del cliente");
+                return;
+            }
+        };
+
+        let Some(msg) = MensajeRecibido::parsear(mensaje, &id_local) else {
+            return;
+        };
+
+        match msg {
+            MensajeRecibido::Join { usuario } => {
+                println!(
+                    "[DEBUG] Recibido JOIN de '{}' en canal '{}'",
+                    usuario, canal
+                );
+
+                // Paso 1: obtener lock del cliente
+                let mut cliente = match self.cliente.lock() {
+                    Ok(c) => c,
+                    Err(_) => {
+                        eprintln!("[ERROR] No se pudo bloquear el cliente");
+                        return;
+                    }
+                };
+
+                // Paso 2: si no tenemos el documento, suscribirnos y obtenerlo
+                if !cliente.documentos.contains_key(canal) {
+                    // Buscar nodo actual
+                    let Some(nodo_arc) = cliente.nodo_actual.clone() else {
+                        eprintln!("[ERROR] No hay nodo_actual configurado");
+                        return;
+                    };
+
+                    // Suscribirse al canal
+                    let (tx, _) = std::sync::mpsc::channel();
+                    let direccion = nodo_arc
+                        .lock()
+                        .ok()
+                        .map(|n| n.direccion.clone())
+                        .unwrap_or_default();
+                    if !ClienteRedis::suscribirse_a_canal(&direccion, canal, tx) {
+                        eprintln!("[ERROR] No se pudo suscribir al canal '{}'", canal);
+                        return;
+                    }
+
+                    // Obtener el contenido persistido
+                    let stream = if let Ok(nodo) = nodo_arc.lock() {
+                        nodo.stream_comandos
+                            .as_ref()
+                            .and_then(|s| s.try_clone().ok())
+                    } else {
+                        None
+                    };
+
+                    if let Some(mut s) = stream {
+                        let cmd = format!("GET {}\r\n", canal);
+                        if s.write_all(cmd.as_bytes()).is_ok() {
+                            let mut buffer = [0u8; 1024];
+                            if let Ok(n) = s.read(&mut buffer) {
+                                let mut datos = buffer[..n].to_vec();
+                                if let Ok(Some(Element::RedisString(contenido))) =
+                                    parse_element(&mut datos)
+                                {
+                                    cliente.suscribirse_a_documento(canal);
+                                    println!(
+                                        "[DEBUG] Documentos actuales: {:?}",
+                                        cliente.documentos.keys()
+                                    );
+                                    cliente.actualizar_contenido_parcial(
+                                        canal,
+                                        0,
+                                        usize::MAX,
+                                        &contenido,
+                                    );
                                 }
                             }
                         }
                     }
                 }
-                drop(cliente); // liberar el lock antes de dormir
-                thread::sleep(Duration::from_secs(30));
+
+                // Paso 3: agregar usuario y responder estado
+                cliente.agregar_usuario(canal.to_string(), &usuario);
+                drop(cliente);
+                self.responder_estado(canal);
             }
-        });
-    }
 
-    fn obtener_stream(cliente: &ClienteRedis, nodo_id: &str) -> Result<TcpStream> {
-        cliente
-            .nodos
-            .get(nodo_id)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Nodo no encontrado"))?
-            .lock()
-            .map_err(|_| io::Error::other("Fallo el lock del nodo"))?
-            .stream_pubsub
-            .as_ref()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Stream no conectado"))?
-            .try_clone()
-    }
-}
-
-impl Interpretable for Microservicio {
-    fn interpretar_mensaje(&mut self, canal: &str, mensaje: &str) {
-        if let Some(msg) = MensajeRecibido::parsear(mensaje) {
-            match msg {
-                MensajeRecibido::Join { usuario } => {
-                    if !self.cliente.documentos.contains_key(canal) {
-                        self.cliente.suscribirse_a_documento(canal);
+            MensajeRecibido::Edit {
+                inicio,
+                fin,
+                contenido,
+            } => {
+                if let Ok(mut cliente) = self.cliente.lock() {
+                    cliente.actualizar_contenido_parcial(canal, inicio, fin, &contenido);
+                }
+            }
+            MensajeRecibido::Leave { usuario } => {
+                let mut cliente = match self.cliente.lock() {
+                    Ok(c) => c,
+                    Err(_) => {
+                        eprintln!("[ERROR] No se pudo bloquear el cliente");
+                        return;
                     }
-                    self.cliente.agregar_usuario(canal.to_string(), &usuario);
-                    self.responder_estado(canal);
+                };
+
+                if let Some(doc) = cliente.documentos.get_mut(canal) {
+                    doc.usuarios.remove(&usuario);
+                    println!("[DEBUG] '{}' se fue del documento '{}'", usuario, canal);
+
+                    // Si no quedan usuarios, cerrar el documento
+                    if doc.usuarios.is_empty() {
+                        let _ = doc;
+                        cliente.cerrar_documento(canal);
+                        println!("[DEBUG] Cerrando documento '{}'", canal);
+                    }
                 }
-                MensajeRecibido::Edit {
-                    inicio,
-                    fin,
-                    contenido,
-                } => {
-                    self.cliente.actualizar_contenido_parcial(
-                        canal.to_string(),
-                        inicio,
-                        fin,
-                        &contenido,
-                    );
-                }
-                MensajeRecibido::State { .. } => {
-                    // ignorar
-                }
+            }
+
+            MensajeRecibido::State { .. } => {
+                // ignorar, nunca llega al microservicio
             }
         }
     }

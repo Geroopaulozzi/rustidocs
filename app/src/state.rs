@@ -1,41 +1,80 @@
-use common::cliente_redis::ClienteRedis;
+//! Define el estado global de la aplicación RustiDocs.
+//!
+//! Este módulo contiene la estructura `AppState`, que almacena toda la información
+//! compartida entre vistas, como el cliente Redis, el documento en edición, y el
+//! receptor de mensajes para sincronización colaborativa.
+//!
+//! También incluye el enum `Vista`, que representa la pantalla actual que se muestra
+//! en la interfaz de usuario.
 
-/// Representa la vista actual de la aplicación
+use common::cliente_redis::ClienteRedis;
+use std::sync::{Arc, Mutex};
+
+/// Representa la vista actual de la aplicación.
+///
+/// Las vistas determinan qué componente visual se muestra en pantalla.
 #[derive(Clone, PartialEq)]
 pub enum Vista {
-    Conexion,
-    Modo,
-    Consola,
-    Editor,
-    CrearDoc,
-    EditorTxt,
+    Editor,         // Menú principal
+    CrearDoc,       // Vista para crear un nuevo documento de texto
+    EditorTxt,      // Editor de texto colaborativo
+    AbrirDoc,       // Vista para abrir documentos existentes
+    EditorPlanilla, // Editor de planillas (matriz 2D)
     Login,
 }
 
-/// Estado global de la aplicación
+/// Estado global compartido entre vistas de la aplicación.
+///
+/// Esta estructura encapsula toda la información que debe persistir
+/// y compartirse entre los distintos componentes visuales del sistema.
 pub struct AppState {
+    /// Vista actual mostrada en la UI.
     pub vista_actual: Vista,
-    pub cliente: ClienteRedis,
+
+    /// Cliente Redis que maneja las conexiones y edición colaborativa.
+    pub cliente: Arc<Mutex<ClienteRedis>>,
+
+    /// ID del nodo maestro al que se está conectado (si hay).
     pub nodo_conectado: Option<String>,
+
+    /// Entrada de texto para la consola (modo texto directo).
     pub input_consola: String,
+
+    /// Indica si la consola está en modo Pub/Sub.
     pub modo_pubsub_consola: bool,
+
+    /// Nombre del documento que está siendo editado.
     pub nombre_documento: String,
+
+    /// Buffer local con el contenido del documento en edición.
     pub buffer_edicion: String,
+
+    /// Receptor de mensajes Pub/Sub asociados al documento.
+    pub rx_mensajes: Option<std::sync::mpsc::Receiver<(String, String)>>,
+
+    /// Indica si el buffer local necesita ser sincronizado con Redis.
+    pub buffer_desactualizado: bool,
     pub username: String,
     pub password: String,
     pub login_error: Option<String>,
 }
 
 impl Default for AppState {
+    /// Inicializa un estado por defecto:
+    /// - Vista inicial: `Editor`
+    /// - Crea un nuevo cliente Redis.
+    /// - Buffer y campos vacíos.
     fn default() -> Self {
         Self {
+            cliente: Arc::new(Mutex::new(ClienteRedis::nuevo())),
             vista_actual: Vista::Login,
-            cliente: ClienteRedis::nuevo(),
             nodo_conectado: None,
             input_consola: String::new(),
             modo_pubsub_consola: false,
             nombre_documento: String::new(),
             buffer_edicion: String::new(),
+            rx_mensajes: None,
+            buffer_desactualizado: true, // Se fuerza la sincronización inicial
             username: String::new(),
             password: String::new(),
             login_error: None,
