@@ -4,6 +4,23 @@ use common::interprete::Interpretable;
 use eframe::egui::{self, Context, TextEdit};
 
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
+    if state.buffer_desactualizado {
+        if let Ok(cliente) = state.cliente.lock() {
+            let nuevo_contenido = cliente.obtener_contenido_documento(&state.nombre_documento);
+            println!(
+                "[DEBUG] 📥 Obtenido contenido desde Redis para '{}': '{}'",
+                state.nombre_documento, nuevo_contenido
+            );
+            println!(
+                "[DEBUG] 🔄 Estado actual del buffer antes de actualizar: '{}'",
+                state.buffer_edicion
+            );
+            state.buffer_edicion = nuevo_contenido;
+            state.buffer_desactualizado = false;
+            ctx.request_repaint();
+        }
+    }
+
     egui::CentralPanel::default().show(ctx, |ui| {
         mostrar_encabezado(ui, state);
 
@@ -21,56 +38,42 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         ui.separator();
         ui.label("Contenido:");
 
-        println!("[DEBUG] Intentando procesar mensajes recibidos");
         if let Some(rx) = &state.rx_mensajes {
             while let Ok((canal, mensaje)) = rx.try_recv() {
                 println!("[DEBUG] Mensaje recibido de canal '{}': {}", canal, mensaje);
                 if let Ok(mut cliente) = state.cliente.lock() {
-                    println!("[DEBUG] Lock cliente obtenido, interpretando mensaje");
-
-                    // 💡 Si es un mensaje STATE, activamos el flag de desactualización
-                    if mensaje.starts_with("STATE|") {
+                    if mensaje.starts_with("STATE|") || mensaje.starts_with("EDIT|") {
+                        println!(
+                            "[DEBUG vista] 🔁 Mensaje de sincronización recibido: {:?}",
+                            mensaje
+                        );
                         state.buffer_desactualizado = true;
                     }
-
                     cliente.interpretar_mensaje(&canal, &mensaje);
-                    println!("[DEBUG] Interpretación finalizada");
                 }
             }
         }
 
-        println!(
-            "[DEBUG] Obteniendo contenido actual del documento '{}'",
-            state.nombre_documento
-        );
-
-        // ⚡ Si el buffer está marcado como desactualizado, lo sincronizamos desde Redis
-        if state.buffer_desactualizado {
-            if let Ok(cliente) = state.cliente.lock() {
-                let nuevo_contenido =
-                    cliente.obtener_contenido_documento(&state.nombre_documento);
-                println!("[DEBUG] Sincronizando buffer desde Redis: '{}'", nuevo_contenido);
-                state.buffer_edicion = nuevo_contenido;
-                state.buffer_desactualizado = false;
-            }
-        }
-
-        // Usamos el buffer ya sincronizado
-        let mut buffer = state.buffer_edicion.clone();
-
-        let editor = TextEdit::multiline(&mut buffer)
+        let editor = TextEdit::multiline(&mut state.buffer_edicion)
             .desired_rows(20)
             .lock_focus(true)
-            .frame(true);
+            .frame(true)
+            .id_source(format!("editor-{}", state.nombre_documento));
 
         let response = ui.add(editor);
 
-        if response.changed() && buffer != state.buffer_edicion {
-            if let Some((inicio, fin, nuevo_texto)) =
-                calcular_diferencia(&state.buffer_edicion, &buffer)
-            {
-                if let Ok(mut cliente) = state.cliente.lock() {
-                    let id_usuario = cliente.id.clone();
+        if response.changed() {
+            if let Ok(mut cliente) = state.cliente.lock() {
+                let id_usuario = cliente.id.clone();
+                let contenido_actual = cliente.obtener_contenido_documento(&state.nombre_documento);
+
+                if let Some((inicio, fin, nuevo_texto)) =
+                    calcular_diferencia(&contenido_actual, &state.buffer_edicion)
+                {
+                    println!(
+                        "[DEBUG] 📝 Edit detectado: reemplazar {}..{} por '{}'",
+                        inicio, fin, nuevo_texto
+                    );
 
                     cliente.actualizar_contenido_parcial(
                         state.nombre_documento.clone(),
@@ -82,9 +85,6 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                     let mensaje = format!("EDIT|{}:{}|{}|{}", inicio, fin, nuevo_texto, id_usuario);
                     let _ = cliente.publicar_mensaje(&state.nombre_documento, &mensaje);
                 }
-
-                // Actualizamos nuestro buffer local
-                state.buffer_edicion = buffer;
             }
         }
     });
@@ -115,5 +115,3 @@ fn calcular_diferencia(original: &str, editado: &str) -> Option<(usize, usize, S
 
     Some((start, end_original, nuevo))
 }
-
-

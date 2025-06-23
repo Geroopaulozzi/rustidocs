@@ -5,8 +5,6 @@ use crate::state::{AppState, Vista};
 use common::element::Element;
 use egui::Context;
 
-
-
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
         mostrar_encabezado(ui, state);
@@ -22,8 +20,6 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         ui.add_space(10.0);
 
         if ui.button("🔍 Abrir documento").clicked() {
-
-
             let nombre = input.trim();
             if nombre.is_empty() {
                 mostrar_mensaje_error(ui, "El nombre del documento no puede estar vacío.");
@@ -43,7 +39,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                                 &direccion, nombre, tx,
                             ) {
                                 state.rx_mensajes = Some(rx);
-                                println!("[DEBUG] ✅ Suscripto a canal '{}'", nombre);
+                                // println!("[DEBUG] ✅ Suscripto a canal '{}'", nombre);
                             } else {
                                 cliente.log("❌ Falló la suscripción al canal al abrir documento.");
                             }

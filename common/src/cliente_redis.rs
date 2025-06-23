@@ -51,6 +51,16 @@ impl ClienteRedis {
             .as_nanos();
         format!("cliente-{}", nanos)
     }
+    pub fn actualizar_contenido(&mut self, canal: &str, nuevo: &str) {
+        if let Some(doc) = self.documentos.get_mut(canal) {
+            doc.actualizar_contenido(nuevo);
+        } else {
+            eprintln!(
+                "[WARN] No se encontró el documento '{}' para actualizar su contenido",
+                canal
+            );
+        }
+    }
 
     pub fn conectar_a_nodo(&mut self, direccion: &str) -> bool {
         match TcpStream::connect(direccion) {
@@ -166,14 +176,6 @@ impl ClienteRedis {
         fin: usize,
         nuevo: &str,
     ) {
-        println!(
-            "[DEBUG] Entrando a actualizar_contenido_parcial para canal '{}'",
-            canal
-        );
-        for k in self.documentos.keys() {
-            println!("[DEBUG] Documento actual: '{}'", k);
-        }
-
         if let Some(doc) = self.documentos.get_mut(&canal) {
             if let Element::RedisString(contenido_actual) = &mut doc.contenido {
                 // Validar rango válido
@@ -401,7 +403,6 @@ impl ClienteRedis {
 
     pub fn suscribirse_a_documento(&mut self, canal: &str) {
         if !self.documentos.contains_key(canal) {
-            println!("[DEBUG] Registrando nuevo documento '{}'", canal);
             self.documentos
                 .insert(canal.to_string(), Documento::nuevo(canal));
         }

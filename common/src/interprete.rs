@@ -7,14 +7,12 @@ pub trait Interpretable {
 
 impl Interpretable for ClienteRedis {
     fn interpretar_mensaje(&mut self, canal: &str, mensaje: &str) {
-        println!("[DEBUG] interpretando mensaje en canal '{}'", canal);
         for k in self.documentos.keys() {
             println!("[DEBUG] Documento registrado: '{}'", k);
         }
         if let Some(msg) = MensajeRecibido::parsear(mensaje, &self.id) {
             match msg {
                 MensajeRecibido::Join { usuario } => {
-                    println!("[DEBUG] Suscribiéndose a documento '{}'", canal);
                     self.suscribirse_a_documento(canal);
                     self.agregar_usuario(canal.to_string(), &usuario);
                 }
@@ -24,7 +22,6 @@ impl Interpretable for ClienteRedis {
                     fin,
                     contenido,
                 } => {
-                    println!("[DEBUG] Suscribiéndose a documento '{}'", canal);
                     self.suscribirse_a_documento(canal);
                     println!(
                         "[DEBUG] EDIT recibido para '{}', reemplazando {}..{} con '{}'",
@@ -39,7 +36,7 @@ impl Interpretable for ClienteRedis {
                     self.suscribirse_a_documento(canal);
 
                     // Reemplazar completamente el contenido (abrir archivo)
-                    self.actualizar_contenido_parcial(canal.to_string(), 0, usize::MAX, &contenido);
+                    self.actualizar_contenido(canal, &contenido);
 
                     // Reemplazar también los usuarios
                     if let Some(doc) = self.documentos.get_mut(canal) {

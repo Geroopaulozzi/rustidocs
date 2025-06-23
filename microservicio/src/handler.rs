@@ -103,7 +103,6 @@ impl Microservicio {
                 let usuarios_csv = usuarios.join(",");
                 let respuesta = format!("STATE|{}|{}", contenido, usuarios_csv);
 
-
                 // Liberamos el lock antes de volver a usar el cliente (buena práctica)
                 drop(cliente);
 
@@ -149,46 +148,45 @@ impl Microservicio {
         });
     }
 
-fn manejar_nuevo_documento(&self, direccion: &str, canal: &str) {
-    eprintln!("========== Entro a MANEJAR NUEVO DOC ================");
-    let cliente_arc = Arc::clone(&self.cliente);
+    fn manejar_nuevo_documento(&self, direccion: &str, canal: &str) {
+        let cliente_arc = Arc::clone(&self.cliente);
 
-    // Paso 1: verificar si ya lo tenemos, crear documento y obtener tx/rx
-    let (tx, rx) = {
-        let mut cliente = match cliente_arc.lock() {
-            Ok(c) => c,
-            Err(_) => {
-                eprintln!("[ERROR] No se pudo lockear el cliente");
+        // Paso 1: verificar si ya lo tenemos, crear documento y obtener tx/rx
+        let (tx, rx) = {
+            let mut cliente = match cliente_arc.lock() {
+                Ok(c) => c,
+                Err(_) => {
+                    eprintln!("[ERROR] No se pudo lockear el cliente");
+                    return;
+                }
+            };
+
+            if cliente.documentos.contains_key(canal) {
+                println!("[DEBUG] Documento '{}' ya existe", canal);
                 return;
             }
+
+            cliente.suscribirse_a_documento(canal);
+
+            // Creamos el canal para escuchar PubSub
+            std::sync::mpsc::channel()
         };
 
-        if cliente.documentos.contains_key(canal) {
-            println!("[DEBUG] Documento '{}' ya existe", canal);
+        // Paso 2: ahora sí, usamos `tx` (solo una vez, sin clonarlo)
+        if !ClienteRedis::suscribirse_a_canal(direccion, canal, tx) {
+            eprintln!("[ERROR] ❌ Falló suscripción al canal '{}'", canal);
             return;
+        } else {
+            println!("[DEBUG] ✅ Suscripto correctamente al canal '{}'", canal);
         }
 
-        cliente.suscribirse_a_documento(canal);
+        // Paso 3: lanzar loop de escucha por documento
+        let micro = Arc::new(Mutex::new(Self {
+            cliente: Arc::clone(&self.cliente),
+        }));
 
-        // Creamos el canal para escuchar PubSub
-        std::sync::mpsc::channel()
-    };
-
-    // Paso 2: ahora sí, usamos `tx` (solo una vez, sin clonarlo)
-    if !ClienteRedis::suscribirse_a_canal(direccion, canal, tx) {
-        eprintln!("[ERROR] ❌ Falló suscripción al canal '{}'", canal);
-        return;
-    } else {
-        println!("[DEBUG] ✅ Suscripto correctamente al canal '{}'", canal);
+        Self::lanzar_loop_documento(micro, canal.to_string(), rx);
     }
-
-    // Paso 3: lanzar loop de escucha por documento
-    let micro = Arc::new(Mutex::new(Self {
-        cliente: Arc::clone(&self.cliente),
-    }));
-
-    Self::lanzar_loop_documento(micro, canal.to_string(), rx);
-}
 
     fn lanzar_loop_documento(
         microservicio: Arc<Mutex<Microservicio>>,
@@ -244,15 +242,8 @@ fn manejar_nuevo_documento(&self, direccion: &str, canal: &str) {
                     }
                 };
 
-                println!("[DEBUG] 🔒 Obteniendo lock del cliente...");
                 let (documentos, nodo_actual_opt) = match cliente_arc.lock() {
-                    Ok(cliente) => {
-                        println!(
-                            "[DEBUG] 📂 Documentos actuales en cliente: {:?}",
-                            cliente.documentos.keys()
-                        );
-                        (cliente.documentos.clone(), cliente.nodo_actual.clone())
-                    }
+                    Ok(cliente) => (cliente.documentos.clone(), cliente.nodo_actual.clone()),
                     Err(e) => {
                         eprintln!(
                             "[ERROR] ❌ No se pudo lockear cliente para persistencia: {}",
@@ -426,7 +417,6 @@ impl Interpretable for Microservicio {
                 contenido,
             } => {
                 if let Ok(mut cliente) = self.cliente.lock() {
-                    println!("[DEBUG] Recibido EDIT de '{}' ", canal);
                     cliente.actualizar_contenido_parcial(
                         canal.to_string(),
                         inicio,
