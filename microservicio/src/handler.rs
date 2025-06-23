@@ -27,7 +27,7 @@ impl Microservicio {
         let canal_control = "canal_control";
 
         println!("[DEBUG] Conectando al nodo '{}'", direccion);
-        if !self.cliente.conectar_a_nodo(direccion).is_ok() {
+        if self.cliente.conectar_a_nodo(direccion).is_err() {
             panic!("No se pudo conectar al nodo");
         }
 

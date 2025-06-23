@@ -5,12 +5,10 @@ use crate::server_logger::{Event, ServerLogger};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::net::IpAddr;
-use std::ptr::read;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
 use std::thread;
 use common::errors::Error::CouldntReadFile;
-use crate::config::NodoConfig;
 use crate::user_db::UserDatabase;
 
 /// Representa un nodo del cluster Redis. Puede actuar como master o réplica.

@@ -102,6 +102,12 @@ impl UserDatabase {
     }
 }
 
+impl Default for UserDatabase{
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
