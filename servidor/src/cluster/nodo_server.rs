@@ -20,9 +20,9 @@ use std::sync::{
     mpsc,
 };
 
-use std::thread;
-use common::errors::Error;
 use crate::user_db::UserDatabase;
+use common::errors::Error;
+use std::thread;
 
 type GlobalPubSubMessage = (String, String);
 
@@ -109,7 +109,6 @@ fn manejar_cliente(
     global_pub_tx: mpsc::Sender<GlobalPubSubMessage>,
     client_id: usize,
 ) {
-   
     let (write_tx, write_rx) = mpsc::channel::<String>();
     let mut my_channels = Vec::new();
     let mut my_patterns = Vec::new();
@@ -129,14 +128,14 @@ fn manejar_cliente(
             }
         }
     });
-    
+
     let user_db = match nodo.lock() {
         Ok(nodo) => nodo.user_db.clone(),
-        Err(poisoned_node) => poisoned_node.into_inner().user_db.clone()
+        Err(poisoned_node) => poisoned_node.into_inner().user_db.clone(),
     };
 
     if handle_handshake(&mut stream, &write_tx, user_db).is_err() {
-        return;                         
+        return;
     }
 
     let mut buffer = Vec::new();
@@ -200,7 +199,7 @@ fn handle_handshake(
     loop {
         // leer hasta tener un Element completo
         let n = match stream.read(&mut tmp) {
-            Ok(0) => return Err(Error::ConnectionClosed),          
+            Ok(0) => return Err(Error::ConnectionClosed),
             Ok(n) => n,
             Err(_) => return Err(Error::ConnectionLost),
         };
@@ -230,7 +229,7 @@ fn handle_handshake(
             } else {
                 let _ = write_tx.send("-ERR bad handshake format\r\n".into());
                 Err(Error::BadHandshakeFormat)
-            }
+            };
         }
     }
 }

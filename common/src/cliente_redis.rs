@@ -1,4 +1,5 @@
 use crate::element::Element;
+use crate::errors::Error;
 use crate::parser::{element_to_string_comando, extraer_mensaje_pubsub, parse_element};
 use crate::serializer::serialize_element;
 use std::collections::{HashMap, HashSet};
@@ -8,7 +9,6 @@ use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::SystemTime;
-use crate::errors::Error;
 
 #[derive(Clone)]
 pub struct ClienteRedis {
@@ -46,10 +46,9 @@ impl ClienteRedis {
         }
     }
 
-    pub fn conectar_a_nodo(&mut self, direccion: &str) -> Result<(),Error> {
+    pub fn conectar_a_nodo(&mut self, direccion: &str) -> Result<(), Error> {
         match TcpStream::connect(direccion) {
             Ok(stream) => {
-                
                 let nodo = ConexionNodo {
                     id: direccion.to_string(),
                     direccion: direccion.to_string(),
@@ -71,20 +70,19 @@ impl ClienteRedis {
             }
         }
     }
-    
+
     pub fn handshake(&mut self) -> Result<(), Error> {
         if let (Some(user), Some(password)) = (self.user.as_ref(), self.password.as_ref()) {
-
-            let handshake_message = Element::RedisString(format!("HELLO AUTH {} {}", user, password));
-            match self.enviar_elemento(&handshake_message){
+            let handshake_message =
+                Element::RedisString(format!("HELLO AUTH {} {}", user, password));
+            match self.enviar_elemento(&handshake_message) {
                 Some(Element::ErrorType(_)) => Err(Error::InvalidCredentials),
                 None => Err(Error::ConnectionLost),
                 _ => Ok(()),
             }
-        }else{
+        } else {
             Err(Error::NotAuthenticated)
         }
-        
     }
 
     pub fn log(&self, mensaje: &str) {

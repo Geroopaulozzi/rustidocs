@@ -69,11 +69,11 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         } else {
             for (id, ip) in masters {
                 if ui.button(format!("Conectar a {}", id)).clicked() {
-                    match state.cliente.conectar_a_nodo(&ip){
+                    match state.cliente.conectar_a_nodo(&ip) {
                         Ok(_) => {
                             state.nodo_conectado = Some(id);
                             state.vista_actual = Vista::Modo;
-                        },
+                        }
                         Err(Error::NotAuthenticated) => {
                             state.login_error = Some(Error::NotAuthenticated.to_string());
                             state.vista_actual = Vista::Login
@@ -82,11 +82,10 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                             state.login_error = Some(Error::InvalidCredentials.to_string());
                             state.vista_actual = Vista::Login
                         }
-                        _ =>{
+                        _ => {
                             ui.label(format!("❌ Error al conectar con {}", ip));
                         }
                     }
-                    
                 }
             }
         }

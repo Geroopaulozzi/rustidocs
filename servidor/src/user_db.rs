@@ -102,7 +102,7 @@ impl UserDatabase {
     }
 }
 
-impl Default for UserDatabase{
+impl Default for UserDatabase {
     fn default() -> Self {
         Self::new()
     }

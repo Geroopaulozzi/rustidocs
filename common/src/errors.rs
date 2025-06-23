@@ -31,7 +31,7 @@ pub enum Error {
     ConnectionLost,
     ConnectionClosed,
     NotAuthenticated,
-    InvalidCredentials
+    InvalidCredentials,
 }
 
 impl std::fmt::Display for Error {

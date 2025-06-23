@@ -2,14 +2,14 @@ use crate::cluster::nodo_info::NodoInfo;
 use crate::infrastructure::Infrastructure;
 use crate::redis_commands::pubsub::PubSubRegistry;
 use crate::server_logger::{Event, ServerLogger};
+use crate::user_db::UserDatabase;
+use common::errors::Error::CouldntReadFile;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::net::IpAddr;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
 use std::thread;
-use common::errors::Error::CouldntReadFile;
-use crate::user_db::UserDatabase;
 
 /// Representa un nodo del cluster Redis. Puede actuar como master o réplica.
 /// Almacena información de estado, réplicas, base de datos, nodos conocidos,
@@ -36,7 +36,7 @@ pub struct Nodo {
 
     /// Canal para enviar eventos de log al `ServerLogger`.
     logger_sender: Sender<Event>,
-    pub user_db: UserDatabase
+    pub user_db: UserDatabase,
 }
 
 impl Nodo {
@@ -64,24 +64,30 @@ impl Nodo {
         let mut logger = ServerLogger::new(log_path.clone(), info_mode);
         let logger_sender = logger.get_sender();
         thread::spawn(move || logger.listen());
-        let mut user_db = match log_path.as_str(){
+        let mut user_db = match log_path.as_str() {
             "None" => UserDatabase::new(),
             _ => {
-                if let  Ok(mut readable_file) = File::open("/tmp/dump_load_user_db"){
-                    match UserDatabase::load(&mut readable_file){
+                if let Ok(mut readable_file) = File::open("/tmp/dump_load_user_db") {
+                    match UserDatabase::load(&mut readable_file) {
                         Ok(db) => db,
-                        Err(e) =>{
-                            _ = logger_sender.send(Event::ErrorEvent(format!("user_db could not be loaded due to: {}", e)));
+                        Err(e) => {
+                            _ = logger_sender.send(Event::ErrorEvent(format!(
+                                "user_db could not be loaded due to: {}",
+                                e
+                            )));
                             UserDatabase::new()
                         }
                     }
-                }else{
-                    _ = logger_sender.send(Event::ErrorEvent(format!("user_db could not be loaded due to: {}", CouldntReadFile)));
+                } else {
+                    _ = logger_sender.send(Event::ErrorEvent(format!(
+                        "user_db could not be loaded due to: {}",
+                        CouldntReadFile
+                    )));
                     UserDatabase::new()
                 }
             }
         };
-        _ = user_db.register_user("camel_case","camel_case");
+        _ = user_db.register_user("camel_case", "camel_case");
         Nodo {
             info: NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
             replicas: Vec::new(),
@@ -90,7 +96,7 @@ impl Nodo {
             votos_recibidos: HashMap::new(),
             pubsub_registry: Arc::new(PubSubRegistry::new()),
             logger_sender,
-            user_db
+            user_db,
         }
     }
 

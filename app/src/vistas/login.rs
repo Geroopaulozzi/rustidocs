@@ -1,4 +1,3 @@
-
 use crate::components::header_nodo::mostrar_encabezado;
 use crate::state::{AppState, Vista};
 use egui::Context;
@@ -10,7 +9,6 @@ pub fn mostrar_login(ctx: &Context, state: &mut AppState) {
         ui.vertical_centered_justified(|ui| {
             ui.heading("🔐 Inicio de sesión");
             ui.add_space(20.0);
-
 
             egui::Grid::new("login_grid")
                 .num_columns(2)
@@ -27,7 +25,6 @@ pub fn mostrar_login(ctx: &Context, state: &mut AppState) {
                 });
 
             ui.add_space(20.0);
-
 
             ui.vertical_centered_justified(|ui| {
                 if ui.button("Iniciar sesión").clicked() {

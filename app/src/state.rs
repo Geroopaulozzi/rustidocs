@@ -9,7 +9,7 @@ pub enum Vista {
     Editor,
     CrearDoc,
     EditorTxt,
-    Login
+    Login,
 }
 
 /// Estado global de la aplicación
