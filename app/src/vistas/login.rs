@@ -1,11 +1,8 @@
-use crate::components::header_nodo::mostrar_encabezado;
 use crate::state::{AppState, Vista};
 use egui::Context;
 
 pub fn mostrar_login(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
-        mostrar_encabezado(ui, state);
-
         ui.vertical_centered_justified(|ui| {
             ui.heading("🔐 Inicio de sesión");
             ui.add_space(20.0);
@@ -34,9 +31,14 @@ pub fn mostrar_login(ctx: &Context, state: &mut AppState) {
                     if usuario.is_empty() || contrasena.is_empty() {
                         state.login_error = Some("Campos vacíos".into());
                     } else {
-                        state.cliente.user = Some(usuario.to_string());
-                        state.cliente.password = Some(contrasena.to_string());
-                        state.vista_actual = Vista::Conexion;
+                        if let Ok(mut cliente) = state.cliente.lock() {
+                            cliente.user = Some(usuario.to_string());
+                            cliente.password = Some(contrasena.to_string());
+                            state.vista_actual = Vista::Editor;
+                        } else {
+                            eprintln!("[ERROR] No se pudo obtener lock del cliente");
+                            state.login_error = Some("Error interno al iniciar sesión".into());
+                        }
                     }
                 }
             });

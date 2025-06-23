@@ -26,15 +26,15 @@ impl Default for AppUI {
         // Conectarse automáticamente al primer nodo master
         if let Some((id, direccion)) = cargar_nodos_master().into_iter().next() {
             if let Ok(mut cliente) = state.cliente.lock() {
-                if cliente.conectar_a_nodo(&direccion) {
+                if cliente.conectar_a_nodo(&direccion).is_ok() {
                     println!(
                         "[INFO] Conectado automáticamente a nodo master: {}",
                         direccion
                     );
                     state.nodo_conectado = Some(id);
-                    state.vista_actual = Vista::Editor; // Arrancar directamente en el menú
+                    state.vista_actual = Vista::Login;
                 } else {
-                    println!("[ERROR]  Falló la conexión a {}", direccion);
+                    println!("[ERROR] Falló la conexión a {}", direccion);
                 }
             }
         } else {

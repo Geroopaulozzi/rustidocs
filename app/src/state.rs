@@ -66,10 +66,8 @@ impl Default for AppState {
     /// - Buffer y campos vacíos.
     fn default() -> Self {
         Self {
-            vista_actual: Vista::Editor,
             cliente: Arc::new(Mutex::new(ClienteRedis::nuevo())),
             vista_actual: Vista::Login,
-            cliente: ClienteRedis::nuevo(),
             nodo_conectado: None,
             input_consola: String::new(),
             modo_pubsub_consola: false,

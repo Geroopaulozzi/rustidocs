@@ -78,10 +78,10 @@ impl ClienteRedis {
         }
     }
 
-    pub fn conectar_a_nodo(&mut self, direccion: &str) -> Result<(), Error> {
-            log_consola: Arc::new(Mutex::new(vec![])),
-        }
-    }
+    // pub fn conectar_a_nodo(&mut self, direccion: &str) -> Result<(), Error> {
+    //         log_consola: Arc::new(Mutex::new(vec![])),
+
+    // }
 
     fn generar_id() -> String {
         let nanos = SystemTime::now()
@@ -109,7 +109,7 @@ impl ClienteRedis {
     ///
     /// # Retorna
     /// `true` si la conexión fue exitosa, `false` si falló.
-    pub fn conectar_a_nodo(&mut self, direccion: &str) -> bool {
+    pub fn conectar_a_nodo(&mut self, direccion: &str) -> Result<(), Error> {
         match TcpStream::connect(direccion) {
             Ok(stream_comandos) => match TcpStream::connect(direccion) {
                 Ok(stream_pubsub) => {
@@ -125,15 +125,15 @@ impl ClienteRedis {
                         .insert(direccion.to_string(), Arc::clone(&arc_nodo));
                     self.nodo_actual = Some(arc_nodo);
 
-                self.log(&format!("Conectando a nodo {}", direccion));
-                self.handshake()
-            
+                    self.log(&format!("Conectando a nodo {}", direccion));
+                    self.handshake()?; // <- Propaga error si ocurre
+
                     self.log(&format!("Conectado a nodo {}", direccion));
-                    true
+                    Ok(())
                 }
                 Err(e) => {
                     self.log(&format!("Error conectando stream_pubsub: {}", e));
-                    false
+                    Err(Error::ConnectionLost)
                 }
             },
             Err(err) => {

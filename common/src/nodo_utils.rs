@@ -1,7 +1,6 @@
-use crate::components::header_nodo::mostrar_encabezado;
-use crate::state::{AppState, Vista};
-use common::errors::Error;
-use egui::Context;
+// use app::state::{AppState, Vista};
+// use crate::errors::Error;
+// use egui::Context;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -57,38 +56,37 @@ pub fn cargar_nodos_master() -> Vec<(String, String)> {
     masters
 }
 
-pub fn mostrar(ctx: &Context, state: &mut AppState) {
-    egui::CentralPanel::default().show(ctx, |ui| {
-        mostrar_encabezado(ui, state);
+// pub fn mostrar(ctx: &Context, state: &mut AppState) {
+//     egui::CentralPanel::default().show(ctx, |ui| {
 
-        ui.heading("Conectar a un nodo master");
+//         ui.heading("Conectar a un nodo master");
 
-        let masters = cargar_nodos_master();
+//         let masters = cargar_nodos_master();
 
-        if masters.is_empty() {
-            ui.label("No se encontraron nodos master disponibles.");
-        } else {
-            for (id, ip) in masters {
-                if ui.button(format!("Conectar a {}", id)).clicked() {
-                    match state.cliente.conectar_a_nodo(&ip) {
-                        Ok(_) => {
-                            state.nodo_conectado = Some(id);
-                            state.vista_actual = Vista::Modo;
-                        }
-                        Err(Error::NotAuthenticated) => {
-                            state.login_error = Some(Error::NotAuthenticated.to_string());
-                            state.vista_actual = Vista::Login
-                        }
-                        Err(Error::InvalidCredentials) => {
-                            state.login_error = Some(Error::InvalidCredentials.to_string());
-                            state.vista_actual = Vista::Login
-                        }
-                        _ => {
-                            ui.label(format!("❌ Error al conectar con {}", ip));
-                        }
-                    }
-                }
-            }
-        }
-    });
-}
+//         if masters.is_empty() {
+//             ui.label("No se encontraron nodos master disponibles.");
+//         } else {
+//             for (id, ip) in masters {
+//                 if ui.button(format!("Conectar a {}", id)).clicked() {
+//                     match state.cliente.conectar_a_nodo(&ip) {
+//                         Ok(_) => {
+//                             state.nodo_conectado = Some(id);
+//                             state.vista_actual = Vista::Modo;
+//                         }
+//                         Err(Error::NotAuthenticated) => {
+//                             state.login_error = Some(Error::NotAuthenticated.to_string());
+//                             state.vista_actual = Vista::Login
+//                         }
+//                         Err(Error::InvalidCredentials) => {
+//                             state.login_error = Some(Error::InvalidCredentials.to_string());
+//                             state.vista_actual = Vista::Login
+//                         }
+//                         _ => {
+//                             ui.label(format!("❌ Error al conectar con {}", ip));
+//                         }
+//                     }
+//                 }
+//             }
+//         }
+//     });
+// }
