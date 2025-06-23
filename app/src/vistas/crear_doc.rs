@@ -68,6 +68,12 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                 }
             }
 
+            ui.add_space(10.0);
+
+            if ui.button("📊 Crear y editar planilla").clicked() {
+                state.vista_actual = Vista::EditorPlanilla;
+            }
+
             boton_volver_al_menu(ui, state);
         });
     });

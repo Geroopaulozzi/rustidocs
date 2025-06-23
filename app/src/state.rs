@@ -11,6 +11,7 @@ pub enum Vista {
     CrearDoc,
     EditorTxt,
     AbrirDoc,
+    EditorPlanilla,
 }
 
 /// Estado global de la aplicación
@@ -29,7 +30,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         Self {
-            vista_actual: Vista::Conexion,
+            vista_actual: Vista::Editor,
             cliente: Arc::new(Mutex::new(ClienteRedis::nuevo())),
             nodo_conectado: None,
             input_consola: String::new(),

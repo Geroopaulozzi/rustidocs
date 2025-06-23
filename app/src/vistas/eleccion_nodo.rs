@@ -1,11 +1,11 @@
-use crate::components::header_nodo::mostrar_encabezado;
+// use crate::components::header_nodo::mostrar_encabezado;
 use crate::state::{AppState, Vista};
 use common::nodo_utils::cargar_nodos_master;
 use egui::Context;
 
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
-        mostrar_encabezado(ui, state);
+        // mostrar_encabezado(ui, state);
 
         ui.heading("Conectar a un nodo master");
 

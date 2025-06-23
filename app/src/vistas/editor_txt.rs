@@ -1,4 +1,4 @@
-use crate::components::header_nodo::mostrar_encabezado;
+// use crate::components::header_nodo::mostrar_encabezado;
 use crate::state::{AppState, Vista};
 use common::interprete::Interpretable;
 use eframe::egui::{self, Context, TextEdit};
@@ -22,7 +22,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
     }
 
     egui::CentralPanel::default().show(ctx, |ui| {
-        mostrar_encabezado(ui, state);
+        // mostrar_encabezado(ui, state);
 
         ui.heading(format!("✏ Editando documento: {}", state.nombre_documento));
 

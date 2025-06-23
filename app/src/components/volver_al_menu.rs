@@ -18,6 +18,6 @@ pub fn boton_volver_al_menu(ui: &mut Ui, state: &mut AppState) {
         }
 
         // Volver a la vista de selección de modo
-        state.vista_actual = Vista::Modo;
+        state.vista_actual = Vista::Editor;
     }
 }
