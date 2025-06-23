@@ -23,6 +23,7 @@ pub struct AppState {
     pub nombre_documento: String,
     pub buffer_edicion: String,
     pub rx_mensajes: Option<std::sync::mpsc::Receiver<(String, String)>>,
+    pub buffer_desactualizado: bool, // <- nuevo campo para forzar actualización del buffer en vista
 }
 
 impl Default for AppState {
@@ -36,6 +37,7 @@ impl Default for AppState {
             nombre_documento: String::new(),
             buffer_edicion: String::new(),
             rx_mensajes: None,
+            buffer_desactualizado: true, // <- se fuerza una sincronización al abrir
         }
     }
 }

@@ -100,7 +100,9 @@ impl Microservicio {
                 };
 
                 let usuarios: Vec<String> = doc.usuarios.iter().cloned().collect();
-                let respuesta = format!("STATE|{}|{:?}", contenido, usuarios);
+                let usuarios_csv = usuarios.join(",");
+                let respuesta = format!("STATE|{}|{}", contenido, usuarios_csv);
+
 
                 // Liberamos el lock antes de volver a usar el cliente (buena práctica)
                 drop(cliente);
