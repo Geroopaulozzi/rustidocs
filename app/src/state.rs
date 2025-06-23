@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex};
 /// Representa la vista actual de la aplicación
 #[derive(Clone, PartialEq)]
 pub enum Vista {
-    Conexion,
-    Modo,
-    Consola,
+    // Conexion,
+    // Modo,
+    // Consola,
     Editor,
     CrearDoc,
     EditorTxt,

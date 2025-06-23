@@ -4,9 +4,9 @@ use common::interprete::Interpretable;
 use common::mensaje::MensajeRecibido;
 use common::nodo_utils::cargar_nodos_master;
 use common::parser::parse_element;
-use std::io::{self, Result};
+// use std::io::{self, Result};
 use std::io::{Read, Write};
-use std::net::TcpStream;
+// use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -36,7 +36,7 @@ impl Microservicio {
             cliente: Arc::clone(&self.cliente),
         }));
 
-        for (id_nodo, direccion) in masters {
+        for (_id_nodo, direccion) in masters {
             let canal = "canal_control";
             println!("[DEBUG] Conectando al nodo '{}'", direccion);
 
@@ -120,12 +120,12 @@ impl Microservicio {
     pub fn lanzar_loop_control(
         _cliente: Arc<Mutex<ClienteRedis>>, // opcional pero lo dejamos por firma
         nodo_id: String,
-        canal: String,
+        _canal: String,
         microservicio: Arc<Mutex<Microservicio>>,
         rx: Receiver<(String, String)>, // el canal que recibe (canal, payload)
     ) {
         thread::spawn(move || {
-            while let Ok((canal_recibido, payload)) = rx.recv() {
+            while let Ok((_canal_recibido, payload)) = rx.recv() {
                 let payload_limpio = payload.trim();
 
                 if let Some(doc_id) = payload_limpio.strip_prefix("NUEVO|") {
@@ -254,7 +254,7 @@ impl Microservicio {
                     }
                 };
 
-                let Some(nodo_actual_arc) = nodo_actual_opt else {
+                let Some(_nodo_actual_arc) = nodo_actual_opt else {
                     eprintln!("[WARN] ⚠️  No hay nodo_actual configurado en el cliente");
                     thread::sleep(std::time::Duration::from_secs(30));
                     continue;
@@ -301,23 +301,23 @@ impl Microservicio {
         });
     }
 
-    fn obtener_stream(cliente: &ClienteRedis, nodo_id: &str) -> Result<TcpStream> {
-        let nodo_arc = cliente
-            .nodos
-            .get(nodo_id)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Nodo no encontrado"))?;
+    // fn obtener_stream(cliente: &ClienteRedis, nodo_id: &str) -> Result<TcpStream> {
+    //     let nodo_arc = cliente
+    //         .nodos
+    //         .get(nodo_id)
+    //         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Nodo no encontrado"))?;
 
-        let nodo = nodo_arc
-            .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "Fallo el lock del nodo"))?;
+    //     let nodo = nodo_arc
+    //         .lock()
+    //         .map_err(|_| io::Error::new(io::ErrorKind::Other, "Fallo el lock del nodo"))?;
 
-        let stream_ref = nodo
-            .stream_pubsub
-            .as_ref()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Stream no conectado"))?;
+    //     let stream_ref = nodo
+    //         .stream_pubsub
+    //         .as_ref()
+    //         .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Stream no conectado"))?;
 
-        stream_ref.try_clone()
-    }
+    //     stream_ref.try_clone()
+    // }
 }
 
 impl Interpretable for Microservicio {
@@ -371,7 +371,7 @@ impl Interpretable for Microservicio {
                     }
 
                     // Obtener el contenido persistido
-                    let mut stream = if let Ok(nodo) = nodo_arc.lock() {
+                    let stream = if let Ok(nodo) = nodo_arc.lock() {
                         nodo.stream_comandos
                             .as_ref()
                             .and_then(|s| s.try_clone().ok())
@@ -417,12 +417,7 @@ impl Interpretable for Microservicio {
                 contenido,
             } => {
                 if let Ok(mut cliente) = self.cliente.lock() {
-                    cliente.actualizar_contenido_parcial(
-                        canal,
-                        inicio,
-                        fin,
-                        &contenido,
-                    );
+                    cliente.actualizar_contenido_parcial(canal, inicio, fin, &contenido);
                 }
             }
             MensajeRecibido::Leave { usuario } => {
@@ -440,7 +435,7 @@ impl Interpretable for Microservicio {
 
                     // Si no quedan usuarios, cerrar el documento
                     if doc.usuarios.is_empty() {
-                        drop(doc);
+                        let _ = doc;
                         cliente.cerrar_documento(canal);
                         println!("[DEBUG] Cerrando documento '{}'", canal);
                     }

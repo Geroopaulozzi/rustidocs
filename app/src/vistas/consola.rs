@@ -8,6 +8,7 @@ use common::parser::parse_input_to_element;
 use eframe::egui::{self, Context};
 use std::sync::Arc;
 
+#[allow(dead_code)]
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
         // Procesar mensajes recibidos por mpsc
@@ -60,7 +61,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                                     if let Element::RedisString(canal) = &elems[1] {
                                         if let Some(direccion) = cliente.obtener_direccion_actual()
                                         {
-                                            let cliente_arc = Arc::clone(&state.cliente);
+                                            let _cliente_arc = Arc::clone(&state.cliente);
                                             let (tx, rx) = std::sync::mpsc::channel();
                                             if ClienteRedis::suscribirse_a_canal(
                                                 &direccion, canal, tx,

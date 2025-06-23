@@ -61,10 +61,8 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                             }
                         }
                     }
-                } else {
-                    if let Ok(cliente) = state.cliente.lock() {
-                        cliente.log("Nombre de archivo no puede estar vacío.");
-                    }
+                } else if let Ok(cliente) = state.cliente.lock() {
+                    cliente.log("Nombre de archivo no puede estar vacío.");
                 }
             }
 

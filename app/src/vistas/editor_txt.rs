@@ -27,9 +27,9 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         ui.heading(format!("✏ Editando documento: {}", state.nombre_documento));
 
         if ui.button("⬅ Salir del documento").clicked() {
-            state.cliente.lock().ok().map(|mut cliente| {
+            if let Ok(mut cliente) = state.cliente.lock() {
                 cliente.desuscribirse_de_todo();
-            });
+            }
             state.rx_mensajes = None;
             state.vista_actual = Vista::Editor;
             return;

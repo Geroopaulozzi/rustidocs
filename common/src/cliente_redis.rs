@@ -165,77 +165,77 @@ impl ClienteRedis {
                     None
                 }
             })
-            .unwrap_or_else(|| "".to_string())
+            .unwrap_or_default()
     }
 
-pub fn actualizar_contenido_parcial(
-    &mut self,
-    canal: &str,
-    inicio: usize,
-    fin: usize,
-    nuevo: &str,
-) {
-    if let Some(doc) = self.documentos.get_mut(canal) {
-        match &mut doc.contenido {
-            Element::RedisString(actual) => {
-                if inicio >= actual.len() {
-                    actual.push_str(nuevo);
-                    println!("[DEBUG] 📌 Append al final del RedisString");
-                } else if inicio <= actual.len() && fin <= actual.len() && inicio <= fin {
-                    actual.replace_range(inicio..fin, nuevo);
-                    println!(
-                        "[DEBUG] ✏ Modificación en RedisString: {}..{} => '{}'",
-                        inicio, fin, nuevo
-                    );
-                } else {
-                    eprintln!(
-                        "[ADVERTENCIA] Rango inválido en RedisString '{}': {}..{}",
-                        canal, inicio, fin
-                    );
-                }
-                doc.ultima_actualizacion = SystemTime::now();
-            }
-
-            Element::List(primary_list) => {
-                // Expandir la lista principal si es necesario
-                if primary_list.len() <= inicio {
-                    primary_list.resize(inicio + 1, Element::List(vec![]));
-                }
-
-                // Asegurar que el elemento en la posición `inicio` sea una lista secundaria
-                if let Element::List(secondary_list) = &mut primary_list[inicio] {
-                    if secondary_list.len() <= fin {
-                        secondary_list.resize(fin + 1, Element::RedisString(String::new()));
+    pub fn actualizar_contenido_parcial(
+        &mut self,
+        canal: &str,
+        inicio: usize,
+        fin: usize,
+        nuevo: &str,
+    ) {
+        if let Some(doc) = self.documentos.get_mut(canal) {
+            match &mut doc.contenido {
+                Element::RedisString(actual) => {
+                    if inicio >= actual.len() {
+                        actual.push_str(nuevo);
+                        println!("[DEBUG] 📌 Append al final del RedisString");
+                    } else if inicio <= actual.len() && fin <= actual.len() && inicio <= fin {
+                        actual.replace_range(inicio..fin, nuevo);
+                        println!(
+                            "[DEBUG] ✏ Modificación en RedisString: {}..{} => '{}'",
+                            inicio, fin, nuevo
+                        );
+                    } else {
+                        eprintln!(
+                            "[ADVERTENCIA] Rango inválido en RedisString '{}': {}..{}",
+                            canal, inicio, fin
+                        );
                     }
-                    secondary_list[fin] = Element::RedisString(nuevo.to_owned());
-                    println!(
-                        "[DEBUG] 🧮 Actualizado List[{}][{}] con '{}'",
-                        inicio, fin, nuevo
-                    );
-                } else {
-                    eprintln!(
-                        "[ADVERTENCIA] Elemento en List[{}] no es una sublista en '{}'",
-                        inicio, canal
-                    );
+                    doc.ultima_actualizacion = SystemTime::now();
                 }
 
-                doc.ultima_actualizacion = SystemTime::now();
-            }
+                Element::List(primary_list) => {
+                    // Expandir la lista principal si es necesario
+                    if primary_list.len() <= inicio {
+                        primary_list.resize(inicio + 1, Element::List(vec![]));
+                    }
 
-            other => {
-                eprintln!(
-                    "[ADVERTENCIA] Tipo de contenido no soportado en '{}': {:?}",
-                    canal, other
-                );
+                    // Asegurar que el elemento en la posición `inicio` sea una lista secundaria
+                    if let Element::List(secondary_list) = &mut primary_list[inicio] {
+                        if secondary_list.len() <= fin {
+                            secondary_list.resize(fin + 1, Element::RedisString(String::new()));
+                        }
+                        secondary_list[fin] = Element::RedisString(nuevo.to_owned());
+                        println!(
+                            "[DEBUG] 🧮 Actualizado List[{}][{}] con '{}'",
+                            inicio, fin, nuevo
+                        );
+                    } else {
+                        eprintln!(
+                            "[ADVERTENCIA] Elemento en List[{}] no es una sublista en '{}'",
+                            inicio, canal
+                        );
+                    }
+
+                    doc.ultima_actualizacion = SystemTime::now();
+                }
+
+                other => {
+                    eprintln!(
+                        "[ADVERTENCIA] Tipo de contenido no soportado en '{}': {:?}",
+                        canal, other
+                    );
+                }
             }
+        } else {
+            eprintln!(
+                "[ADVERTENCIA] No se encontró el documento asociado al canal '{}'",
+                canal
+            );
         }
-    } else {
-        eprintln!(
-            "[ADVERTENCIA] No se encontró el documento asociado al canal '{}'",
-            canal
-        );
     }
-}
 
     pub fn publicar_mensaje(&mut self, canal: &str, mensaje: &str) -> bool {
         let comando = Element::List(vec![
