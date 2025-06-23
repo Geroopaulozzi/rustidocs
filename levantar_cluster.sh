@@ -3,7 +3,9 @@
 BASE_DIR="$(pwd)"
 CONFIG_DIR="$BASE_DIR/nodos"
 BIN_DIR="$BASE_DIR/target/debug"
-
+echo base_dir"$BASE_DIR"
+echo config_dir"$CONFIG_DIR"
+echo bin_dir"$BIN_DIR"
 # Ejecutar nodo en una terminal nueva
 levantar_nodo() {
     local conf="$1"

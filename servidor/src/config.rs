@@ -36,6 +36,7 @@ pub struct NodoConfig {
     pub log_path: String,
 
     pub log_info_mode: bool,
+    pub user_db_path: String,
 }
 
 impl NodoConfig {
@@ -102,6 +103,11 @@ impl NodoConfig {
             .parse()
             .unwrap_or(false);
 
+        let user_db_path = map
+            .get("user_db_path")
+            .map(String::to_string)
+            .unwrap_or_else(|| "None".to_string());
+
         Ok(NodoConfig {
             node_id,
             ip,
@@ -110,6 +116,7 @@ impl NodoConfig {
             es_master,
             log_path,
             log_info_mode,
+            user_db_path,
         })
     }
 }

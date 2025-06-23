@@ -1,4 +1,5 @@
 use crate::element::Element;
+use crate::errors::Error;
 use crate::parser::{element_to_string_comando, extraer_mensaje_pubsub, parse_element};
 use crate::serializer::serialize_element;
 use std::collections::{HashMap, HashSet};
@@ -15,6 +16,8 @@ pub struct ClienteRedis {
     pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,
     pub nodo_actual: Option<Arc<Mutex<ConexionNodo>>>,
     pub log_consola: Arc<Mutex<Vec<String>>>,
+    pub user: Option<String>,
+    pub password: Option<String>,
 }
 
 #[derive(Clone)]
@@ -38,10 +41,12 @@ impl ClienteRedis {
             nodos: HashMap::new(),
             nodo_actual: None,
             log_consola: Arc::new(Mutex::new(Vec::new())),
+            user: Some("camel_case".to_string()),
+            password: Some("camel_case".to_string()),
         }
     }
 
-    pub fn conectar_a_nodo(&mut self, direccion: &str) -> bool {
+    pub fn conectar_a_nodo(&mut self, direccion: &str) -> Result<(), Error> {
         match TcpStream::connect(direccion) {
             Ok(stream) => {
                 let nodo = ConexionNodo {
@@ -56,13 +61,27 @@ impl ClienteRedis {
                     .insert(direccion.to_string(), Arc::clone(&arc_nodo));
                 self.nodo_actual = Some(arc_nodo);
 
-                self.log(&format!("Conectado a nodo {}", direccion));
-                true
+                self.log(&format!("Conectando a nodo {}", direccion));
+                self.handshake()
             }
             Err(err) => {
                 self.log(&format!("Error al conectar a nodo {}: {}", direccion, err));
-                false
+                Err(Error::ConnectionLost)
             }
+        }
+    }
+
+    pub fn handshake(&mut self) -> Result<(), Error> {
+        if let (Some(user), Some(password)) = (self.user.as_ref(), self.password.as_ref()) {
+            let handshake_message =
+                Element::RedisString(format!("HELLO AUTH {} {}", user, password));
+            match self.enviar_elemento(&handshake_message) {
+                Some(Element::ErrorType(_)) => Err(Error::InvalidCredentials),
+                None => Err(Error::ConnectionLost),
+                _ => Ok(()),
+            }
+        } else {
+            Err(Error::NotAuthenticated)
         }
     }
 
@@ -107,7 +126,7 @@ impl ClienteRedis {
                         self.log(&format!("Redirigiendo a nuevo nodo: {}", nuevo_ip_port));
                         // Liberar nodo_bloqueado antes de reconectar
                         drop(nodo_bloqueado);
-                        if self.conectar_a_nodo(nuevo_ip_port) {
+                        if self.conectar_a_nodo(nuevo_ip_port).is_ok() {
                             return self.enviar_elemento(elemento); // Reintentar
                         } else {
                             self.log("Fallo la reconexión al nodo MOVED");
