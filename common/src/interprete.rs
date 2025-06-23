@@ -1,10 +1,31 @@
 use crate::cliente_redis::ClienteRedis;
 use crate::mensaje::MensajeRecibido;
 
+/// Trait que define la capacidad de interpretar un mensaje recibido en un canal Pub/Sub.
+///
+/// Implementaciones de este trait pueden definir cómo reaccionar ante distintos tipos de
+/// mensajes estructurados, como `JOIN`, `EDIT`, `STATE` y `LEAVE`, recibidos desde un canal.
+///
+/// Este trait permite desacoplar el manejo de mensajes del mecanismo de recepción.
 pub trait Interpretable {
+    /// Procesa un mensaje recibido en un canal específico.
+    ///
+    /// # Argumentos
+    /// * `canal` - Nombre del canal donde se recibió el mensaje.
+    /// * `mensaje` - Contenido textual del mensaje.
     fn interpretar_mensaje(&mut self, canal: &str, mensaje: &str);
 }
 
+/// Implementación del trait `Interpretable` para `ClienteRedis`.
+///
+/// Interpreta y maneja mensajes de tipo `MensajeRecibido` según el protocolo definido:
+///
+/// - `JOIN`: suscribe el cliente al documento y registra el usuario.
+/// - `EDIT`: aplica una modificación parcial al contenido del documento.
+/// - `STATE`: reemplaza completamente el contenido y los usuarios del documento.
+/// - `LEAVE`: elimina al usuario de la lista activa.
+///
+/// Si el mensaje no es válido o no puede parsearse, no se toma ninguna acción.
 impl Interpretable for ClienteRedis {
     fn interpretar_mensaje(&mut self, canal: &str, mensaje: &str) {
         for k in self.documentos.keys() {

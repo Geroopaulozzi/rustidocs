@@ -4,6 +4,23 @@ use crate::state::AppState;
 use crate::state::Vista;
 use egui::Context;
 
+/// Muestra la pantalla principal de RustiDocs.
+///
+/// Esta vista actúa como el punto de entrada para el usuario, presentando
+/// opciones para crear un nuevo documento de texto o abrir uno existente.
+///
+/// # Funcionalidades:
+/// - Botón para iniciar la creación de un nuevo documento (`Vista::CrearDoc`).
+/// - Botón para abrir un documento existente (`Vista::AbrirDoc`).
+///
+/// # UI:
+/// - Título de bienvenida.
+/// - Instrucciones para el usuario.
+/// - Separación visual con espacio adicional entre componentes.
+///
+/// # Notas:
+/// Esta vista puede extenderse en el futuro para incluir acceso a planillas
+/// colaborativas u otras funcionalidades del sistema.
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
         // mostrar_encabezado(ui, state);

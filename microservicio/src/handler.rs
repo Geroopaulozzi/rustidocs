@@ -13,8 +13,17 @@ use std::time::Duration;
 
 use std::sync::mpsc::Receiver;
 
+/// Microservicio responsable de:
+/// - Conectarse a nodos master Redis simulados;
+/// - Escuchar el canal `canal_control` para nuevos documentos (`NUEVO|...`);
+/// - Responder a eventos de colaboración (`JOIN`, `EDIT`, `LEAVE`);
+/// - Publicar el estado actual (`STATE|...`) a nuevos editores;
+/// - Persistir periódicamente el contenido en Redis.
+///
+/// Este microservicio implementa la lógica de colaboración para documentos compartidos.
 #[derive(Clone)]
 pub struct Microservicio {
+    /// Cliente Redis con capacidades extendidas (Pub/Sub, manejo de documentos, etc.)
     pub cliente: Arc<Mutex<ClienteRedis>>,
 }
 
@@ -24,7 +33,10 @@ impl Microservicio {
             cliente: Arc::new(Mutex::new(ClienteRedis::nuevo())),
         }
     }
-
+    /// Inicia el microservicio:
+    /// - Se conecta a todos los nodos master.
+    /// - Se suscribe al canal de control.
+    /// - Lanza hilos para manejar nuevos documentos y persistencia.
     pub fn iniciar(&mut self) {
         let masters = cargar_nodos_master();
         if masters.is_empty() {
@@ -77,7 +89,7 @@ impl Microservicio {
                 direccion.clone(),
                 canal.to_string(),
                 Arc::clone(&micro),
-                rx, // ✅ este es el cambio importante
+                rx,
             );
         }
 
@@ -90,6 +102,8 @@ impl Microservicio {
         }
     }
 
+    /// Publica el estado actual del documento (`STATE`) en el canal correspondiente.
+    /// Esto ocurre en respuesta a un `JOIN`.
     fn responder_estado(&self, canal: &str) {
         if let Ok(cliente) = self.cliente.lock() {
             if let Some(doc) = cliente.obtener_estado(canal) {
@@ -116,7 +130,8 @@ impl Microservicio {
             eprintln!("[ERROR] No se pudo lockear el cliente para obtener estado");
         }
     }
-
+    /// Lanza un hilo que escucha el canal de control del nodo.
+    /// Interpreta mensajes como `NUEVO|doc_id`.
     pub fn lanzar_loop_control(
         _cliente: Arc<Mutex<ClienteRedis>>, // opcional pero lo dejamos por firma
         nodo_id: String,
@@ -138,20 +153,23 @@ impl Microservicio {
                     }
                 } else {
                     println!(
-                        "[DEBUG] ❌ Payload no coincide con 'NUEVO|': '{}'",
+                        "[DEBUG] Payload no coincide con 'NUEVO|': '{}'",
                         payload_limpio
                     );
                 }
             }
 
-            println!("[DEBUG] 🛑 Finalizado loop_control del nodo '{}'", nodo_id);
+            println!("[DEBUG]Finalizado loop_control del nodo '{}'", nodo_id);
         });
     }
 
+    /// Maneja un nuevo documento anunciado en `canal_control`:
+    /// - Se suscribe al canal del documento.
+    /// - Crea la entrada en el cliente.
+    /// - Lanza el hilo de escucha del documento.
     fn manejar_nuevo_documento(&self, direccion: &str, canal: &str) {
         let cliente_arc = Arc::clone(&self.cliente);
 
-        // Paso 1: verificar si ya lo tenemos, crear documento y obtener tx/rx
         let (tx, rx) = {
             let mut cliente = match cliente_arc.lock() {
                 Ok(c) => c,
@@ -172,22 +190,21 @@ impl Microservicio {
             std::sync::mpsc::channel()
         };
 
-        // Paso 2: ahora sí, usamos `tx` (solo una vez, sin clonarlo)
         if !ClienteRedis::suscribirse_a_canal(direccion, canal, tx) {
-            eprintln!("[ERROR] ❌ Falló suscripción al canal '{}'", canal);
+            eprintln!("[ERROR] Falló suscripción al canal '{}'", canal);
             return;
         } else {
-            println!("[DEBUG] ✅ Suscripto correctamente al canal '{}'", canal);
+            println!("[DEBUG] Suscripto correctamente al canal '{}'", canal);
         }
 
-        // Paso 3: lanzar loop de escucha por documento
         let micro = Arc::new(Mutex::new(Self {
             cliente: Arc::clone(&self.cliente),
         }));
 
         Self::lanzar_loop_documento(micro, canal.to_string(), rx);
     }
-
+    /// Lanza un hilo que escucha un canal específico del documento.
+    /// Interpreta mensajes `JOIN`, `EDIT`, `LEAVE`.
     fn lanzar_loop_documento(
         microservicio: Arc<Mutex<Microservicio>>,
         canal: String,
@@ -197,13 +214,13 @@ impl Microservicio {
 
         thread::spawn(move || {
             println!(
-                "[DEBUG] 🚀 Lanzado loop de escucha para canal '{}'",
+                "[DEBUG] Lanzado loop de escucha para canal '{}'",
                 canal_clon
             );
 
             while let Ok((canal_rx, mensaje)) = rx.recv() {
                 println!(
-                    "[DEBUG] 📥 Mensaje recibido de canal '{}': {}",
+                    "[DEBUG] Mensaje recibido de canal '{}': {}",
                     canal_rx, mensaje
                 );
 
@@ -211,19 +228,18 @@ impl Microservicio {
                     println!("[DEBUG] 🔧 Interpretando mensaje en canal '{}'", canal_clon);
                     ms.interpretar_mensaje(&canal_clon, &mensaje);
                 } else {
-                    eprintln!(
-                        "[ERROR] ❌ No se pudo lockear microservicio para interpretar mensaje"
-                    );
+                    eprintln!("[ERROR] No se pudo lockear microservicio para interpretar mensaje");
                 }
             }
 
             println!(
-                "[DEBUG] 🛑 Finalizado loop de escucha para canal '{}'",
+                "[DEBUG] Finalizado loop de escucha para canal '{}'",
                 canal_clon
             );
         });
     }
-
+    /// Lanza un hilo que persiste periódicamente todos los documentos activos.
+    /// Guarda contenido tipo RedisString en Redis mediante comandos `SET`.
     fn lanzar_loop_persistencia(micro: Arc<Mutex<Microservicio>>) {
         thread::spawn(move || {
             println!("[DEBUG] 🌀 Lanzando loop de persistencia...");
@@ -234,7 +250,7 @@ impl Microservicio {
                     Ok(c) => c,
                     Err(e) => {
                         eprintln!(
-                            "[ERROR] ❌ No se pudo obtener cliente del microservicio: {}",
+                            "[ERROR] No se pudo obtener cliente del microservicio: {}",
                             e
                         );
                         thread::sleep(std::time::Duration::from_secs(30));
@@ -246,7 +262,7 @@ impl Microservicio {
                     Ok(cliente) => (cliente.documentos.clone(), cliente.nodo_actual.clone()),
                     Err(e) => {
                         eprintln!(
-                            "[ERROR] ❌ No se pudo lockear cliente para persistencia: {}",
+                            "[ERROR] No se pudo lockear cliente para persistencia: {}",
                             e
                         );
                         thread::sleep(std::time::Duration::from_secs(30));
@@ -255,7 +271,7 @@ impl Microservicio {
                 };
 
                 let Some(_nodo_actual_arc) = nodo_actual_opt else {
-                    eprintln!("[WARN] ⚠️  No hay nodo_actual configurado en el cliente");
+                    eprintln!("[WARN]  No hay nodo_actual configurado en el cliente");
                     thread::sleep(std::time::Duration::from_secs(30));
                     continue;
                 };
@@ -263,7 +279,7 @@ impl Microservicio {
                 for (canal, doc) in documentos {
                     if let Element::RedisString(texto) = doc.contenido {
                         println!(
-                            "[DEBUG] 💾 Preparando persistencia para documento '{}': '{}'",
+                            "[DEBUG] Preparando persistencia para documento '{}': '{}'",
                             canal, texto
                         );
 
@@ -284,12 +300,12 @@ impl Microservicio {
                             .and_then(|mut c| c.enviar_elemento(&comando));
 
                         match envio_resultado {
-                            Some(resp) => println!("[DEBUG] ✅ Persistido '{}': {:?}", canal, resp),
-                            None => eprintln!("[ERROR] ❌ No se pudo persistir '{}'", canal),
+                            Some(resp) => println!("[DEBUG] Persistido '{}': {:?}", canal, resp),
+                            None => eprintln!("[ERROR] No se pudo persistir '{}'", canal),
                         }
                     } else {
                         println!(
-                            "[DEBUG] ⏭️ Documento '{}' no es RedisString, se omite persistencia",
+                            "[DEBUG] Documento '{}' no es RedisString, se omite persistencia",
                             canal
                         );
                     }
@@ -300,26 +316,12 @@ impl Microservicio {
             }
         });
     }
-
-    // fn obtener_stream(cliente: &ClienteRedis, nodo_id: &str) -> Result<TcpStream> {
-    //     let nodo_arc = cliente
-    //         .nodos
-    //         .get(nodo_id)
-    //         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Nodo no encontrado"))?;
-
-    //     let nodo = nodo_arc
-    //         .lock()
-    //         .map_err(|_| io::Error::new(io::ErrorKind::Other, "Fallo el lock del nodo"))?;
-
-    //     let stream_ref = nodo
-    //         .stream_pubsub
-    //         .as_ref()
-    //         .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Stream no conectado"))?;
-
-    //     stream_ref.try_clone()
-    // }
 }
-
+/// Interpreta un mensaje recibido de un canal Pub/Sub:
+/// - `JOIN`: Agrega usuario, responde con `STATE`, y sincroniza contenido si es necesario.
+/// - `EDIT`: Aplica los cambios en el buffer local.
+/// - `LEAVE`: Elimina el usuario del documento; si está vacío, lo cierra.
+/// - `STATE`: Ignorado por el microservicio.
 impl Interpretable for Microservicio {
     fn interpretar_mensaje(&mut self, canal: &str, mensaje: &str) {
         let id_local = match self.cliente.lock() {

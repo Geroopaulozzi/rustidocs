@@ -3,6 +3,27 @@ use crate::state::{AppState, Vista};
 use common::interprete::Interpretable;
 use eframe::egui::{self, Context, TextEdit};
 
+/// Muestra la vista de edición de documentos de texto colaborativos.
+///
+/// Esta vista permite a un usuario visualizar y modificar el contenido de un documento
+/// almacenado en Redis y sincronizado en tiempo real con otros usuarios mediante Pub/Sub.
+///
+/// # Funcionalidades:
+/// - Sincroniza el contenido desde Redis si `buffer_desactualizado` es `true`.
+/// - Escucha mensajes por canal (`STATE` y `EDIT`) y los interpreta.
+/// - Detecta cambios locales en el contenido y publica un mensaje `EDIT|inicio:fin|texto|usuario`.
+/// - Permite salir del documento y volver a `Vista::Editor`, limpiando suscripciones.
+///
+/// # Estructura:
+/// - Encabezado con el nombre del documento.
+/// - Botón para salir del documento.
+/// - Área de texto editable con detección de diferencias.
+/// - Lógica de sincronización y recepción de mensajes de otros usuarios.
+///
+/// # Interacción Pub/Sub:
+/// - `STATE`: reemplaza el contenido y la lista de usuarios conectados.
+/// - `EDIT`: aplica una edición parcial (rango) al contenido actual.
+/// - La edición local también se envía como `EDIT` al canal correspondiente.
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     if state.buffer_desactualizado {
         if let Ok(cliente) = state.cliente.lock() {

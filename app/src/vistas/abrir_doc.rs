@@ -5,6 +5,18 @@ use crate::state::{AppState, Vista};
 use common::element::Element;
 use egui::Context;
 
+/// Muestra la vista para abrir un documento de texto o acceder al editor de planillas.
+///
+/// Esta interfaz permite al usuario ingresar el nombre de un documento existente, intentar abrirlo
+/// y suscribirse al canal correspondiente para colaboración en tiempo real. También brinda un acceso
+/// directo al editor de planillas.
+///
+/// # Comportamiento
+/// - Valida que el nombre del documento no esté vacío.
+/// - Intenta obtener el contenido usando el cliente Redis (`GET`).
+/// - Si el documento es texto plano (`RedisString`), lo carga y cambia a `Vista::EditorTxt`.
+/// - En caso de error o contenido inválido, muestra un mensaje.
+/// - Proporciona un botón adicional para acceder directamente a `Vista::EditorPlanilla`.
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
         // mostrar_encabezado(ui, state);

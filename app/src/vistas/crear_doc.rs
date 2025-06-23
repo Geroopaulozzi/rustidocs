@@ -5,7 +5,13 @@ use eframe::egui::{self, Context};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
-
+/// Muestra la vista para crear un nuevo documento de texto o abrir el editor de planillas.
+///
+/// Esta pantalla permite al usuario ingresar un nombre para un nuevo documento de texto,
+/// crearlo en el Redis Cluster (comando `SET`), suscribirse al canal correspondiente,
+/// y notificar al microservicio mediante mensajes `NUEVO|...` y `JOIN|...`.
+///
+/// También ofrece un botón para saltar directamente al editor de planillas, sin necesidad de crear un documento.
 pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
         ui.vertical_centered(|ui| {

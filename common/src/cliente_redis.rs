@@ -9,27 +9,56 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Cliente que interactúa con nodos Redis dentro del cluster simulado.
+///
+/// Permite enviar comandos, publicar y suscribirse a canales Pub/Sub, gestionar documentos
+/// colaborativos y manejar la lógica de conexión con nodos, incluyendo redirección `-MOVED`.
 #[derive(Clone)]
 pub struct ClienteRedis {
+    /// Identificador único del cliente.
     pub id: String,
+
+    /// Documentos abiertos actualmente por el cliente (canal → documento).
     pub documentos: HashMap<String, Documento>,
+
+    /// Nodos conocidos por el cliente (ip:puerto → conexión).
     pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,
+
+    /// Nodo actualmente activo para envío de comandos.
     pub nodo_actual: Option<Arc<Mutex<ConexionNodo>>>,
+
+    /// Historial de mensajes para mostrar en la consola.
     pub log_consola: Arc<Mutex<Vec<String>>>,
 }
 
+/// Representa un documento colaborativo (texto o planilla) gestionado por el cliente.
 #[derive(Clone)]
 pub struct Documento {
+    /// Nombre del documento (canal asociado).
     pub nombre: String,
+
+    /// Contenido del documento (texto o lista anidada).
     pub contenido: Element,
+
+    /// Conjunto de usuarios conectados al documento.
     pub usuarios: HashSet<String>,
+
+    /// Timestamp de la última modificación.
     pub ultima_actualizacion: SystemTime,
 }
 
+/// Representa una conexión TCP a un nodo del cluster Redis.
 pub struct ConexionNodo {
+    /// ID del nodo (ip:puerto).
     pub id: String,
+
+    /// Dirección del nodo (ip:puerto).
     pub direccion: String,
+
+    /// Stream TCP para comandos (GET, SET, etc.).
     pub stream_comandos: Option<TcpStream>,
+
+    /// Stream TCP para Pub/Sub (SUBSCRIBE, PUBLISH, etc.).
     pub stream_pubsub: Option<TcpStream>,
 }
 impl ClienteRedis {
@@ -62,6 +91,14 @@ impl ClienteRedis {
         }
     }
 
+    /// Intenta establecer conexión TCP con un nodo en la dirección dada.
+    /// Conecta dos streams (comandos y pubsub) y los guarda como nodo activo.
+    ///
+    /// # Argumentos
+    /// * `direccion` - Dirección IP:puerto del nodo (por ejemplo `"127.0.0.1:7001"`).
+    ///
+    /// # Retorna
+    /// `true` si la conexión fue exitosa, `false` si falló.
     pub fn conectar_a_nodo(&mut self, direccion: &str) -> bool {
         match TcpStream::connect(direccion) {
             Ok(stream_comandos) => match TcpStream::connect(direccion) {
@@ -99,6 +136,7 @@ impl ClienteRedis {
         }
     }
 
+    /// Envía un comando Redis serializado al nodo actual y espera una respuesta.
     pub fn enviar_elemento(&mut self, elemento: &Element) -> Option<Element> {
         {
             let mut nodo_bloqueado = self.nodo_actual.as_ref()?.lock().ok()?;
@@ -247,6 +285,7 @@ impl ClienteRedis {
         self.enviar_elemento(&comando).is_some()
     }
 
+    /// Se conecta al canal Pub/Sub especificado y lanza un thread para escuchar mensajes.
     pub fn suscribirse_a_canal(
         direccion: &str,
         canal: &str,
@@ -465,66 +504,3 @@ impl Documento {
         matches!(self.contenido, Element::List(_))
     }
 }
-
-// #[test]
-// fn test_nuevo_cliente_esta_vacio() {
-//     let cliente = ClienteRedis::nuevo();
-//     assert!(cliente.documentos.is_empty());
-//     assert!(cliente.nodos.is_empty());
-// }
-
-// #[test]
-// fn test_suscribirse_a_documento_crea_documento() {
-//     let mut cliente = ClienteRedis::nuevo();
-//     let canal = "doc1";
-//     cliente.suscribirse_a_documento(canal);
-
-//     assert!(cliente.documentos.contains_key(canal));
-//     let doc = cliente.documentos.get(canal).unwrap();
-//     assert_eq!(doc.nombre, canal);
-//     assert_eq!(doc.usuarios.len(), 0);
-//     match &doc.contenido {
-//         Element::RedisString(s) => assert!(s.is_empty()),
-//         _ => panic!("Contenido no es RedisString vacío"),
-//     }
-// }
-
-// #[test]
-// fn test_actualizar_contenido_total() {
-//     let mut cliente = ClienteRedis::nuevo();
-//     let canal = "doc1";
-//     cliente.suscribirse_a_documento(canal);
-//     cliente.actualizar_contenido(canal, "hola mundo");
-
-//     let doc = cliente.documentos.get(canal).unwrap();
-//     match &doc.contenido {
-//         Element::RedisString(s) => assert_eq!(s, "hola mundo"),
-//         _ => panic!("Contenido no es RedisString"),
-//     }
-// }
-
-// #[test]
-// fn test_actualizar_contenido_parcial() {
-//     let mut cliente = ClienteRedis::nuevo();
-//     let canal = "doc1";
-//     cliente.suscribirse_a_documento(canal);
-//     cliente.actualizar_contenido(canal, "hola mundo");
-//     cliente.actualizar_contenido_parcial(canal, 5, 10, "Rust");
-
-//     let doc = cliente.documentos.get(canal).unwrap();
-//     match &doc.contenido {
-//         Element::RedisString(s) => assert_eq!(s, "hola Rust"),
-//         _ => panic!("Contenido no es RedisString"),
-//     }
-// }
-
-// #[test]
-// fn test_agregar_usuario() {
-//     let mut cliente = ClienteRedis::nuevo();
-//     let canal = "doc1";
-//     cliente.suscribirse_a_documento(canal);
-//     cliente.agregar_usuario(canal, "user1");
-
-//     let doc = cliente.documentos.get(canal).unwrap();
-//     assert!(doc.usuarios.contains("user1"));
-// }
