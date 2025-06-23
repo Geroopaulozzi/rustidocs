@@ -1,13 +1,33 @@
+//! Módulo `nodo_info`: representa la información esencial sobre un nodo del Redis Cluster.
+//!
+//! `NodoInfo` contiene los metadatos necesarios para la identificación, comunicación,
+//! replicación y estado de un nodo dentro del cluster. Esta estructura se utiliza en
+//! protocolos de descubrimiento, gossip y failover.
+//!
+//! Soporta serialización binaria (`to_bytes`) y deserialización segura (`from_bytes`).
+
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Instant;
 
+/// Estado actual del nodo, usado para control de fallos en el cluster.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Estado {
+    /// Nodo activo y funcional.
     Active,
+    /// Nodo sospechado de estar caído (pre-fail).
     Pfail,
+    /// Nodo confirmado como caído.
     Fail,
 }
 
+/// Información pública de un nodo del cluster.
+///
+/// Esta estructura contiene:
+/// - ID del nodo.
+/// - Dirección IP y puertos de comunicación.
+/// - Rol del nodo (master/replica).
+/// - Slots hash que administra.
+/// - Estado y replicación.
 #[derive(Clone, Debug)]
 pub struct NodoInfo {
     pub id: String,
@@ -24,6 +44,14 @@ pub struct NodoInfo {
 }
 
 impl NodoInfo {
+    /// Crea una nueva instancia de `NodoInfo`.
+    ///
+    /// # Argumentos
+    /// * `id` - Identificador único del nodo.
+    /// * `ip` - Dirección IP del nodo.
+    /// * `puerto_clientes` - Puerto TCP de clientes.
+    /// * `puerto_cluster` - Puerto TCP de comunicación entre nodos.
+    /// * `es_master` - Indica si el nodo es un master.
     pub fn new(
         id: &str,
         ip: IpAddr,
@@ -46,6 +74,15 @@ impl NodoInfo {
         }
     }
 
+    /// Serializa el `NodoInfo` a un vector de bytes.
+    ///
+    /// El formato incluye:
+    /// - ID del nodo (longitud + contenido).
+    /// - IP en formato IPv4 (4 bytes).
+    /// - Puertos de cliente y cluster (2 bytes c/u).
+    /// - Flag de master (1 byte).
+    /// - `master_id` opcional (flag + string).
+    /// - Cantidad de slots y su lista (u32 + lista de u16).
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut buf = Vec::new();
 
@@ -75,7 +112,6 @@ impl NodoInfo {
             }
         }
 
-        // ✅ Serializar slots
         buf.extend((self.slots.len() as u32).to_le_bytes());
         for slot in &self.slots {
             buf.extend(slot.to_le_bytes());
@@ -84,24 +120,65 @@ impl NodoInfo {
         buf
     }
 
+    /// Deserializa un `NodoInfo` desde un slice de bytes.
+    ///
+    /// Devuelve una tupla con la instancia deserializada y la cantidad de bytes utilizados.
+    ///
+    /// # Errores
+    /// Retorna `Err(String)` si el buffer es muy corto o tiene datos inválidos.
     pub fn from_bytes(buf: &[u8]) -> Result<(Self, usize), String> {
         let mut offset = 0;
 
-        if buf.len() < offset + 4 {
-            return Err("Buffer muy corto para len_id".to_string());
+        fn leer_u32(buf: &[u8], offset: &mut usize) -> Result<u32, String> {
+            if buf.len() < *offset + 4 {
+                return Err("Buffer muy corto para leer u32".into());
+            }
+            let val = u32::from_le_bytes(
+                buf[*offset..*offset + 4]
+                    .try_into()
+                    .map_err(|_| "Error convirtiendo u32".to_string())?,
+            );
+            *offset += 4;
+            Ok(val)
         }
-        let len_id = u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap()) as usize;
-        offset += 4;
 
-        if buf.len() < offset + len_id {
-            return Err("Buffer muy corto para id".to_string());
+        fn leer_u16(buf: &[u8], offset: &mut usize) -> Result<u16, String> {
+            if buf.len() < *offset + 2 {
+                return Err("Buffer muy corto para leer u16".into());
+            }
+            let val = u16::from_le_bytes(
+                buf[*offset..*offset + 2]
+                    .try_into()
+                    .map_err(|_| "Error convirtiendo u16".to_string())?,
+            );
+            *offset += 2;
+            Ok(val)
         }
-        let id = String::from_utf8(buf[offset..offset + len_id].to_vec())
-            .map_err(|e| format!("id no es UTF-8 válido: {e}"))?;
-        offset += len_id;
+
+        fn leer_u8(buf: &[u8], offset: &mut usize) -> Result<u8, String> {
+            if buf.len() < *offset + 1 {
+                return Err("Buffer muy corto para leer u8".into());
+            }
+            let val = buf[*offset];
+            *offset += 1;
+            Ok(val)
+        }
+
+        fn leer_string(buf: &[u8], offset: &mut usize) -> Result<String, String> {
+            let len = leer_u32(buf, offset)? as usize;
+            if buf.len() < *offset + len {
+                return Err("Buffer muy corto para leer string".into());
+            }
+            let s = String::from_utf8(buf[*offset..*offset + len].to_vec())
+                .map_err(|e| format!("UTF-8 inválido: {e}"))?;
+            *offset += len;
+            Ok(s)
+        }
+
+        let id = leer_string(buf, &mut offset)?;
 
         if buf.len() < offset + 4 {
-            return Err("Buffer muy corto para IP".to_string());
+            return Err("Buffer muy corto para IP".into());
         }
         let ip = IpAddr::V4(Ipv4Addr::new(
             buf[offset],
@@ -111,63 +188,21 @@ impl NodoInfo {
         ));
         offset += 4;
 
-        if buf.len() < offset + 2 {
-            return Err("Buffer muy corto para puerto_clientes".to_string());
-        }
-        let puerto_clientes = u16::from_le_bytes(buf[offset..offset + 2].try_into().unwrap());
-        offset += 2;
-
-        if buf.len() < offset + 2 {
-            return Err("Buffer muy corto para puerto_cluster".to_string());
-        }
-        let puerto_cluster = u16::from_le_bytes(buf[offset..offset + 2].try_into().unwrap());
-        offset += 2;
-
-        if buf.len() < offset + 1 {
-            return Err("Buffer muy corto para es_master".to_string());
-        }
-        let es_master = buf[offset] != 0;
-        offset += 1;
-
-        if buf.len() < offset + 1 {
-            return Err("Buffer muy corto para tiene_master".to_string());
-        }
-        let tiene_master = buf[offset] != 0;
-        offset += 1;
+        let puerto_clientes = leer_u16(buf, &mut offset)?;
+        let puerto_cluster = leer_u16(buf, &mut offset)?;
+        let es_master = leer_u8(buf, &mut offset)? != 0;
+        let tiene_master = leer_u8(buf, &mut offset)? != 0;
 
         let master_id = if tiene_master {
-            if buf.len() < offset + 4 {
-                return Err("Buffer muy corto para len_m".to_string());
-            }
-            let len_m = u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap()) as usize;
-            offset += 4;
-
-            if buf.len() < offset + len_m {
-                return Err("Buffer muy corto para master_id".to_string());
-            }
-            let m_id = String::from_utf8(buf[offset..offset + len_m].to_vec())
-                .map_err(|e| format!("master_id no es UTF-8 válido: {e}"))?;
-            offset += len_m;
-            Some(m_id)
+            Some(leer_string(buf, &mut offset)?)
         } else {
             None
         };
 
-        // ✅ Deserializar slots
-        if buf.len() < offset + 4 {
-            return Err("Buffer muy corto para cantidad de slots".to_string());
-        }
-        let cant_slots = u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap()) as usize;
-        offset += 4;
-
+        let cant_slots = leer_u32(buf, &mut offset)? as usize;
         let mut slots = Vec::with_capacity(cant_slots);
         for _ in 0..cant_slots {
-            if buf.len() < offset + 2 {
-                return Err("Buffer muy corto para slot individual".to_string());
-            }
-            let slot = u16::from_le_bytes(buf[offset..offset + 2].try_into().unwrap());
-            offset += 2;
-            slots.push(slot);
+            slots.push(leer_u16(buf, &mut offset)?);
         }
 
         Ok((

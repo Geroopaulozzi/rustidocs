@@ -1,3 +1,9 @@
+/// Módulo que implementa el servidor TCP de un nodo del cluster Redis.
+///
+/// Este servidor se encarga de aceptar conexiones entrantes de clientes, manejar
+/// comandos Redis (incluyendo Pub/Sub), e iniciar el mecanismo de backup y restauración
+/// de datos. Además, despacha mensajes publicados en canales globales a todos los
+/// suscriptores registrados.
 use crate::cluster::backup::{iniciar_backup_periodico, restaurar_backup_desde_archivo};
 use crate::cluster::new_command_handler::new_command_handler;
 use crate::cluster::nodo::Nodo;
@@ -13,10 +19,17 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc,
 };
+
+use crate::user_db::UserDatabase;
+use common::errors::Error;
 use std::thread;
 
 type GlobalPubSubMessage = (String, String);
 
+/// Inicia el servidor TCP para aceptar conexiones de clientes en el nodo.
+/// - Restaura backup inicial y lanza el backup periódico.
+/// - Lanza un thread por cada cliente conectado.
+/// - Lanza el dispatcher global para mensajes Pub/Sub.
 pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<PubSubRegistry>) {
     let addr = format!("0.0.0.0:{}", puerto);
     let listener = match TcpListener::bind(&addr) {
@@ -85,6 +98,10 @@ pub fn iniciar_tcp_server(nodo: Arc<Mutex<Nodo>>, puerto: u16, registry: Arc<Pub
     }
 }
 
+/// Maneja la conexión de un cliente Redis.
+/// - Lee comandos RESP desde el stream TCP.
+/// - Determina si se trata de un comando Pub/Sub o regular.
+/// - Ejecuta el comando y envía la respuesta al cliente.
 fn manejar_cliente(
     mut stream: TcpStream,
     nodo: Arc<Mutex<Nodo>>,
@@ -95,8 +112,6 @@ fn manejar_cliente(
     let (write_tx, write_rx) = mpsc::channel::<String>();
     let mut my_channels = Vec::new();
     let mut my_patterns = Vec::new();
-
-    // Clonamos el stream para el thread de escritura, protegemos el unwrap
     let mut writer = match stream.try_clone() {
         Ok(w) => w,
         Err(e) => {
@@ -105,7 +120,7 @@ fn manejar_cliente(
         }
     };
 
-    // Thread escritor
+    // Thread para escribir respuestas al cliente
     thread::spawn(move || {
         for msg in write_rx {
             if writer.write_all(msg.as_bytes()).is_err() {
@@ -113,6 +128,15 @@ fn manejar_cliente(
             }
         }
     });
+
+    let user_db = match nodo.lock() {
+        Ok(nodo) => nodo.user_db.clone(),
+        Err(poisoned_node) => poisoned_node.into_inner().user_db.clone(),
+    };
+
+    if handle_handshake(&mut stream, &write_tx, user_db).is_err() {
+        return;
+    }
 
     let mut buffer = Vec::new();
     let mut tmp = [0u8; 512];
@@ -164,28 +188,54 @@ fn manejar_cliente(
     }
 }
 
-// fn extraer_slot(elem: &Element, nodo: &Arc<Mutex<Nodo>>) -> (String, bool) {
-//     if let Element::List(items) = elem {
-//         if items.len() >= 2 {
-//             if let Element::RedisString(clave) = &items[1] {
-//                 let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
-//                 let nodo_guard = nodo.lock().unwrap();
-//                 return (clave.clone(), nodo_guard.slots.contains(&(slot)));
-//             }
-//         }
-//     }
-//     ("".to_string(), true)
-// }
+fn handle_handshake(
+    stream: &mut TcpStream,
+    write_tx: &mpsc::Sender<String>,
+    user_db: UserDatabase,
+) -> Result<String, Error> {
+    let mut buffer = Vec::<u8>::new();
+    let mut tmp = [0u8; 512];
 
-// fn generar_moved(nodo: &Arc<Mutex<Nodo>>, clave: &str) -> Element {
-//     let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
-//     let nodo_guard = nodo.lock().unwrap();
-//     Element::ErrorType(format!(
-//         "MOVED {} {}:{}",
-//         slot, nodo_guard.info.ip, nodo_guard.info.puerto_clientes
-//     ))
-// }
+    loop {
+        // leer hasta tener un Element completo
+        let n = match stream.read(&mut tmp) {
+            Ok(0) => return Err(Error::ConnectionClosed),
+            Ok(n) => n,
+            Err(_) => return Err(Error::ConnectionLost),
+        };
+        buffer.extend_from_slice(&tmp[..n]);
 
+        if let Ok(Some(elem)) = parse_element(&mut buffer) {
+            return if let Element::RedisString(linea) = elem {
+                let parts: Vec<&str> = linea.split_whitespace().collect();
+                let (user, pass) = match parts.as_slice() {
+                    ["HELLO", "AUTH", u, p] => (u, p),
+                    _ => {
+                        let _ = write_tx.send("-ERR bad handshake format\r\n".into());
+                        return Err(Error::BadHandshakeFormat);
+                    }
+                };
+                let verify_result = user_db.verify_password(user, pass);
+                match user_db.verify_password(user, pass) {
+                    Ok(_) => {
+                        let _ = write_tx.send("+OK\r\n".into());
+                        Ok(user.to_string())
+                    }
+                    Err(_) => {
+                        let _ = write_tx.send("-ERR invalid password\r\n".into());
+                        Err(verify_result.unwrap_err()) //esto en si retorna el valor de "error" dentro de la funcion, pero no es un unwrap, sino que devuelve el commmon::error que es un tipo que generamos nosotros, sirve para manejar el error, por ende, no es un unwrap per se
+                    }
+                }
+            } else {
+                let _ = write_tx.send("-ERR bad handshake format\r\n".into());
+                Err(Error::BadHandshakeFormat)
+            };
+        }
+    }
+}
+
+/// Despacha mensajes publicados globalmente a todos los suscriptores de Pub/Sub.
+/// Este thread se mantiene activo durante toda la vida del servidor TCP.
 fn start_pubsub_dispatcher(registry: Arc<PubSubRegistry>, rx: mpsc::Receiver<GlobalPubSubMessage>) {
     thread::spawn(move || {
         for (channel, message) in rx {
@@ -193,9 +243,3 @@ fn start_pubsub_dispatcher(registry: Arc<PubSubRegistry>, rx: mpsc::Receiver<Glo
         }
     });
 }
-
-// Agrego esto para no integrar logger aun e ir integrando de a poco
-// fn dummy_logger() -> mpsc::Sender<Event> {
-//     let (_tx, _rx) = mpsc::channel();
-//     _tx
-// }
