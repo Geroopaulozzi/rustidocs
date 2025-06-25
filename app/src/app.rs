@@ -1,50 +1,25 @@
 use crate::state::{AppState, Vista};
 use crate::vistas;
-use common::nodo_utils::cargar_nodos_master;
+
 use eframe::egui;
 /// Estructura principal de la aplicación gráfica de RustiDocs.
 ///
 /// Esta estructura implementa el trait `eframe::App`, permitiendo manejar
 /// el ciclo de vida de la aplicación y delegar el control a distintas vistas
 /// según el estado actual (`AppState::vista_actual`).
+#[derive(Default)]
 pub struct AppUI {
     /// Estado global compartido entre las vistas.
     pub state: AppState,
 }
 
-impl Default for AppUI {
-    /// Inicializa la aplicación con el estado por defecto y se conecta automáticamente
-    /// al primer nodo master disponible, si lo hay. Si la conexión es exitosa,
-    /// la vista inicial será `Vista::Editor`.
-    ///
-    /// # Logs:
-    /// - Imprime mensajes informativos si logra conectarse a un nodo.
-    /// - Imprime advertencias si no hay nodos disponibles o falla la conexión.
-    fn default() -> Self {
-        let mut state = AppState::default();
-
-        // Conectarse automáticamente al primer nodo master
-        if let Some((id, direccion)) = cargar_nodos_master().into_iter().next() {
-            if let Ok(mut cliente) = state.cliente.lock() {
-                if cliente.conectar_a_nodo(&direccion) {
-                    println!(
-                        "[INFO] Conectado automáticamente a nodo master: {}",
-                        direccion
-                    );
-                    state.nodo_conectado = Some(id);
-                    state.vista_actual = Vista::Editor; // Arrancar directamente en el menú
-                } else {
-                    println!("[ERROR]  Falló la conexión a {}", direccion);
-                }
-            }
-        } else {
-            println!("[WARN] ⚠ No se encontró ningún nodo master disponible");
-        }
-
-        AppUI { state }
-    }
-}
-
+/// Inicializa la aplicación con el estado por defecto y se conecta automáticamente
+/// al primer nodo master disponible, si lo hay. Si la conexión es exitosa,
+/// la vista inicial será `Vista::Editor`.
+///
+/// # Logs:
+/// - Imprime mensajes informativos si logra conectarse a un nodo.
+/// - Imprime advertencias si no hay nodos disponibles o falla la conexión.
 impl eframe::App for AppUI {
     /// Función principal que se llama en cada frame del ciclo de vida de la GUI.
     ///

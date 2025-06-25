@@ -8,6 +8,7 @@
 //! en la interfaz de usuario.
 
 use common::cliente_redis::ClienteRedis;
+use common::nodo_utils::cargar_nodos_master;
 use std::sync::{Arc, Mutex};
 
 /// Representa la vista actual de la aplicación.
@@ -71,6 +72,33 @@ impl Default for AppState {
             buffer_edicion: String::new(),
             rx_mensajes: None,
             buffer_desactualizado: true, // Se fuerza la sincronización inicial
+        }
+    }
+}
+
+impl AppState {
+    pub fn conectar_automaticamente(&mut self) {
+        // Conectarse automáticamente al primer nodo master
+        if let Some((id, direccion)) = cargar_nodos_master().into_iter().next() {
+            if let Ok(mut cliente) = self.cliente.lock() {
+                match cliente.conectar_a_nodo(&direccion) {
+                    Ok(_) => {
+                        println!(
+                            "[INFO] Conectado automáticamente a nodo master: {}",
+                            direccion
+                        );
+                        self.nodo_conectado = Some(id);
+                        self.vista_actual = Vista::Editor;
+                    }
+                    Err(error) => {
+                        println!("[ERROR] {}", error);
+                    }
+                }
+            } else {
+                println!("[ERROR] could not lock node");
+            }
+        } else {
+            println!("[WARN] ⚠ No se encontró ningún nodo master disponible");
         }
     }
 }

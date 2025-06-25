@@ -260,11 +260,11 @@ fn manejar_ping(
 
         // Procesar nodos conocidos (gossip)
         for otro in known_nodes {
-            if otro.id != my_id {
-                let entry = n.tabla_nodos.entry(otro.id.clone()).or_insert_with(|| {
-                    // println!("[{}] Agrego {} a tabla_nodos por gossip", my_id, otro.id);
-                    otro.clone()
-                });
+            if otro.id != n.info.id {
+                let entry = n
+                    .tabla_nodos
+                    .entry(otro.id.clone())
+                    .or_insert_with(|| otro.clone());
 
                 // Actualizar información básica
                 entry.slots = otro.slots.clone();

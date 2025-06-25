@@ -53,7 +53,7 @@ impl Microservicio {
             println!("[DEBUG] Conectando al nodo '{}'", direccion);
 
             let cliente_ok = if let Ok(mut cliente) = self.cliente.lock() {
-                if cliente.conectar_a_nodo(&direccion) {
+                if cliente.conectar_a_nodo(&direccion).is_ok() {
                     if cliente.nodo_actual.is_none() {
                         if let Some(nodo) = cliente.nodos.get(&direccion) {
                             cliente.nodo_actual = Some(Arc::clone(nodo));

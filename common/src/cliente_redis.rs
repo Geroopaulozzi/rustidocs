@@ -101,19 +101,18 @@ impl ClienteRedis {
     /// `true` si la conexión fue exitosa, `false` si falló.
     pub fn conectar_a_nodo(&mut self, direccion: &str) -> bool {
         match TcpStream::connect(direccion) {
-            Ok(stream_comandos) => match TcpStream::connect(direccion) {
-                Ok(stream_pubsub) => {
-                    let nodo = ConexionNodo {
-                        id: direccion.to_string(),
-                        direccion: direccion.to_string(),
-                        stream_comandos: Some(stream_comandos),
-                        stream_pubsub: Some(stream_pubsub),
-                    };
+            Ok(stream) => {
+                let nodo = ConexionNodo {
+                    id: direccion.to_string(),
+                    direccion: direccion.to_string(),
+                    stream_comandos: Some(stream),
+                    stream_pubsub: None,
+                };
 
-                    let arc_nodo = Arc::new(Mutex::new(nodo));
-                    self.nodos
-                        .insert(direccion.to_string(), Arc::clone(&arc_nodo));
-                    self.nodo_actual = Some(arc_nodo);
+                let arc_nodo = Arc::new(Mutex::new(nodo));
+                self.nodos
+                    .insert(direccion.to_string(), Arc::clone(&arc_nodo));
+                self.nodo_actual = Some(arc_nodo);
 
                     self.log(&format!("Conectado a nodo {}", direccion));
                     true
@@ -172,12 +171,12 @@ impl ClienteRedis {
                         self.log(&format!("Redirigiendo a nuevo nodo: {}", nuevo_ip_port));
                         // Liberar nodo_bloqueado antes de reconectar
                         drop(nodo_bloqueado);
-                        if self.conectar_a_nodo(nuevo_ip_port) {
-                            return self.enviar_elemento(elemento); // Reintentar
+                        return if self.conectar_a_nodo(nuevo_ip_port).is_ok() {
+                            self.enviar_elemento(elemento) // Reintentar
                         } else {
                             self.log("Fallo la reconexión al nodo MOVED");
-                            return None;
-                        }
+                            None
+                        };
                     }
                 }
             }
