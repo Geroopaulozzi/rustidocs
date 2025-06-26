@@ -412,12 +412,7 @@ impl ClienteRedis {
 
         match self.enviar_elemento(&comando) {
             Some(Element::RedisString(contenido)) => {
-                // Suscribirse al canal si el GET fue exitoso
                 self.suscribirse_a_documento(nombre);
-
-                // let nuevo_msg = format!("NUEVO|{}", nombre);
-                // self.publicar_mensaje("canal_control", &nuevo_msg);
-
                 let join_msg = format!("JOIN|{}", self.id);
                 self.publicar_mensaje(nombre, &join_msg);
 
