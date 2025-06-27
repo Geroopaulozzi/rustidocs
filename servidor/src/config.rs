@@ -10,6 +10,9 @@ pub struct NodoConfig {
     pub puerto_clientes: u16,
     pub puerto_cluster: u16,
     pub es_master: bool,
+    pub log_path: String,
+    pub log_info_mode: bool,
+    pub user_db_path: String,
 }
 
 impl NodoConfig {
@@ -57,12 +60,32 @@ impl NodoConfig {
             .parse::<bool>()
             .map_err(|_| "`es_master` inválido (true/false)")?;
 
+        let log_path = map
+            .get("log_path")
+            .ok_or("`log_path` no especificado")?
+            .to_string();
+
+        let log_info_mode = map
+            .get("log_info_mode")
+            .map(String::as_str)
+            .unwrap_or("false")
+            .parse()
+            .unwrap_or(false);
+
+        let user_db_path = map
+            .get("user_db_path")
+            .map(String::to_string)
+            .unwrap_or_else(|| "None".to_string());
+
         Ok(NodoConfig {
             node_id,
             ip,
             puerto_clientes,
             puerto_cluster,
             es_master,
+            log_path,
+            log_info_mode,
+            user_db_path
         })
     }
 }

@@ -8,6 +8,8 @@ use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
+use crate::errors::Error;
+
 
 /// Cliente que interactúa con nodos Redis dentro del cluster simulado.
 ///
@@ -29,6 +31,9 @@ pub struct ClienteRedis {
 
     /// Historial de mensajes para mostrar en la consola.
     pub log_consola: Arc<Mutex<Vec<String>>>,
+
+    pub user: Option<String>,
+    pub password: Option<String>,
 }
 
 /// Representa un documento colaborativo (texto o planilla) gestionado por el cliente.
@@ -124,11 +129,23 @@ impl ClienteRedis {
             },
             Err(err) => {
                 self.log(&format!("Error al conectar a nodo {}: {}", direccion, err));
-                false
+                Err(Error::ConnectionLost)
             }
         }
     }
-
+    pub fn handshake(&mut self) -> Result<(), Error> {
+        if let (Some(user), Some(password)) = (self.user.as_ref(), self.password.as_ref()) {
+            let handshake_message =
+                Element::RedisString(format!("HELLO AUTH {} {}", user, password));
+            match self.enviar_elemento(&handshake_message) {
+                Some(Element::ErrorType(_)) => Err(Error::InvalidCredentials),
+                None => Err(Error::ConnectionLost),
+                _ => Ok(()),
+            }
+        } else {
+            Err(Error::NotAuthenticated)
+        }
+    }
     pub fn log(&self, mensaje: &str) {
         if let Ok(mut log) = self.log_consola.lock() {
             log.push(mensaje.to_string());

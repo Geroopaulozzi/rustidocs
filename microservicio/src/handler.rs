@@ -27,8 +27,11 @@ pub struct Microservicio {
 
 impl Microservicio {
     pub fn nuevo() -> Self {
+        let mut cliente = ClienteRedis::nuevo();
+        cliente.user = Some("camel_case".to_string());
+        cliente.password = Some("camel_case".to_string());
         Self {
-            cliente: Arc::new(Mutex::new(ClienteRedis::nuevo())),
+            cliente: Arc::new(Mutex::new(cliente)),
         }
     }
     /// Inicia el microservicio:

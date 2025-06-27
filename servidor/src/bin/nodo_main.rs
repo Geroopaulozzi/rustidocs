@@ -19,10 +19,18 @@ fn main() {
             config.puerto_cluster,
         ));
 
-    let bus = Arc::new(ClusterBus::nuevo(
-        config.node_id.clone(),
+    let nodo = Arc::new(Mutex::new(Nodo::new(
+        &config.node_id,
+        config.ip,
+        config.puerto_clientes,
         config.puerto_cluster,
-    ));
+        config.es_master,
+        config.log_path,
+        config.log_info_mode,
+    )));
+
+    
 
     run_nodo(nodo, bus);
+}
 }

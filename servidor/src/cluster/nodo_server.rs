@@ -15,6 +15,8 @@ use std::sync::{
     mpsc,
 };
 use std::thread;
+use common::errors::Error;
+use crate::user_db::UserDatabase;
 
 type GlobalPubSubMessage = (String, String);
 
@@ -99,13 +101,11 @@ fn manejar_cliente(
     registry: Arc<PubSubRegistry>,
     global_pub_tx: mpsc::Sender<GlobalPubSubMessage>,
     client_id: usize,
-    bus: Arc<ClusterBus>,
+    bus: Arc<ClusterBus>
 ) {
     let (write_tx, write_rx) = mpsc::channel::<String>();
     let mut my_channels = Vec::new();
     let mut my_patterns = Vec::new();
-
-    // Clonamos el stream para el thread de escritura, protegemos el unwrap
     let mut writer = match stream.try_clone() {
         Ok(w) => w,
         Err(e) => {
@@ -114,7 +114,7 @@ fn manejar_cliente(
         }
     };
 
-    // Thread escritor
+    // Thread para escribir respuestas al cliente
     thread::spawn(move || {
         for msg in write_rx {
             if writer.write_all(msg.as_bytes()).is_err() {
@@ -122,6 +122,15 @@ fn manejar_cliente(
             }
         }
     });
+
+    let user_db = match nodo.lock() {
+        Ok(nodo) => nodo.user_db.clone(),
+        Err(poisoned_node) => poisoned_node.into_inner().user_db.clone(),
+    };
+
+    if handle_handshake(&mut stream, &write_tx, user_db).is_err() {
+        return;
+    }
 
     let mut buffer = Vec::new();
     let mut tmp = [0u8; 512];
@@ -169,6 +178,60 @@ fn manejar_cliente(
                 eprintln!("Error leyendo del stream: {}", e);
                 break;
             }
+        }
+    }
+}
+
+fn handle_handshake(
+    stream: &mut TcpStream,
+    write_tx: &mpsc::Sender<String>,
+    user_db: UserDatabase,
+) -> Result<String, Error> {
+    let mut buffer = Vec::<u8>::new();
+    let mut tmp = [0u8; 512];
+
+    loop {
+        // leer hasta tener un Element completo
+        let n = match stream.read(&mut tmp) {
+            Ok(0) => return Err(Error::ConnectionClosed),
+            Ok(n) => n,
+            Err(_) => return Err(Error::ConnectionLost),
+        };
+        buffer.extend_from_slice(&tmp[..n]);
+
+        if let Ok(Some(elem)) = parse_element(&mut buffer) {
+            return if let Element::RedisString(linea) = elem {
+                let parts: Vec<&str> = linea.split_whitespace().collect();
+                let (user, pass) = match parts.as_slice() {
+                    ["HELLO", "AUTH", u, p] => (u, p),
+                    _ => {
+                        let _ = write_tx.send("-ERR bad handshake format\r\n".into());
+                        return Err(Error::BadHandshakeFormat);
+                    }
+                };
+                let verify_result = user_db.verify_password(user, pass);
+                match user_db.verify_password(user, pass) {
+                    Ok(_) => {
+                        let _ = write_tx.send("+OK\r\n".into());
+                        println!("se registro el usuario {}", user);
+                        println!("se registro el usuario {}", user);
+                        println!("se registro el usuario {}", user);
+                        println!("se registro el usuario {}", user);
+                        println!("se registro el usuario {}", user);
+                        println!("se registro el usuario {}", user);
+                        println!("se registro el usuario {}", user);
+                        println!("se registro el usuario {}", user);
+                        Ok(user.to_string())
+                    }
+                    Err(_) => {
+                        let _ = write_tx.send("-ERR invalid password\r\n".into());
+                        Err(verify_result.unwrap_err()) //esto en si retorna el valor de "error" dentro de la funcion, pero no es un unwrap, sino que devuelve el commmon::error que es un tipo que generamos nosotros, sirve para manejar el error, por ende, no es un unwrap per se
+                    }
+                }
+            } else {
+                let _ = write_tx.send("-ERR bad handshake format\r\n".into());
+                Err(Error::BadHandshakeFormat)
+            };
         }
     }
 }

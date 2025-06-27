@@ -11,7 +11,9 @@ common = {path= "../common"}
 rand = "0.8"
 chrono = "0.4.41"
 log = "0.4.27"
+argon2 = "0.5.3"
 crc16 = "0.4.0"
+rand_core = "0.6.4"
 
 [lib]
 name = "servidor"
