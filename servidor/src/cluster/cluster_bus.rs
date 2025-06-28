@@ -5,6 +5,8 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use crate::cluster::nodo_info::{Estado, NodoInfo};
+
 pub struct ClusterBus {
     pub id: String,
     pub listener: TcpListener,
@@ -122,29 +124,59 @@ impl ClusterBus {
             Err(e) => Err(format!("[{}] Error conectando a {}: {}", self.id, id, e)),
         }
     }
-    
+    fn remover_conexion(&self, id: &str) {
+        if let Ok(mut conexiones) = self.conexiones.lock() {
+            if conexiones.remove(id).is_some() {
+                eprintln!("[ClusterBus] Se removió la conexión con {}", id);
+            }
+        }
+    }
 
-pub fn enviar_a(&self, id_peer: &str, mensaje: &Mensaje) -> Result<(), String> {
-    let conexiones = self.conexiones.lock()
-        .map_err(|e| format!("Error al hacer lock de conexiones: {}", e))?;
-    
-    let stream_arc = conexiones.get(id_peer)
-        .ok_or_else(|| format!("No hay conexión activa con {}", id_peer))?;
-    
-    let mut stream = stream_arc.lock()
-        .map_err(|e| format!("Error al hacer lock del stream para {}: {:?}", id_peer, e))?;
-    
-    let data = mensaje.to_bytes();
-    let len = (data.len() as u32).to_le_bytes();
-    
-    stream.write_all(&len)
-        .map_err(|e| format!("Error al escribir len a {}: {}", id_peer, e))?;
-    
-    stream.write_all(&data)
-        .map_err(|e| format!("Error al escribir mensaje a {}: {}", id_peer, e))?;
-    
-    Ok(())
-}
+    pub fn enviar_a(&self, id_peer: &str, mensaje: &Mensaje) -> Result<(), String> {
+        let conexiones = self.conexiones.lock()
+            .map_err(|e| format!("Error al hacer lock de conexiones: {}", e))?;
+
+        let stream_arc = match conexiones.get(id_peer) {
+            Some(s) => s.clone(), // clonamos para liberar el lock antes
+            None => return Err(format!("No hay conexión activa con {}", id_peer)),
+        };
+        drop(conexiones); // liberamos el lock antes de operar sobre el stream
+
+        let mut stream = stream_arc.lock()
+            .map_err(|e| format!("Error al hacer lock del stream para {}: {:?}", id_peer, e))?;
+
+        let data = mensaje.to_bytes();
+        let len = (data.len() as u32).to_le_bytes();
+
+        // Intentamos escribir el largo
+        if let Err(e) = stream.write_all(&len) {
+            if e.kind() == std::io::ErrorKind::BrokenPipe {
+                self.remover_conexion(id_peer);
+            } else {
+                eprintln!(
+                    "[ClusterBus] Error al escribir len a {}: {} (no removiendo conexión)",
+                    id_peer, e
+                );
+            }
+            return Err(format!("Error al escribir len a {}: {}", id_peer, e));
+        }
+
+        // Intentamos escribir el mensaje
+        if let Err(e) = stream.write_all(&data) {
+            if e.kind() == std::io::ErrorKind::BrokenPipe {
+                self.remover_conexion(id_peer);
+            } else {
+                eprintln!(
+                    "[ClusterBus] Error al escribir mensaje a {}: {} (no removiendo conexión)",
+                    id_peer, e
+                );
+            }
+            return Err(format!("Error al escribir mensaje a {}: {}", id_peer, e));
+        }
+
+        Ok(())
+    }
+
     
     
     pub fn imprimir_conexiones_activas(&self) {
@@ -162,27 +194,43 @@ pub fn enviar_a(&self, id_peer: &str, mensaje: &Mensaje) -> Result<(), String> {
     }
 
     /// Broadcast manual: enviar a todos los conectados excepto al propio.
-    pub fn broadcast(&self, origen_id: &str, mensaje: &Mensaje) {
-        // Clonamos las claves afuera del lock
-        let destinos: Vec<String> = match self.conexiones.lock() {
-            Ok(conexiones) => conexiones
-                .keys()
-                .filter(|k| *k != origen_id)
-                .cloned()
-                .collect(),
+
+
+    /// Broadcast manual: enviar a todos los conectados excepto al propio y a nodos marcados como FAIL por el origen.
+    pub fn broadcast(
+        &self,
+        origen_id: &str,
+        tabla_origen: &HashMap<String, NodoInfo>,
+        mensaje: &Mensaje,
+    ) {
+        let conexiones_guard = match self.conexiones.lock() {
+            Ok(c) => c,
             Err(_) => {
                 eprintln!("[{}] Error al hacer lock de conexiones", self.id);
                 return;
             }
         };
-    
-        // Ya sin el lock: podemos usar enviar_a tranquilamente
+
+        let destinos: Vec<String> = conexiones_guard
+            .keys()
+            .filter(|k| {
+                *k != origen_id
+                    && tabla_origen.get(*k).map_or(false, |info| {
+                    info.estado == Estado::Active && !info.envio_fail
+                })
+            })
+            .cloned()
+            .collect();
+
+        drop(conexiones_guard); // liberamos el lock
+
         for peer_id in destinos {
-            if let Err(e) = self.enviar_a(&peer_id, mensaje){
-                eprintln!("[{}] Error al hacer broadcast con {}", peer_id, e);
+            if let Err(e) = self.enviar_a(&peer_id, mensaje) {
+                eprintln!("[{}] Error al hacer broadcast con {}: {}", self.id, peer_id, e);
             }
         }
     }
-    
-    
+
+
+
 }
