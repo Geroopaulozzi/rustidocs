@@ -32,6 +32,7 @@ impl eframe::App for AppUI {
             Vista::EditorTxt => vistas::editor_txt::mostrar(ctx, &mut self.state),
             Vista::AbrirDoc => vistas::abrir_doc::mostrar(ctx, &mut self.state),
             Vista::EditorPlanilla => vistas::editor_planilla::mostrar(ctx, &mut self.state),
+            Vista::Login => vistas::login::mostrar_login(ctx, &mut self.state),
         }
     }
 }

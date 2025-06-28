@@ -74,6 +74,8 @@ impl ClienteRedis {
             documentos: HashMap::new(),
             nodos: HashMap::new(),
             nodo_actual: None,
+            user: Some("camel_case".to_string()),
+            password: Some("camel_case".to_string()),
             log_consola: Arc::new(Mutex::new(vec![])),
         }
     }

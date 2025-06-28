@@ -21,6 +21,7 @@ pub enum Vista {
     EditorTxt,      // Editor de texto colaborativo
     AbrirDoc,       // Vista para abrir documentos existentes
     EditorPlanilla, // Editor de planillas (matriz 2D)
+    Login,
 }
 
 /// Estado global compartido entre vistas de la aplicación.
@@ -48,6 +49,9 @@ pub struct AppState {
 
     /// Buffer local con el contenido del documento en edición.
     pub buffer_edicion: String,
+    pub username: String,
+    pub password: String,
+    pub login_error: Option<String>,
 
     /// Receptor de mensajes Pub/Sub asociados al documento.
     pub rx_mensajes: Option<std::sync::mpsc::Receiver<(String, String)>>,
@@ -63,13 +67,16 @@ impl Default for AppState {
     /// - Buffer y campos vacíos.
     fn default() -> Self {
         Self {
-            vista_actual: Vista::Editor,
+            vista_actual: Vista::Login,
             cliente: Arc::new(Mutex::new(ClienteRedis::nuevo())),
             nodo_conectado: None,
             input_consola: String::new(),
             modo_pubsub_consola: false,
             nombre_documento: String::new(),
             buffer_edicion: String::new(),
+            username: String::new(),
+            password: String::new(),
+            login_error: None,
             rx_mensajes: None,
             buffer_desactualizado: true, // Se fuerza la sincronización inicial
         }
