@@ -85,7 +85,7 @@ impl NodoConfig {
             es_master,
             log_path,
             log_info_mode,
-            user_db_path
+            user_db_path,
         })
     }
 }

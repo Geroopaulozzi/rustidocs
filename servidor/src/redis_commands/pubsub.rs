@@ -80,32 +80,37 @@ impl PubSubRegistry {
         entry.len() as i32
     }
 
-/// Desuscribe un cliente de un canal.
-pub fn unsubscribe(&self, channel: &str, client_id: usize) -> i32 {
-    println!("[DEBUG] Intentando desuscribir client_id={} del canal '{}'", client_id, channel);
+    /// Desuscribe un cliente de un canal.
+    pub fn unsubscribe(&self, channel: &str, client_id: usize) -> i32 {
+        println!(
+            "[DEBUG] Intentando desuscribir client_id={} del canal '{}'",
+            client_id, channel
+        );
 
-    let lock_result = self.channels.lock();
-    match lock_result {
-        Ok(mut ch) => {
-            if let Some(entry) = ch.get_mut(channel) {
-                let before = entry.len();
-                println!("[DEBUG] Canal '{}' encontrado. Subscripciones antes: {}", channel, before);
-                entry.retain(|(id, _)| *id != client_id);
-                let after = entry.len();
-                println!("[DEBUG] Subscripciones después: {}", after);
-                after as i32
-            } else {
-                println!("[DEBUG] Canal '{}' no encontrado.", channel);
+        let lock_result = self.channels.lock();
+        match lock_result {
+            Ok(mut ch) => {
+                if let Some(entry) = ch.get_mut(channel) {
+                    let before = entry.len();
+                    println!(
+                        "[DEBUG] Canal '{}' encontrado. Subscripciones antes: {}",
+                        channel, before
+                    );
+                    entry.retain(|(id, _)| *id != client_id);
+                    let after = entry.len();
+                    println!("[DEBUG] Subscripciones después: {}", after);
+                    after as i32
+                } else {
+                    println!("[DEBUG] Canal '{}' no encontrado.", channel);
+                    0
+                }
+            }
+            Err(e) => {
+                println!("[ERROR] No se pudo obtener el lock de canales: {:?}", e);
                 0
             }
         }
-        Err(e) => {
-            println!("[ERROR] No se pudo obtener el lock de canales: {:?}", e);
-            0
-        }
     }
-}
-
 
     /// Suscribe un cliente a un patrón.
     pub fn psubscribe(&self, pattern: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
@@ -243,18 +248,25 @@ fn handle_unsubscribe(
             ctx.my_channels.clone()
         } else {
             // Desuscribimos de los canales que se pasen como argumentos
-            items.iter().skip(1).filter_map(|e| {
-                if let Element::RedisString(c) = e {
-                    Some(c.clone())
-                } else {
-                    println!("[WARN] Argumento inválido en UNSUBSCRIBE: {:?}", e);
-                    None
-                }
-            }).collect()
+            items
+                .iter()
+                .skip(1)
+                .filter_map(|e| {
+                    if let Element::RedisString(c) = e {
+                        Some(c.clone())
+                    } else {
+                        println!("[WARN] Argumento inválido en UNSUBSCRIBE: {:?}", e);
+                        None
+                    }
+                })
+                .collect()
         };
 
         for chan in &channels_to_unsubscribe {
-            println!("[DEBUG] Desuscribiendo canal '{}', client_id={}", chan, ctx.client_id);
+            println!(
+                "[DEBUG] Desuscribiendo canal '{}', client_id={}",
+                chan, ctx.client_id
+            );
             let count = ctx.registry.unsubscribe(chan, ctx.client_id);
             ctx.my_channels.retain(|c| c != chan);
             result.push(Element::List(vec![
@@ -269,7 +281,6 @@ fn handle_unsubscribe(
         Element::ErrorType("ERR comando mal formado".into())
     }
 }
-
 
 /// Handler para el comando PSUBSCRIBE.
 fn handle_psubscribe(

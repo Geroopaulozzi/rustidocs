@@ -205,7 +205,10 @@ impl Microservicio {
                 println!("[DEBUG] Suscripto correctamente al canal '{}'", canal);
             }
         } else {
-            eprintln!("[ERROR] No se pudo lockear el cliente para suscribirse al canal '{}'", canal);
+            eprintln!(
+                "[ERROR] No se pudo lockear el cliente para suscribirse al canal '{}'",
+                canal
+            );
             return;
         }
 
@@ -380,7 +383,10 @@ impl Interpretable for Microservicio {
                             return;
                         }
                     } else {
-                        eprintln!("[ERROR] No se pudo lockear el cliente para suscribirse al canal '{}'", canal);
+                        eprintln!(
+                            "[ERROR] No se pudo lockear el cliente para suscribirse al canal '{}'",
+                            canal
+                        );
                         return;
                     }
 
