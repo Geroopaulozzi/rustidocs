@@ -103,7 +103,7 @@ fn buscar_duenio_slot(nodo: &Nodo, slot: u16) -> Option<NodoInfo> {
         .cloned()
 }
 
-fn format_slots(slots: &Vec<u16>) -> String {
+fn format_slots(slots: &[u16]) -> String {
     if slots.is_empty() {
         return "ninguno".to_string();
     }
@@ -170,13 +170,15 @@ pub fn handle_set(
             }   
             //  REPLICACIÓN
             for replica in &nodo.replicas {
-                bus.enviar_a(
+                if let Err(error) = bus.enviar_a(
                     &replica.id,
                     &Mensaje::ReplicaSet {
                         clave: clave.to_string(),
                         valor: valor.clone(),
                     },
-                );
+                ){
+                    eprintln!("[{}] Error al comunicar a las replicas {}", replica.id, error);
+                }
             }
 
             Element::RedisString("OK".into())

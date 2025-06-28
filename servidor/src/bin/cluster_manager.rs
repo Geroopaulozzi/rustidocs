@@ -69,7 +69,9 @@ fn ejecutar_meet(nodos: &Vec<(String, NodoConfig)>) {
                     nodo_b.puerto_cluster,
                     nodo_b.es_master,
                 );
-                bus.enviar_a(id_a, &Mensaje::Meet(info_b));
+                if let Err(error) = bus.enviar_a(id_a, &Mensaje::Meet(info_b.clone())){
+                    eprintln!("error: {} enviando mensaje a: {}", error, info_b.id)
+                }
             }
         }
     }
@@ -124,7 +126,9 @@ fn asignar_slots(masters: &Vec<(&String, &NodoConfig)>) {
         let direccion = format!("{}:{}", cfg.ip, cfg.puerto_cluster);
         let bus = ClusterBus::nuevo("manager".to_string(), 0);
         let _ = bus.conectar_a(id, &direccion);
-        bus.enviar_a(id, &Mensaje::AssignSlots(slots));
+        if let Err(error) = bus.enviar_a(id, &Mensaje::AssignSlots(slots)){
+            eprintln!("error: {} al enviar a: {}", error, id);
+        }
 
         println!("Slots {}..{} asignados a master {}", start, end - 1, id);
     }
@@ -154,26 +158,32 @@ fn asignar_replicas_round_robin(
         let direccion_replica = format!("{}:{}", replica_cfg.ip, replica_cfg.puerto_cluster);
         let bus_r = ClusterBus::nuevo("manager".to_string(), 0);
         let _ = bus_r.conectar_a(replica_id, &direccion_replica);
-        bus_r.enviar_a(
+        if let Err(error) = bus_r.enviar_a(
             replica_id,
             &Mensaje::AssignReplica {
                 replica_id: (*replica_id).clone(),
                 master_id: (*master_id).clone(),
             },
-        );
-        bus_r.enviar_a(replica_id, &Mensaje::AssignSlots(slots.clone()));
+        ){
+            eprintln!("error: {} al enviar a: {}", error, replica_id);
+        }
+        if let Err(error) = bus_r.enviar_a(replica_id, &Mensaje::AssignSlots(slots.clone())){
+            eprintln!("error: {} al enviar a: {}", error, replica_id);
+        }
 
         // Enviar al master también
         let direccion_master = format!("{}:{}", master_cfg.ip, master_cfg.puerto_cluster);
         let bus_m = ClusterBus::nuevo("manager".to_string(), 0);
         let _ = bus_m.conectar_a(master_id, &direccion_master);
-        bus_m.enviar_a(
+        if let Err(error) = bus_m.enviar_a(
             master_id,
             &Mensaje::AssignReplica {
                 replica_id: (*replica_id).clone(),
                 master_id: (*master_id).clone(),
             },
-        );
+        ){
+            eprintln!("error: {} al enviar a: {}", error, master_id);
+        }
 
         println!(
             "Replica {} asignada a master {} con slots {}..{}",

@@ -178,7 +178,9 @@ pub fn enviar_a(&self, id_peer: &str, mensaje: &Mensaje) -> Result<(), String> {
     
         // Ya sin el lock: podemos usar enviar_a tranquilamente
         for peer_id in destinos {
-            self.enviar_a(&peer_id, mensaje);
+            if let Err(e) = self.enviar_a(&peer_id, mensaje){
+                eprintln!("[{}] Error al hacer broadcast con {}", peer_id, e);
+            }
         }
     }
     

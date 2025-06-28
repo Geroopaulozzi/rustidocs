@@ -255,9 +255,7 @@ fn manejar_ping(
 
         let direccion = format!("{}:{}", from.ip, from.puerto_cluster);
         let _ = bus.conectar_a(&from.id, &direccion);
-
-        let my_id = n.info.id.clone();
-
+        
         // Procesar nodos conocidos (gossip)
         for otro in known_nodes {
             if otro.id != n.info.id {
@@ -274,20 +272,22 @@ fn manejar_ping(
 
                 let direccion = format!("{}:{}", otro.ip, otro.puerto_cluster);
                 if let Err(e) = bus.conectar_a(&otro.id, &direccion) {
-                    // println!(
-                    //     "[{}] No se pudo conectar a {} por gossip: {}",
-                    //     my_id, otro.id, e
-                    // );
+                     println!(
+                         "[{}] No se pudo conectar a {} por gossip: {}",
+                         n.info.id, otro.id, e
+                     );
                 }
             }
         }
         // Responder con un PONG
-        bus.enviar_a(
+        if let Err(error) = bus.enviar_a(
             &from.id,
             &Mensaje::Pong {
                 from: n.info.clone(),
             },
-        );
+        ){
+            eprintln!("error: {} al enviar al nodo: {}", error, n.info.id);
+        }
     }
 }
 
@@ -311,10 +311,10 @@ fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo, bus: &ClusterBus) {
             if id != &my_id {
                 let direccion = format!("{}:{}", info.ip, info.puerto_cluster);
                 if let Err(e) = bus.conectar_a(id, &direccion) {
-                    // println!(
-                    //     "[{}] No se pudo conectar a {} desde PONG: {}",
-                    //     my_id, id, e
-                    // );
+                     println!(
+                         "[{}] No se pudo conectar a {} desde PONG: {}",
+                         my_id, id, e
+                    );
                 }
             }
         }
@@ -426,10 +426,10 @@ pub fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
 
     for id_fallido in claves_votadas {
         if let Some(votantes) = nodo.votos_recibidos.get(&id_fallido) {
-            // println!(
-            //     "[{}] VERIFICAR FALLOS Votos actuales sobre {}: {:?}",
-            //     nodo.info.id, id_fallido, votantes
-            // );
+             println!(
+                 "[{}] VERIFICAR FALLOS Votos actuales sobre {}: {:?}",
+                 nodo.info.id, id_fallido, votantes
+             );
         }
 
         chequear_quorum_y_marcar_fail(&mut nodo, &id_fallido, bus);
@@ -477,13 +477,15 @@ fn ejecutar_gossip(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus, ultimo_gossip: &mu
 
             known_subset.push(self_info.clone());
 
-            bus.enviar_a(
+            if let Err(error) = bus.enviar_a(
                 &destino.id,
                 &Mensaje::Ping {
                     from: self_info.clone(),
                     known_nodes: known_subset,
                 },
-            );
+            ){
+                eprintln!("[{}] Error al comunicar al destino {}", destino.id, error);
+            }
         }
     }
 }
@@ -578,7 +580,7 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
 
 
     // 3. Si no soy el ganador, no me promuevo
-    if &n.info.id != &ganador_id {
+    if n.info.id != ganador_id {
         println!(
             "[{}] No me promuevo: otro nodo activo tiene offset {} con ID menor: {}",
             n.info.id, mayor_offset, ganador_id
