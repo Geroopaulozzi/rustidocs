@@ -489,14 +489,19 @@ fn ejecutar_gossip(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus, ultimo_gossip: &mu
     let mut rng = rand::thread_rng();
     if let Some(destino) = conocidos.choose(&mut rng) {
         if let Ok(n) = nodo.lock() {
-            let mut known_subset = n
+            let known_subset = n
                 .tabla_nodos
                 .values()
-                .filter(|info| info.id != n.info.id && info.id != destino.id)
+                .filter(|info| {
+                    info.id != n.info.id
+                        && info.id != destino.id
+                        && info.estado != Estado::Fail
+                })
                 .take(3)
                 .cloned()
                 .collect::<Vec<_>>();
 
+            let mut known_subset = known_subset;
             known_subset.push(self_info.clone());
 
             if let Err(error) = bus.enviar_a(
@@ -505,12 +510,13 @@ fn ejecutar_gossip(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus, ultimo_gossip: &mu
                     from: self_info.clone(),
                     known_nodes: known_subset,
                 },
-            ){
+            ) {
                 eprintln!("[{}] Error al comunicar al destino {}", destino.id, error);
             }
         }
     }
 }
+
 
 
 pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &ClusterBus) {
