@@ -126,7 +126,7 @@ impl ClusterBus {
 
 pub fn enviar_a(&self, id_peer: &str, mensaje: &Mensaje) -> Result<(), String> {
     let conexiones = self.conexiones.lock()
-        .map_err(|_| Error::ConnectionClosed)?;
+        .map_err(|e| format!("Error al hacer lock de conexiones: {}", e))?;
     
     let stream_arc = conexiones.get(id_peer)
         .ok_or_else(|| format!("No hay conexión activa con {}", id_peer))?;
