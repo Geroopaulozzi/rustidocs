@@ -124,42 +124,27 @@ impl ClusterBus {
     }
     
 
-    /// Envía un mensaje a un nodo conocido.
-    pub fn enviar_a(&self, id_peer: &str, mensaje: &Mensaje) {
-        if let Ok(conexiones) = self.conexiones.lock() {
-            if let Some(stream_arc) = conexiones.get(id_peer) {
-                match stream_arc.lock() {
-                    Ok(mut stream) => {
-                        let data = mensaje.to_bytes();
-                        let len = (data.len() as u32).to_le_bytes();
-                        if let Err(e) = stream.write_all(&len) {
-                            // eprintln!(
-                            //     "[{}] Error al escribir len a {}: {}",
-                            //     self.id, id_peer, e
-                            // );
-                            return;
-                        }
-                        if let Err(e) = stream.write_all(&data) {
-                            // eprintln!(
-                            //     "[{}] Error al escribir mensaje a {}: {}",
-                            //     self.id, id_peer, e
-                            // );
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!(
-                            "[{}] Error al hacer lock del stream para {}: {:?}",
-                            self.id, id_peer, e
-                        );
-                    }
-                }
-            } else {
-                eprintln!("[{}] No hay conexión activa con {}", self.id, id_peer);
-            }
-        } else {
-            eprintln!("[{}] Error al hacer lock de conexiones", self.id);
-        }
-    }
+pub fn enviar_a(&self, id_peer: &str, mensaje: &Mensaje) -> Result<(), String> {
+    let conexiones = self.conexiones.lock()
+        .map_err(|_| Error::ConnectionClosed)?;
+    
+    let stream_arc = conexiones.get(id_peer)
+        .ok_or_else(|| format!("No hay conexión activa con {}", id_peer))?;
+    
+    let mut stream = stream_arc.lock()
+        .map_err(|e| format!("Error al hacer lock del stream para {}: {:?}", id_peer, e))?;
+    
+    let data = mensaje.to_bytes();
+    let len = (data.len() as u32).to_le_bytes();
+    
+    stream.write_all(&len)
+        .map_err(|e| format!("Error al escribir len a {}: {}", id_peer, e))?;
+    
+    stream.write_all(&data)
+        .map_err(|e| format!("Error al escribir mensaje a {}: {}", id_peer, e))?;
+    
+    Ok(())
+}
     
     
     pub fn imprimir_conexiones_activas(&self) {
