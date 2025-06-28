@@ -1,15 +1,15 @@
 use crate::cluster::nodo_info::NodoInfo;
 use crate::infrastructure::Infrastructure;
 use crate::redis_commands::pubsub::PubSubRegistry;
+use crate::server_logger::{Event, ServerLogger};
+use crate::user_db::UserDatabase;
+use common::errors::Error::CouldntReadFile;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::net::IpAddr;
-use std::sync::{Arc, RwLock};
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, RwLock};
 use std::thread;
-use common::errors::Error::CouldntReadFile;
-use crate::server_logger::{Event, ServerLogger};
-use crate::user_db::UserDatabase;
 
 #[derive(Clone)]
 pub struct Nodo {
@@ -25,8 +25,6 @@ pub struct Nodo {
 }
 
 impl Nodo {
-    
-
     pub fn new(
         id: &str,
         ip: IpAddr,
@@ -83,15 +81,15 @@ impl Nodo {
     pub fn set_slots(&mut self, slots: Vec<u16>) {
         // Actualiza los slots en info del propio nodo
         self.info.slots = slots.clone();
-    
+
         // ️ Muy importante: también actualizar slots en tabla_nodos[id]
         if let Some(info) = self.tabla_nodos.get_mut(&self.info.id) {
             info.slots = slots;
         } else {
-            self.tabla_nodos.insert(self.info.id.clone(), self.info.clone());
+            self.tabla_nodos
+                .insert(self.info.id.clone(), self.info.clone());
         }
     }
-    
 }
 
 // #[test]

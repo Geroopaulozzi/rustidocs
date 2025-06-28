@@ -70,7 +70,6 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                             }
                         }
                     }
-                    
                     "PUBLISH" | "UNSUBSCRIBE" => {
                         let _ = cliente.enviar_elemento(&elem);
 

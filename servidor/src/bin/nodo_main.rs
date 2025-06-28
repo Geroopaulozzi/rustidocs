@@ -19,18 +19,16 @@ fn main() {
             config.puerto_cluster,
         ));
 
-    let nodo = Arc::new(Mutex::new(Nodo::new(
-        &config.node_id,
-        config.ip,
-        config.puerto_clientes,
-        config.puerto_cluster,
-        config.es_master,
-        config.log_path,
-        config.log_info_mode,
-    )));
+        let nodo = Arc::new(Mutex::new(Nodo::new(
+            &config.node_id,
+            config.ip,
+            config.puerto_clientes,
+            config.puerto_cluster,
+            config.es_master,
+            config.log_path,
+            config.log_info_mode,
+        )));
 
-    
-
-    run_nodo(nodo, bus);
-}
+        run_nodo(nodo, bus);
+    }
 }

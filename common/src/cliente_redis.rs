@@ -1,4 +1,5 @@
 use crate::element::Element;
+use crate::errors::Error;
 use crate::parser::{element_to_string_comando, extraer_mensaje_pubsub, parse_element};
 use crate::serializer::serialize_element;
 use std::collections::{HashMap, HashSet};
@@ -8,8 +9,6 @@ use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
-use crate::errors::Error;
-
 
 /// Cliente que interactúa con nodos Redis dentro del cluster simulado.
 ///
@@ -109,22 +108,34 @@ impl ClienteRedis {
     pub fn conectar_a_nodo(&mut self, direccion: &str) -> Result<(), Error> {
         // 1) Conectar stream de comandos
         let mut stream_comandos = TcpStream::connect(direccion).map_err(|err| {
-            self.log(&format!("Error al conectar stream_comandos a {}: {}", direccion, err));
+            self.log(&format!(
+                "Error al conectar stream_comandos a {}: {}",
+                direccion, err
+            ));
             Error::ConnectionLost
         })?;
 
         // 2) Conectar stream de pubsub
         let mut stream_pubsub = TcpStream::connect(direccion).map_err(|err| {
-            self.log(&format!("Error al conectar stream_pubsub a {}: {}", direccion, err));
+            self.log(&format!(
+                "Error al conectar stream_pubsub a {}: {}",
+                direccion, err
+            ));
             Error::ConnectionLost
         })?;
 
         // 3) Handshake en stream de comandos
-        self.log(&format!("Realizando handshake en stream_comandos a {}", direccion));
+        self.log(&format!(
+            "Realizando handshake en stream_comandos a {}",
+            direccion
+        ));
         self.handshake(&mut stream_comandos)?;
 
         // 4) Handshake en stream de pubsub
-        self.log(&format!("Realizando handshake en stream_pubsub a {}", direccion));
+        self.log(&format!(
+            "Realizando handshake en stream_pubsub a {}",
+            direccion
+        ));
         self.handshake(&mut stream_pubsub)?;
 
         // 5) Crear el nodo con ambos streams
@@ -136,7 +147,8 @@ impl ClienteRedis {
         };
 
         let arc_nodo = Arc::new(Mutex::new(nodo));
-        self.nodos.insert(direccion.to_string(), Arc::clone(&arc_nodo));
+        self.nodos
+            .insert(direccion.to_string(), Arc::clone(&arc_nodo));
         self.nodo_actual = Some(arc_nodo);
 
         self.log(&format!("Conectado y autenticado en nodo {}", direccion));
@@ -168,7 +180,11 @@ impl ClienteRedis {
 
     /// Envía un Element serializado por el stream especificado y espera una respuesta.
     /// Devuelve el Element recibido como respuesta.
-    pub fn enviar_elemento_en_stream(&self, stream: &mut TcpStream, elemento: &Element) -> Option<Element> {
+    pub fn enviar_elemento_en_stream(
+        &self,
+        stream: &mut TcpStream,
+        elemento: &Element,
+    ) -> Option<Element> {
         let data = serialize_element(elemento);
         if stream.write_all(data.as_bytes()).is_err() {
             self.log("Error al enviar el comando en stream personalizado.");
@@ -188,7 +204,10 @@ impl ClienteRedis {
         let respuesta = match parse_element(&mut datos) {
             Ok(elem) => elem,
             Err(e) => {
-                self.log(&format!("Error al parsear respuesta en stream personalizado: {}", e));
+                self.log(&format!(
+                    "Error al parsear respuesta en stream personalizado: {}",
+                    e
+                ));
                 return None;
             }
         };
@@ -468,7 +487,10 @@ impl ClienteRedis {
 
         match self.enviar_elemento_en_stream(stream, &comando) {
             Some(resp) => {
-                self.log(&format!("UNSUBSCRIBE enviado para '{}', respuesta: {:?}", canal, resp));
+                self.log(&format!(
+                    "UNSUBSCRIBE enviado para '{}', respuesta: {:?}",
+                    canal, resp
+                ));
             }
             None => {
                 eprintln!("[ERROR] No se pudo enviar UNSUBSCRIBE para '{}'", canal);
@@ -476,58 +498,56 @@ impl ClienteRedis {
         }
     }
 
+    pub fn desuscribirse_de_todo(&mut self) {
+        let nodo_arc = match &self.nodo_actual {
+            Some(nodo) => nodo,
+            None => {
+                self.log("No hay nodo_actual configurado al desuscribirse de todos");
+                return;
+            }
+        };
 
-pub fn desuscribirse_de_todo(&mut self) {
-    let nodo_arc = match &self.nodo_actual {
-        Some(nodo) => nodo,
-        None => {
-            self.log("No hay nodo_actual configurado al desuscribirse de todos");
-            return;
-        }
-    };
+        let mut nodo = match nodo_arc.lock() {
+            Ok(lock) => lock,
+            Err(_) => {
+                self.log("No se pudo lockear nodo_actual");
+                return;
+            }
+        };
 
-    let mut nodo = match nodo_arc.lock() {
-        Ok(lock) => lock,
-        Err(_) => {
-            self.log("No se pudo lockear nodo_actual");
-            return;
-        }
-    };
+        let stream = match nodo.stream_pubsub.as_mut() {
+            Some(s) => s,
+            None => {
+                self.log("No hay stream_pubsub disponible");
+                return;
+            }
+        };
 
-    let stream = match nodo.stream_pubsub.as_mut() {
-        Some(s) => s,
-        None => {
-            self.log("No hay stream_pubsub disponible");
-            return;
-        }
-    };
+        // Enviar UNSUBSCRIBE sin argumentos (todos) usando Element + enviar_elemento_en_stream
+        let comando = Element::List(vec![Element::RedisString("UNSUBSCRIBE".into())]);
 
-    // Enviar UNSUBSCRIBE sin argumentos (todos) usando Element + enviar_elemento_en_stream
-    let comando = Element::List(vec![Element::RedisString("UNSUBSCRIBE".into())]);
-
-    match self.enviar_elemento_en_stream(stream, &comando) {
-        Some(Element::List(respuestas)) => {
-            self.log("Enviado UNSUBSCRIBE a todos los canales.");
-            for respuesta in respuestas {
-                if let Element::List(partes) = respuesta {
-                    if partes.len() >= 2 {
-                        if let Element::RedisString(canal) = &partes[1] {
-                            self.documentos.remove(canal);
-                            self.log(&format!(" Desuscripto del canal '{}'", canal));
+        match self.enviar_elemento_en_stream(stream, &comando) {
+            Some(Element::List(respuestas)) => {
+                self.log("Enviado UNSUBSCRIBE a todos los canales.");
+                for respuesta in respuestas {
+                    if let Element::List(partes) = respuesta {
+                        if partes.len() >= 2 {
+                            if let Element::RedisString(canal) = &partes[1] {
+                                self.documentos.remove(canal);
+                                self.log(&format!(" Desuscripto del canal '{}'", canal));
+                            }
                         }
                     }
                 }
             }
-        }
-        Some(resp) => {
-            self.log(&format!("Respuesta inesperada de UNSUBSCRIBE: {:?}", resp));
-        }
-        None => {
-            self.log("Error al enviar UNSUBSCRIBE a todos los canales.");
+            Some(resp) => {
+                self.log(&format!("Respuesta inesperada de UNSUBSCRIBE: {:?}", resp));
+            }
+            None => {
+                self.log("Error al enviar UNSUBSCRIBE a todos los canales.");
+            }
         }
     }
-}
-
 
     pub fn abrir_documento(&mut self, nombre: &str) -> Result<Option<Element>, String> {
         let comando = Element::List(vec![

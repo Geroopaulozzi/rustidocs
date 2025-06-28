@@ -5,7 +5,11 @@ use crate::cluster::nodo_info::{Estado, NodoInfo};
 use common::element::Element;
 use std::sync::{Arc, Mutex};
 
-pub fn new_command_handler(mensaje: &Element, nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) -> Element {
+pub fn new_command_handler(
+    mensaje: &Element,
+    nodo: &Arc<Mutex<Nodo>>,
+    bus: &ClusterBus,
+) -> Element {
     let args = match mensaje {
         Element::List(elems) if !elems.is_empty() => elems,
         _ => return Element::ErrorType("ERR comando mal formado".into()),
@@ -147,7 +151,6 @@ fn cluster_nodes(nodo: &Arc<Mutex<Nodo>>) -> Element {
     Element::List(resultado)
 }
 
-
 pub fn handle_set(
     nodo: &mut Nodo,
     clave: &str,
@@ -164,10 +167,14 @@ pub fn handle_set(
         Ok(mut db) => {
             db.insert(clave.to_string(), Element::RedisString(valor.clone()));
 
-            println!("[{}] Replicando SET a {} réplicas", nodo.info.id, nodo.replicas.len());
+            println!(
+                "[{}] Replicando SET a {} réplicas",
+                nodo.info.id,
+                nodo.replicas.len()
+            );
             for r in &nodo.replicas {
                 println!("[{}] Réplica destino: {}", nodo.info.id, r.id);
-            }   
+            }
             //  REPLICACIÓN
             for replica in &nodo.replicas {
                 if let Err(error) = bus.enviar_a(
@@ -176,8 +183,11 @@ pub fn handle_set(
                         clave: clave.to_string(),
                         valor: valor.clone(),
                     },
-                ){
-                    eprintln!("[{}] Error al comunicar a las replicas {}", replica.id, error);
+                ) {
+                    eprintln!(
+                        "[{}] Error al comunicar a las replicas {}",
+                        replica.id, error
+                    );
                 }
             }
 

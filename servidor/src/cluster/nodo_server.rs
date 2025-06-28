@@ -7,6 +7,8 @@ use common::element::Element;
 use common::parser::parse_element;
 use common::serializer::serialize_element;
 
+use crate::user_db::UserDatabase;
+use common::errors::Error;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{
@@ -15,8 +17,6 @@ use std::sync::{
     mpsc,
 };
 use std::thread;
-use common::errors::Error;
-use crate::user_db::UserDatabase;
 
 type GlobalPubSubMessage = (String, String);
 
@@ -88,7 +88,6 @@ pub fn iniciar_tcp_server(
                         bus_clonado,
                     );
                 });
-                
             }
             Err(e) => eprintln!("Error aceptando conexión: {}", e),
         }
@@ -101,7 +100,7 @@ fn manejar_cliente(
     registry: Arc<PubSubRegistry>,
     global_pub_tx: mpsc::Sender<GlobalPubSubMessage>,
     client_id: usize,
-    bus: Arc<ClusterBus>
+    bus: Arc<ClusterBus>,
 ) {
     let (write_tx, write_rx) = mpsc::channel::<String>();
     let mut my_channels = Vec::new();
