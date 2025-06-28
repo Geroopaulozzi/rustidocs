@@ -6,3 +6,5 @@ pub mod mensaje;
 pub mod nodo_utils;
 pub mod parser;
 pub mod serializer;
+pub mod conexion_nodo;
+pub mod documento;

@@ -46,14 +46,26 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
 
         ui.heading(format!("✏ Editando documento: {}", state.nombre_documento));
 
-        if ui.button("⬅ Salir del documento").clicked() {
-            if let Ok(mut cliente) = state.cliente.lock() {
-                cliente.desuscribirse_de_todo();
+    if ui.button("⬅ Salir del documento").clicked() {
+        // Cortá el receiver para que el hilo de escucha salga (opcional, pero mejor)
+        state.rx_mensajes = None;
+
+        // Cerrá el stream_pubsub ANTES de desuscribirse para que el hilo termine solo
+        if let Ok(mut cliente) = state.cliente.lock() {
+            if let Some(nodo) = &cliente.nodo_actual {
+                if let Ok(mut nodo_lock) = nodo.lock() {
+                    nodo_lock.stream_pubsub = None; // esto cierra el socket y hace que el hilo de lectura salga
+                }
             }
-            state.rx_mensajes = None;
-            state.vista_actual = Vista::Editor;
-            return;
+
+            // Ahora hacé la limpieza
+            cliente.desuscribirse_de_canal(&state.nombre_documento);
         }
+
+        state.vista_actual = Vista::Editor;
+        return;
+    }
+
 
         ui.separator();
         ui.label("Contenido:");
