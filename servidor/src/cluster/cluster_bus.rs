@@ -48,17 +48,11 @@ impl ClusterBus {
                             match Mensaje::from_bytes(&data) {
                                 Ok(mensaje) => {
                                     match &mensaje {
-                                        Mensaje::VoteFail { voter_id, target_id } => {
-                                            // println!(
-                                            //     "[ClusterBus] {} recibió VOTE_FAIL: {} → {}",
-                                            //     self_id_clon, voter_id, target_id
-                                            // );
+                                        Mensaje::VoteFail { .. } => {
                                         }
-                                        Mensaje::Ping { from, .. } => {
-                                            // println!("[ClusterBus] {} recibió PING de {}", self_id_clon, from.id);
+                                        Mensaje::Ping { .. } => {
                                         }
-                                        Mensaje::Pong { from } => {
-                                            // println!("[ClusterBus]  {} recibió PONG de {}", self_id_clon, from.id);
+                                        Mensaje::Pong { .. } => {
                                         }
                                         Mensaje::Fail { id_nodo_fallido } => {
                                             println!(
@@ -66,39 +60,21 @@ impl ClusterBus {
                                                 self_id_clon, id_nodo_fallido
                                             );
                                         }
-                                        Mensaje::Meet(info) => {
-                                            // println!("[ClusterBus]  {} recibió MEET de {}", self_id_clon, info.id);
+                                        Mensaje::Meet(..) => {
                                         }
-                                        Mensaje::AssignSlots(slots) => {
-                                            // println!(
-                                            //     "[ClusterBus]  {} recibió ASSIGN_SLOTS ({} slots)",
-                                            //     self_id_clon,
-                                            //     slots.len()
-                                            // );
+                                        Mensaje::AssignSlots(..) => {
                                         }
-                                        Mensaje::AssignReplica {
-                                            replica_id,
-                                            master_id,
-                                        } => {
-                                            // println!(
-                                            //     "[ClusterBus]  {} recibió ASSIGN_REPLICA: {} → {}",
-                                            //     self_id_clon, replica_id, master_id
-                                            // );
+                                        Mensaje::AssignReplica { .. } => {
                                         }
-                                        Mensaje::FailoverPromote { from, reemplaza_a} => {
+                                        Mensaje::FailoverPromote { from, .. } => {
                                             println!(
                                                 "[ClusterBus] {} recibió PROMOTE de {}",
                                                 self_id_clon, from.id
                                             );
                                         }
-                                        Mensaje::ReplicaSet { clave, valor } => {
-                                            // println!(
-                                            //     "[ClusterBus]  {} recibió REPLICA_SET: {} = {}",
-                                            //     self_id_clon, clave, valor
-                                            // );
+                                        Mensaje::ReplicaSet { .. } => {
                                         }
                                     }
-                            
                                     manejador_clon(mensaje);
                                 }
                                 Err(err) => {
@@ -154,9 +130,6 @@ impl ClusterBus {
             if let Some(stream_arc) = conexiones.get(id_peer) {
                 match stream_arc.lock() {
                     Ok(mut stream) => {
-                        // println!(
-                        //     "hasta aca llego"
-                        // );
                         let data = mensaje.to_bytes();
                         let len = (data.len() as u32).to_le_bytes();
                         if let Err(e) = stream.write_all(&len) {

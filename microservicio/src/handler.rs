@@ -174,7 +174,7 @@ impl Microservicio {
     /// - Se suscribe al canal del documento.
     /// - Crea la entrada en el cliente.
     /// - Lanza el hilo de escucha del documento.
-    fn manejar_nuevo_documento(&self, direccion: &str, canal: &str) {
+    fn manejar_nuevo_documento(&self, _direccion: &str, canal: &str) {
         let cliente_arc = Arc::clone(&self.cliente);
 
         let (tx, rx) = {
@@ -374,11 +374,6 @@ impl Interpretable for Microservicio {
 
                     // Suscribirse al canal
                     let (tx, _) = std::sync::mpsc::channel();
-                    let direccion = nodo_arc
-                        .lock()
-                        .ok()
-                        .map(|n| n.direccion.clone())
-                        .unwrap_or_default();
                     if let Ok(mut cliente) = self.cliente.lock() {
                         if !cliente.suscribirse_a_canal(canal, tx) {
                             eprintln!("[ERROR] No se pudo suscribir al canal '{}'", canal);
