@@ -34,39 +34,38 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                         Element::RedisString("".into()),
                     ]);
 
-                    if let Ok(mut cliente) = state.cliente.lock() {
-                        if let Some(respuesta) = cliente.enviar_elemento(&comando) {
-                            if matches!(respuesta, Element::RedisString(_)) {
-                                if let Some(direccion) = cliente.obtener_direccion_actual() {
-                                    let (tx, rx) = mpsc::channel(); // canal nuevo
-                                    if ClienteRedis::suscribirse_a_canal(&direccion, &nombre, tx) {
-                                        cliente.suscribirse_a_documento(&nombre);
-                                        state.rx_mensajes = Some(rx); // guardamos receiver
+                if let Ok(mut cliente) = state.cliente.lock() {
+                    if let Some(respuesta) = cliente.enviar_elemento(&comando) {
+                        if matches!(respuesta, Element::RedisString(_)) {
+                            if let Some(_direccion) = cliente.obtener_direccion_actual() {
+                                let (tx, rx) = mpsc::channel(); // canal nuevo
+                                if cliente.suscribirse_a_canal(&nombre, tx) {
+                                    cliente.suscribirse_a_documento(&nombre);
+                                    state.rx_mensajes = Some(rx); // guardamos receiver
 
-                                        let nuevo_msg = format!("NUEVO|{}", nombre);
-                                        let _ =
-                                            cliente.publicar_mensaje("canal_control", &nuevo_msg);
+                                    let nuevo_msg = format!("NUEVO|{}", nombre);
+                                    let _ = cliente.publicar_mensaje("canal_control", &nuevo_msg);
 
-                                        // TEMPORAL - esperar a que el microservicio se suscriba
-                                        thread::sleep(Duration::from_millis(100));
-                                        // Publicamos JOIN
-                                        let join_msg = format!("JOIN|{}", cliente.id);
-                                        let _ = cliente.publicar_mensaje(&nombre, &join_msg);
+                                    // TEMPORAL - esperar a que el microservicio se suscriba
+                                    thread::sleep(Duration::from_millis(100));
+                                    // Publicamos JOIN
+                                    let join_msg = format!("JOIN|{}", cliente.id);
+                                    let _ = cliente.publicar_mensaje(&nombre, &join_msg);
 
-                                        drop(cliente);
-                                        state.buffer_edicion.clear();
-                                        state.vista_actual = Vista::EditorTxt;
-                                    } else {
-                                        cliente.log("Falló la suscripción al canal.");
-                                    }
+                                    drop(cliente);
+                                    state.buffer_edicion.clear();
+                                    state.vista_actual = Vista::EditorTxt;
                                 } else {
-                                    cliente.log("No hay nodo conectado.");
+                                    cliente.log("Falló la suscripción al canal.");
                                 }
                             } else {
-                                cliente.log("Error al crear el documento.");
+                                cliente.log("No hay nodo conectado.");
                             }
+                        } else {
+                            cliente.log("Error al crear el documento.");
                         }
                     }
+                }
                 } else if let Ok(cliente) = state.cliente.lock() {
                     cliente.log("Nombre de archivo no puede estar vacío.");
                 }

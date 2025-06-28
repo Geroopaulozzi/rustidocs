@@ -39,17 +39,14 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             }
 
             // Intentar abrir el documento usando el cliente
-            let cliente_lock = state.cliente.lock();
-            if let Ok(mut cliente) = cliente_lock {
+            if let Ok(mut cliente) = state.cliente.lock() {
                 match cliente.abrir_documento(nombre) {
                     Ok(Some(contenido)) => {
                         println!("[INFO] Documento '{}' cargado correctamente.", nombre);
 
-                        if let Some(direccion) = cliente.obtener_direccion_actual() {
+                        if let Some(_direccion) = cliente.obtener_direccion_actual() {
                             let (tx, rx) = std::sync::mpsc::channel();
-                            if common::cliente_redis::ClienteRedis::suscribirse_a_canal(
-                                &direccion, nombre, tx,
-                            ) {
+                            if cliente.suscribirse_a_canal(nombre, tx) {
                                 state.rx_mensajes = Some(rx);
                                 // println!("[DEBUG] ✅ Suscripto a canal '{}'", nombre);
                             } else {

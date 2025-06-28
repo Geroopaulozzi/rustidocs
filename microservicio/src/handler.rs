@@ -76,11 +76,17 @@ impl Microservicio {
 
             println!("[DEBUG] Suscribiéndose a '{}'", canal);
             let (tx, rx) = std::sync::mpsc::channel();
-            if !ClienteRedis::suscribirse_a_canal(&direccion, canal, tx) {
-                eprintln!(
-                    "[ERROR] Falló la suscripción a canal_control en {}",
-                    direccion
-                );
+
+            if let Ok(mut cliente) = self.cliente.lock() {
+                if !cliente.suscribirse_a_canal(canal, tx) {
+                    eprintln!(
+                        "[ERROR] Falló la suscripción a canal_control en {}",
+                        direccion
+                    );
+                    continue;
+                }
+            } else {
+                eprintln!("[ERROR] No se pudo lockear el cliente para suscribirse a canal_control");
                 continue;
             }
 
@@ -191,11 +197,16 @@ impl Microservicio {
             std::sync::mpsc::channel()
         };
 
-        if !ClienteRedis::suscribirse_a_canal(direccion, canal, tx) {
-            eprintln!("[ERROR] Falló suscripción al canal '{}'", canal);
-            return;
+        if let Ok(mut cliente) = cliente_arc.lock() {
+            if !cliente.suscribirse_a_canal(canal, tx) {
+                eprintln!("[ERROR] Falló suscripción al canal '{}'", canal);
+                return;
+            } else {
+                println!("[DEBUG] Suscripto correctamente al canal '{}'", canal);
+            }
         } else {
-            println!("[DEBUG] Suscripto correctamente al canal '{}'", canal);
+            eprintln!("[ERROR] No se pudo lockear el cliente para suscribirse al canal '{}'", canal);
+            return;
         }
 
         let micro = Arc::new(Mutex::new(Self {
@@ -368,8 +379,13 @@ impl Interpretable for Microservicio {
                         .ok()
                         .map(|n| n.direccion.clone())
                         .unwrap_or_default();
-                    if !ClienteRedis::suscribirse_a_canal(&direccion, canal, tx) {
-                        eprintln!("[ERROR] No se pudo suscribir al canal '{}'", canal);
+                    if let Ok(mut cliente) = self.cliente.lock() {
+                        if !cliente.suscribirse_a_canal(canal, tx) {
+                            eprintln!("[ERROR] No se pudo suscribir al canal '{}'", canal);
+                            return;
+                        }
+                    } else {
+                        eprintln!("[ERROR] No se pudo lockear el cliente para suscribirse al canal '{}'", canal);
                         return;
                     }
 

@@ -32,73 +32,70 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             ui.label("Comando:");
             ui.text_edit_singleline(&mut state.input_consola);
 
-            if ui.button("Enviar").clicked() {
-                let input = state.input_consola.trim().to_string();
-                if input.is_empty() {
-                    return;
-                }
+        if ui.button("Enviar").clicked() {
+            let input = state.input_consola.trim().to_string();
+            if input.is_empty() {
+                return;
+            }
 
-                // Lock del cliente
-                if let Ok(mut cliente) = state.cliente.lock() {
-                    let elem = parse_input_to_element(&input);
+            // Lock del cliente
+            if let Ok(mut cliente) = state.cliente.lock() {
+                let elem = parse_input_to_element(&input);
 
-                    let comando = match &elem {
-                        Element::List(elems) if !elems.is_empty() => {
-                            if let Element::RedisString(cmd) = &elems[0] {
-                                cmd.to_uppercase()
-                            } else {
-                                "".into()
+                let comando = match &elem {
+                    Element::List(elems) if !elems.is_empty() => {
+                        if let Element::RedisString(cmd) = &elems[0] {
+                            cmd.to_uppercase()
+                        } else {
+                            "".into()
+                        }
+                    }
+                    _ => "".into(),
+                };
+                match comando.as_str() {
+                    "SUBSCRIBE" => {
+                        state.modo_pubsub_consola = true;
+                        if let Element::List(elems) = &elem {
+                            if elems.len() >= 2 {
+                                if let Element::RedisString(canal) = &elems[1] {
+                                    if let Some(_direccion) = cliente.obtener_direccion_actual() {
+                                        let (tx, rx) = std::sync::mpsc::channel();
+                                        if cliente.suscribirse_a_canal(canal, tx) {
+                                            state.rx_mensajes = Some(rx);
+                                        } else {
+                                            cliente.log("❌ Falló la suscripción al canal en SUBSCRIBE.");
+                                        }
+                                    } else {
+                                        cliente.log("❌ No hay nodo conectado para suscribirse.");
+                                    }
+                                }
                             }
                         }
-                        _ => "".into(),
-                    };
+                    }
+                    
+                    "PUBLISH" | "UNSUBSCRIBE" => {
+                        let _ = cliente.enviar_elemento(&elem);
 
-                    match comando.as_str() {
-                        "SUBSCRIBE" => {
+                        if comando == "UNSUBSCRIBE" {
                             state.modo_pubsub_consola = true;
                             if let Element::List(elems) = &elem {
                                 if elems.len() >= 2 {
                                     if let Element::RedisString(canal) = &elems[1] {
-                                        if let Some(direccion) = cliente.obtener_direccion_actual()
-                                        {
-                                            let _cliente_arc = Arc::clone(&state.cliente);
-                                            let (tx, rx) = std::sync::mpsc::channel();
-                                            if ClienteRedis::suscribirse_a_canal(
-                                                &direccion, canal, tx,
-                                            ) {
-                                                state.rx_mensajes = Some(rx);
-                                            }
-                                        } else {
-                                            cliente.log("No hay nodo conectado para suscribirse.");
-                                        }
+                                        cliente.limpiar_canal(canal);
                                     }
                                 }
                             }
-                        }
-
-                        "PUBLISH" | "UNSUBSCRIBE" => {
-                            let _ = cliente.enviar_elemento(&elem);
-
-                            if comando == "UNSUBSCRIBE" {
-                                state.modo_pubsub_consola = true;
-                                if let Element::List(elems) = &elem {
-                                    if elems.len() >= 2 {
-                                        if let Element::RedisString(canal) = &elems[1] {
-                                            cliente.limpiar_canal(canal);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        _ => {
-                            let _ = cliente.enviar_elemento(&elem);
                         }
                     }
 
-                    state.input_consola.clear();
+                    _ => {
+                        let _ = cliente.enviar_elemento(&elem);
+                    }
                 }
+
+                state.input_consola.clear();
             }
+        }
         });
 
         ui.separator();
