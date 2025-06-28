@@ -485,6 +485,52 @@ impl ClienteRedis {
         }
     }
 
+    /// Crea un nuevo documento de texto en Redis y se suscribe al canal correspondiente.
+    /// Publica mensajes NUEVO| y JOIN|, configurando el receiver para recibir mensajes.
+    ///
+    /// # Retorna
+    /// - Ok(rx) con el receiver para mensajes del canal, si todo sale bien.
+    /// - Err(String) con un mensaje de error, si algo falla.
+    pub fn crear_documento_texto(
+        &mut self,
+        nombre: &str,
+    ) -> Result<std::sync::mpsc::Receiver<(String, String)>, String> {
+        let comando = Element::List(vec![
+            Element::RedisString("SET".into()),
+            Element::RedisString(nombre.into()),
+            Element::RedisString("".into()),
+        ]);
+
+        let respuesta = self.enviar_elemento(&comando)
+            .ok_or_else(|| "No se recibió respuesta al comando SET".to_string())?;
+
+        if !matches!(respuesta, Element::RedisString(_)) {
+            return Err(format!("Respuesta inesperada al crear documento: {:?}", respuesta));
+        }
+
+        if self.obtener_direccion_actual().is_none() {
+            return Err("No hay nodo conectado.".to_string());
+        }
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        if !self.suscribirse_a_canal(nombre, tx) {
+            return Err(format!("Falló la suscripción al canal '{}'", nombre));
+        }
+
+        self.suscribirse_a_documento(nombre);
+
+        let nuevo_msg = format!("NUEVO|{}", nombre);
+        let _ = self.publicar_mensaje("canal_control", &nuevo_msg);
+
+        // TEMPORAL: espera a que microservicio se suscriba
+        std::thread::sleep(std::time::Duration::from_millis(100));
+
+        let join_msg = format!("JOIN|{}", self.id);
+        let _ = self.publicar_mensaje(nombre, &join_msg);
+
+        Ok(rx)
+    }
+
     pub fn suscribirse_a_documento(&mut self, canal: &str) {
         if !self.documentos.contains_key(canal) {
             self.documentos
