@@ -1,6 +1,6 @@
 use crate::components::volver_al_menu::boton_volver_al_menu;
 use crate::state::{AppState, Vista};
-use common::{cliente_redis::ClienteRedis, element::Element};
+use common::{ element::Element};
 use eframe::egui::{self, Context};
 use std::sync::mpsc;
 use std::thread;

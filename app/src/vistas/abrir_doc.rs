@@ -1,4 +1,3 @@
-// use crate::components::header_nodo::mostrar_encabezado;
 use crate::components::mensajes::mostrar_mensaje_error;
 use crate::components::volver_al_menu::boton_volver_al_menu;
 use crate::state::{AppState, Vista};

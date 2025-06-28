@@ -1,4 +1,3 @@
-// use crate::components::header_nodo::mostrar_encabezado;
 use crate::state::{AppState, Vista};
 use common::interprete::Interpretable;
 use eframe::egui::{self, Context, TextEdit};

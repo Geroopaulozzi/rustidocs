@@ -1,12 +1,10 @@
 use crate::components::header_nodo::mostrar_encabezado;
 use crate::components::volver_al_menu::boton_volver_al_menu;
 use crate::state::AppState;
-use common::cliente_redis::ClienteRedis;
 use common::element::Element;
 use common::interprete::Interpretable;
 use common::parser::parse_input_to_element;
 use eframe::egui::{self, Context};
-use std::sync::Arc;
 
 #[allow(dead_code)]
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
