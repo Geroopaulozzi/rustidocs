@@ -6,3 +6,5 @@ pub mod mensaje;
 pub mod nodo_utils;
 pub mod parser;
 pub mod serializer;
+mod crypto_encoder_client;
+mod crypto_encoder_server;
