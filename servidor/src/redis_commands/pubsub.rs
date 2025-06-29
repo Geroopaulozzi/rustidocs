@@ -24,10 +24,13 @@ pub fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
     if pattern == "*" {
         return true;
     }
+
     let parts: Vec<&str> = pattern.split('*').collect();
+
     if parts.len() == 1 {
         return pattern == channel;
     }
+
     let mut start = 0;
     if !parts[0].is_empty() {
         if !channel.starts_with(parts[0]) {
@@ -35,7 +38,8 @@ pub fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
         }
         start = parts[0].len();
     }
-    for seg in &parts[1..parts.len() - 1] {
+
+    for seg in &parts[1..parts.len().saturating_sub(1)] {
         if seg.is_empty() {
             continue;
         }
@@ -45,10 +49,13 @@ pub fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
             return false;
         }
     }
-    let last = parts.last().unwrap();
-    if !last.is_empty() && !channel.ends_with(last) {
-        return false;
+
+    if let Some(last) = parts.last() {
+        if !last.is_empty() && !channel.ends_with(last) {
+            return false;
+        }
     }
+
     true
 }
 
@@ -74,55 +81,81 @@ impl PubSubRegistry {
 
     /// Suscribe un cliente a un canal específico.
     pub fn subscribe(&self, channel: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
-        let mut ch = self.channels.lock().unwrap();
-        let entry = ch.entry(channel.to_string()).or_default();
-        entry.push((client_id, tx));
-        entry.len() as i32
-    }
-
-/// Desuscribe un cliente de un canal.
-pub fn unsubscribe(&self, channel: &str, client_id: usize) -> i32 {
-    println!("[DEBUG] Intentando desuscribir client_id={} del canal '{}'", client_id, channel);
-
-    let lock_result = self.channels.lock();
-    match lock_result {
-        Ok(mut ch) => {
-            if let Some(entry) = ch.get_mut(channel) {
-                let before = entry.len();
-                println!("[DEBUG] Canal '{}' encontrado. Subscripciones antes: {}", channel, before);
-                entry.retain(|(id, _)| *id != client_id);
-                let after = entry.len();
-                println!("[DEBUG] Subscripciones después: {}", after);
-                after as i32
-            } else {
-                println!("[DEBUG] Canal '{}' no encontrado.", channel);
+        match self.channels.lock() {
+            Ok(mut ch) => {
+                let entry = ch.entry(channel.to_string()).or_default();
+                entry.push((client_id, tx));
+                entry.len() as i32
+            }
+            Err(_) => {
+                // Si ocurre un PoisonError, devolvemos 0 como indicador de que no se suscribió
                 0
             }
         }
-        Err(e) => {
-            println!("[ERROR] No se pudo obtener el lock de canales: {:?}", e);
-            0
+    }
+
+    /// Desuscribe un cliente de un canal.
+    pub fn unsubscribe(&self, channel: &str, client_id: usize) -> i32 {
+        println!(
+            "[DEBUG] Intentando desuscribir client_id={} del canal '{}'",
+            client_id, channel
+        );
+
+        let lock_result = self.channels.lock();
+        match lock_result {
+            Ok(mut ch) => {
+                if let Some(entry) = ch.get_mut(channel) {
+                    let before = entry.len();
+                    println!(
+                        "[DEBUG] Canal '{}' encontrado. Subscripciones antes: {}",
+                        channel, before
+                    );
+                    entry.retain(|(id, _)| *id != client_id);
+                    let after = entry.len();
+                    println!("[DEBUG] Subscripciones después: {}", after);
+                    after as i32
+                } else {
+                    println!("[DEBUG] Canal '{}' no encontrado.", channel);
+                    0
+                }
+            }
+            Err(e) => {
+                println!("[ERROR] No se pudo obtener el lock de canales: {:?}", e);
+                0
+            }
         }
     }
-}
-
 
     /// Suscribe un cliente a un patrón.
     pub fn psubscribe(&self, pattern: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
-        let mut pat = self.patterns.lock().unwrap();
-        let entry = pat.entry(pattern.to_string()).or_default();
-        entry.push((client_id, tx));
-        entry.len() as i32
+        match self.patterns.lock() {
+            Ok(mut pat) => {
+                let entry = pat.entry(pattern.to_string()).or_default();
+                entry.push((client_id, tx));
+                entry.len() as i32
+            }
+            Err(_) => {
+                // En caso de error al obtener el lock, devolvemos 0 para indicar que no se suscribió
+                0
+            }
+        }
     }
 
     /// Desuscribe un cliente de un patrón.
     pub fn punsubscribe(&self, pattern: &str, client_id: usize) -> i32 {
-        let mut pat = self.patterns.lock().unwrap();
-        if let Some(entry) = pat.get_mut(pattern) {
-            entry.retain(|(id, _)| *id != client_id);
-            entry.len() as i32
-        } else {
-            0
+        match self.patterns.lock() {
+            Ok(mut pat) => {
+                if let Some(entry) = pat.get_mut(pattern) {
+                    entry.retain(|(id, _)| *id != client_id);
+                    entry.len() as i32
+                } else {
+                    0
+                }
+            }
+            Err(_) => {
+                // En caso de error de lock, devolvemos 0
+                0
+            }
         }
     }
 
@@ -136,8 +169,9 @@ pub fn unsubscribe(&self, channel: &str, client_id: usize) -> i32 {
         let serialized = common::serializer::serialize_element(&payload);
 
         let mut count = 0;
-        {
-            let ch = self.channels.lock().unwrap();
+
+        // Lock de canales
+        if let Ok(ch) = self.channels.lock() {
             if let Some(list) = ch.get(channel) {
                 for (_id, tx) in list {
                     if tx.send(serialized.clone()).is_ok() {
@@ -146,8 +180,9 @@ pub fn unsubscribe(&self, channel: &str, client_id: usize) -> i32 {
                 }
             }
         }
-        {
-            let pat = self.patterns.lock().unwrap();
+
+        // Lock de patrones
+        if let Ok(pat) = self.patterns.lock() {
             for (pattern, list) in pat.iter() {
                 if matches_simple_pattern(pattern, channel) {
                     for (_id, tx) in list {
@@ -158,6 +193,7 @@ pub fn unsubscribe(&self, channel: &str, client_id: usize) -> i32 {
                 }
             }
         }
+
         count
     }
 }
@@ -243,18 +279,25 @@ fn handle_unsubscribe(
             ctx.my_channels.clone()
         } else {
             // Desuscribimos de los canales que se pasen como argumentos
-            items.iter().skip(1).filter_map(|e| {
-                if let Element::RedisString(c) = e {
-                    Some(c.clone())
-                } else {
-                    println!("[WARN] Argumento inválido en UNSUBSCRIBE: {:?}", e);
-                    None
-                }
-            }).collect()
+            items
+                .iter()
+                .skip(1)
+                .filter_map(|e| {
+                    if let Element::RedisString(c) = e {
+                        Some(c.clone())
+                    } else {
+                        println!("[WARN] Argumento inválido en UNSUBSCRIBE: {:?}", e);
+                        None
+                    }
+                })
+                .collect()
         };
 
         for chan in &channels_to_unsubscribe {
-            println!("[DEBUG] Desuscribiendo canal '{}', client_id={}", chan, ctx.client_id);
+            println!(
+                "[DEBUG] Desuscribiendo canal '{}', client_id={}",
+                chan, ctx.client_id
+            );
             let count = ctx.registry.unsubscribe(chan, ctx.client_id);
             ctx.my_channels.retain(|c| c != chan);
             result.push(Element::List(vec![
@@ -269,7 +312,6 @@ fn handle_unsubscribe(
         Element::ErrorType("ERR comando mal formado".into())
     }
 }
-
 
 /// Handler para el comando PSUBSCRIBE.
 fn handle_psubscribe(

@@ -31,6 +31,7 @@ pub fn handle_lpush(
         "Client: {} sent a LPUSH with the arguments: {}",
         client_id, args
     )));
+
     match args {
         Element::List(items) if items.len() >= 2 => {
             let key = if let Element::RedisString(k) = &items[1] {
@@ -38,10 +39,18 @@ pub fn handle_lpush(
             } else {
                 return Element::ErrorType("ERR key debe ser string".into());
             };
+
             let vals: Vec<Element> = items[2..].to_vec();
-            let mut database = infra.write().unwrap();
-            let new_len = database.lpush(key, &vals);
-            Element::Integer(new_len as i32)
+
+            match infra.write() {
+                Ok(mut database) => {
+                    let new_len = database.lpush(key, &vals);
+                    Element::Integer(new_len as i32)
+                }
+                Err(_) => Element::ErrorType(
+                    "ERR no se pudo obtener acceso de escritura a la base de datos".into(),
+                ),
+            }
         }
         Element::List(_) => Element::ErrorType("ERR wrong number of args for LPUSH".into()),
         _ => Element::ErrorType("ERR malformed LPUSH command".into()),
@@ -72,13 +81,18 @@ pub fn handle_lpop(
         "Client: {} sent a LPOP with the arguments: {}",
         client_id, args
     )));
+
     match args {
         Element::List(items) if items.len() == 2 => {
             if let Element::RedisString(key) = &items[1] {
-                let mut database = infra.write().unwrap();
-                database
-                    .lpop(key)
-                    .unwrap_or_else(|| Element::Binary(Vec::new()))
+                match infra.write() {
+                    Ok(mut database) => database
+                        .lpop(key)
+                        .unwrap_or_else(|| Element::Binary(Vec::new())),
+                    Err(_) => Element::ErrorType(
+                        "ERR no se pudo obtener acceso de escritura a la base de datos".into(),
+                    ),
+                }
             } else {
                 Element::ErrorType("ERR key debe ser string".into())
             }
@@ -111,6 +125,7 @@ pub fn handle_lrange(
         "Client: {} sent a LRANGE with the arguments: {}",
         client_id, args
     )));
+
     match args {
         Element::List(items) if items.len() == 4 => {
             let key = if let Element::RedisString(k) = &items[1] {
@@ -118,19 +133,28 @@ pub fn handle_lrange(
             } else {
                 return Element::ErrorType("ERR key debe ser string".into());
             };
+
             let start = if let Element::Integer(i) = &items[2] {
                 *i as isize
             } else {
                 return Element::ErrorType("ERR start must be integer".into());
             };
+
             let stop = if let Element::Integer(i) = &items[3] {
                 *i as isize
             } else {
                 return Element::ErrorType("ERR stop must be integer".into());
             };
-            let database = infra.read().unwrap();
-            let slice = database.lrange(key, start, stop);
-            Element::List(slice)
+
+            match infra.read() {
+                Ok(database) => {
+                    let slice = database.lrange(key, start, stop);
+                    Element::List(slice)
+                }
+                Err(_) => Element::ErrorType(
+                    "ERR no se pudo obtener acceso de lectura a la base de datos".into(),
+                ),
+            }
         }
         Element::List(_) => Element::ErrorType("ERR wrong number of args for LRANGE".into()),
         _ => Element::ErrorType("ERR malformed LRANGE command".into()),
