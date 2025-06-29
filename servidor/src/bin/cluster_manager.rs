@@ -45,13 +45,19 @@ fn main() {
     asignar_replicas_round_robin(&masters, &replicas, &sender);
 }
 
-fn cargar_nodos_desde_configs(path: &str, logger: &mpsc::Sender<Event>) -> Vec<(String, NodoConfig)> {
+fn cargar_nodos_desde_configs(
+    path: &str,
+    logger: &mpsc::Sender<Event>,
+) -> Vec<(String, NodoConfig)> {
     let mut nodos = Vec::new();
 
     let entries = match fs::read_dir(path) {
         Ok(e) => e,
         Err(err) => {
-            let _ = logger.send(Event::ErrorEvent(format!("Error leyendo directorio de configs: {}", err)));
+            let _ = logger.send(Event::ErrorEvent(format!(
+                "Error leyendo directorio de configs: {}",
+                err
+            )));
             return nodos;
         }
     };
@@ -60,7 +66,10 @@ fn cargar_nodos_desde_configs(path: &str, logger: &mpsc::Sender<Event>) -> Vec<(
         let entry = match entry_result {
             Ok(e) => e,
             Err(err) => {
-                let _ = logger.send(Event::ErrorEvent(format!("Error accediendo a una entrada: {}", err)));
+                let _ = logger.send(Event::ErrorEvent(format!(
+                    "Error accediendo a una entrada: {}",
+                    err
+                )));
                 continue;
             }
         };
@@ -70,14 +79,19 @@ fn cargar_nodos_desde_configs(path: &str, logger: &mpsc::Sender<Event>) -> Vec<(
             let path_str = match path.to_str() {
                 Some(s) => s,
                 None => {
-                    let _ = logger.send(Event::ErrorEvent("No se pudo convertir path a string".into()));
+                    let _ = logger.send(Event::ErrorEvent(
+                        "No se pudo convertir path a string".into(),
+                    ));
                     continue;
                 }
             };
 
             match NodoConfig::load(path_str) {
                 Ok(config) => {
-                    let _ = logger.send(Event::Information(format!("Cargado nodo: {}", config.node_id)));
+                    let _ = logger.send(Event::Information(format!(
+                        "Cargado nodo: {}",
+                        config.node_id
+                    )));
                     nodos.push((config.node_id.clone(), config));
                 }
                 Err(err) => {
@@ -92,7 +106,6 @@ fn cargar_nodos_desde_configs(path: &str, logger: &mpsc::Sender<Event>) -> Vec<(
 
     nodos
 }
-
 
 fn ejecutar_meet(nodos: &Vec<(String, NodoConfig)>, logger: &mpsc::Sender<Event>) {
     for (id_a, nodo_a) in nodos {
@@ -124,7 +137,9 @@ fn ejecutar_meet(nodos: &Vec<(String, NodoConfig)>, logger: &mpsc::Sender<Event>
 }
 
 fn esperar_que_todos_esten_online(nodos: &Vec<(String, NodoConfig)>, logger: &mpsc::Sender<Event>) {
-    let _ = logger.send(Event::Important("Esperando que todos los nodos estén online...".into()));
+    let _ = logger.send(Event::Important(
+        "Esperando que todos los nodos estén online...".into(),
+    ));
 
     for (id, nodo) in nodos {
         let direccion = format!("{}:{}", nodo.ip, nodo.puerto_cluster);
@@ -146,7 +161,10 @@ fn esperar_que_todos_esten_online(nodos: &Vec<(String, NodoConfig)>, logger: &mp
         }
 
         if !conectado {
-            let _ = logger.send(Event::ErrorEvent(format!("[manager] ERROR: Nodo {} no responde.", id)));
+            let _ = logger.send(Event::ErrorEvent(format!(
+                "[manager] ERROR: Nodo {} no responde.",
+                id
+            )));
         }
     }
 
@@ -239,5 +257,7 @@ fn asignar_replicas_round_robin(
         )));
     }
 
-    let _ = logger.send(Event::Important("Asignación de réplicas (round-robin) finalizada.".into()));
+    let _ = logger.send(Event::Important(
+        "Asignación de réplicas (round-robin) finalizada.".into(),
+    ));
 }

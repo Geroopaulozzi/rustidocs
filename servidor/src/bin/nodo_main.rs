@@ -2,7 +2,7 @@ use servidor::cluster::cluster_bus::ClusterBus;
 use servidor::cluster::nodo::Nodo;
 use servidor::cluster::nodo_runner::run_nodo;
 use servidor::config::NodoConfig;
-use servidor::server_logger::{ServerLogger};
+use servidor::server_logger::ServerLogger;
 use std::env;
 use std::sync::{Arc, Mutex};
 use std::thread;

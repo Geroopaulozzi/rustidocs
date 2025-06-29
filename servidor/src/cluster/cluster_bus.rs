@@ -4,7 +4,7 @@ use crate::server_logger::Event;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{mpsc::Sender, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc::Sender};
 use std::thread;
 
 pub struct ClusterBus {
@@ -194,15 +194,14 @@ impl ClusterBus {
                 self.id
             )));
             for (peer_id, _) in conexiones.iter() {
-                let _ = self.logger.send(Event::Information(format!(
-                    " Conectado con: {}",
-                    peer_id
-                )));
+                let _ = self
+                    .logger
+                    .send(Event::Information(format!(" Conectado con: {}", peer_id)));
             }
         } else {
-            let _ = self.logger.send(Event::ErrorEvent(format!(
-                "[ClusterBus] Error al hacer lock de conexiones"
-            )));
+            let _ = self.logger.send(Event::ErrorEvent(
+                "[ClusterBus] Error al hacer lock de conexiones".to_string(),
+            ));
         }
     }
 

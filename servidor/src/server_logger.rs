@@ -85,7 +85,11 @@ impl ServerLogger {
                 }
                 Event::Important(msg) => {
                     println!("[{}] [IMPORTANT] {}", now.format("%Y-%m-%d %H:%M:%S"), msg);
-                    format!("[{}] [IMPORTANT] {}\n", now.format("%Y-%m-%d %H:%M:%S"), msg)
+                    format!(
+                        "[{}] [IMPORTANT] {}\n",
+                        now.format("%Y-%m-%d %H:%M:%S"),
+                        msg
+                    )
                 }
                 Event::Kill => continue,
             };

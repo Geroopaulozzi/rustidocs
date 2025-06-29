@@ -47,10 +47,12 @@ pub fn iniciar_tcp_server(
             return;
         }
     };
-    
 
     if let Ok(n) = nodo.lock() {
-        n.log_important(&format!("[{}] Servidor TCP escuchando en {}", nodo_id, addr));
+        n.log_important(&format!(
+            "[{}] Servidor TCP escuchando en {}",
+            nodo_id, addr
+        ));
     }
 
     let (global_pub_tx, global_pub_rx) = mpsc::channel::<GlobalPubSubMessage>();
@@ -143,11 +145,12 @@ fn manejar_cliente(
     let logger = match nodo.lock() {
         Ok(n) => n.get_logger(),
         Err(e) => {
-            e.into_inner().log_error("No se pudo obtener logger para handshake");
+            e.into_inner()
+                .log_error("No se pudo obtener logger para handshake");
             return;
         }
     };
-    
+
     if handle_handshake(&mut stream, &write_tx, user_db, &logger).is_err() {
         return;
     }
@@ -245,14 +248,16 @@ fn handle_handshake(
                     Ok(_) => {
                         let _ = write_tx.send("+OK\r\n".into());
                         let _ = logger.send(Event::Important(format!(
-                            "Se registró el usuario '{}'", user
+                            "Se registró el usuario '{}'",
+                            user
                         )));
                         Ok(user.to_string())
                     }
                     Err(e) => {
                         let _ = write_tx.send("-ERR invalid password\r\n".into());
                         let _ = logger.send(Event::ErrorEvent(format!(
-                            "Handshake fallido para '{}': {}", user, e
+                            "Handshake fallido para '{}': {}",
+                            user, e
                         )));
                         Err(e)
                     }

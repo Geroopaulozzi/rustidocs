@@ -19,17 +19,23 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
         Ok(n) => Arc::clone(&n.pubsub_registry),
         Err(e) => {
             if let Ok(nodo_log) = nodo.lock() {
-                nodo_log.log_error(&format!("[run_nodo] Error al obtener lock de pubsub_registry: {}", e));
+                nodo_log.log_error(&format!(
+                    "[run_nodo] Error al obtener lock de pubsub_registry: {}",
+                    e
+                ));
             }
             return;
         }
     };
-    
+
     let puerto_tcp = match nodo.lock() {
         Ok(n) => n.info.puerto_clientes,
         Err(e) => {
             if let Ok(nodo_log) = nodo.lock() {
-                nodo_log.log_error(&format!("[run_nodo] Error al obtener lock de nodo para puerto: {}", e));
+                nodo_log.log_error(&format!(
+                    "[run_nodo] Error al obtener lock de nodo para puerto: {}",
+                    e
+                ));
             }
             return;
         }
@@ -77,7 +83,10 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
         }
         Err(e) => {
             if let Ok(nodo_log) = nodo.lock() {
-                nodo_log.log_error(&format!("Error al obtener lock en detectar_y_reportar_pfail (lectura): {}", e));
+                nodo_log.log_error(&format!(
+                    "Error al obtener lock en detectar_y_reportar_pfail (lectura): {}",
+                    e
+                ));
             }
             return;
         }
@@ -89,14 +98,14 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
     if let Ok(mut n) = nodo.lock() {
         let id_propio_log = n.info.id.clone();
         let logger = n.get_logger();
-    
+
         for (id, info) in n.tabla_nodos.iter_mut() {
             let puedo_marcar = if soy_master {
                 info.es_master && id != &id_propio
             } else {
                 Some(id) == mi_master_id.as_ref() && mi_master_es_fail
             };
-    
+
             if puedo_marcar
                 && info.estado == Estado::Active
                 && ahora.duration_since(info.ultimo_ping).as_millis() > TIMEOUT_PFAIL_MS as u128
@@ -104,7 +113,7 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
             {
                 info.estado = Estado::Pfail;
                 nuevos_pfail.push(id.clone());
-    
+
                 let _ = logger.send(Event::Important(format!(
                     "[{}] Nodo {} marcado como PFAIL (último ping hace > {}ms)",
                     id_propio_log, id, TIMEOUT_PFAIL_MS
@@ -112,7 +121,6 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
             }
         }
     }
-    
 
     // Paso 2: registrar el voto local
     if let Ok(mut n) = nodo.lock() {
@@ -144,7 +152,10 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
                         target_id: id.clone(),
                     },
                 );
-                n.log_important(&format!("[{}] Broadcast de VOTE_FAIL sobre {}", id_propio, id));
+                n.log_important(&format!(
+                    "[{}] Broadcast de VOTE_FAIL sobre {}",
+                    id_propio, id
+                ));
             }
         }
     }
@@ -267,7 +278,6 @@ fn manejar_meet(nodo: &Arc<Mutex<Nodo>>, info: NodoInfo, bus: &ClusterBus) {
         }
     }
 }
-
 
 fn manejar_ping(
     nodo: &Arc<Mutex<Nodo>>,
@@ -614,17 +624,15 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
         n.log_important(&format!("    - {} con offset {}", id, offset));
     }
 
-    let (mayor_offset, ganador_id) = match candidatas
-        .iter()
-        .max_by(|a, b| {
-            let cmp_offset = a.0.cmp(&b.0);
-            if cmp_offset == std::cmp::Ordering::Equal {
-                b.1.cmp(&a.1) // menor ID gana
-            } else {
-                cmp_offset
-            }
-        }) {
-        Some((o, id)) => (o.clone(), id.clone()),
+    let (mayor_offset, ganador_id) = match candidatas.iter().max_by(|a, b| {
+        let cmp_offset = a.0.cmp(&b.0);
+        if cmp_offset == std::cmp::Ordering::Equal {
+            b.1.cmp(&a.1) // menor ID gana
+        } else {
+            cmp_offset
+        }
+    }) {
+        Some((o, id)) => (*o, id.clone()),
         None => return,
     };
 
@@ -735,4 +743,3 @@ fn aplicar_replicacion(nodo: &Arc<Mutex<Nodo>>, clave: String, valor: String) {
 fn puede_conectar_o_enviar(id: &str, tabla: &HashMap<String, NodoInfo>) -> bool {
     matches!(tabla.get(id), Some(info) if info.estado != Estado::Fail)
 }
-
