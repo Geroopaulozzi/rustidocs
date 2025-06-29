@@ -27,6 +27,8 @@ pub enum MensajeRecibido {
 
     /// Indica que un usuario abandonó la sesión de edición del documento.
     Leave { usuario: String },
+
+    Nuevo { nombre: String },
 }
 
 impl MensajeRecibido {
@@ -51,6 +53,7 @@ impl MensajeRecibido {
             "EDIT" => Self::parsear_edit(resto, id_local),
             "STATE" => Self::parsear_state(resto),
             "LEAVE" => Self::parsear_leave(resto),
+            "NUEVO" => Self::parsear_nuevo(resto),
             _ => None,
         }
     }
@@ -59,6 +62,12 @@ impl MensajeRecibido {
     fn parsear_leave(resto: &str) -> Option<Self> {
         Some(MensajeRecibido::Leave {
             usuario: resto.to_string(),
+        })
+    }
+
+    fn parsear_nuevo(resto: &str) -> Option<Self> {
+        Some(MensajeRecibido::Nuevo {
+            nombre: resto.trim().to_string(),
         })
     }
 

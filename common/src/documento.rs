@@ -45,4 +45,74 @@ impl Documento {
     pub fn es_planilla(&self) -> bool {
         matches!(self.contenido, Element::List(_))
     }
+
+        /// Devuelve el contenido actual del documento como string legible.
+    pub fn obtener_contenido_como_string(&self) -> String {
+        match &self.contenido {
+            Element::RedisString(s) => s.clone(),
+            Element::List(lista) => format!("{:?}", lista),
+            _ => "<contenido_no_soportado>".to_string(),
+        }
+    }
+
+    /// Devuelve la lista de usuarios conectados como vector de strings.
+    pub fn obtener_usuarios_como_lista(&self) -> Vec<String> {
+        let mut usuarios: Vec<String> = self.usuarios.iter().cloned().collect();
+        usuarios.sort(); // opcional: mantener orden al enviar STATE
+        usuarios
+    }
+}
+
+/// Actualiza una cadena de texto en un documento, reemplazando o agregando contenido.
+pub fn actualizar_string(
+    actual: &mut String,
+    canal: &str,
+    inicio: usize,
+    fin: usize,
+    nuevo: &str,
+) {
+    if inicio >= actual.len() {
+        actual.push_str(nuevo);
+        println!("[DEBUG] 📌 Append al final del RedisString");
+    } else if inicio <= actual.len() && fin <= actual.len() && inicio <= fin {
+        actual.replace_range(inicio..fin, nuevo);
+        println!(
+            "[DEBUG] ✏ Modificación en RedisString: {}..{} => '{}'",
+            inicio, fin, nuevo
+        );
+    } else {
+        eprintln!(
+            "[ADVERTENCIA] Rango inválido en RedisString '{}': {}..{}",
+            canal, inicio, fin
+        );
+    }
+}
+
+/// Actualiza una lista (planilla) en un documento, reemplazando o agregando celdas.
+pub fn actualizar_lista(
+    primary_list: &mut Vec<Element>,
+    canal: &str,
+    inicio: usize,
+    fin: usize,
+    nuevo: &str,
+) {
+    if primary_list.len() <= inicio {
+        primary_list.resize(inicio + 1, Element::List(vec![]));
+    }
+
+    if let Element::List(secondary_list) = &mut primary_list[inicio] {
+        if secondary_list.len() <= fin {
+            secondary_list.resize(fin + 1, Element::RedisString(String::new()));
+        }
+        secondary_list[fin] = Element::RedisString(nuevo.to_owned());
+        println!(
+            "[DEBUG] 🧮 Actualizado List[{}][{}] con '{}'",
+            inicio, fin, nuevo
+        );
+    } else {
+        eprintln!(
+            "[ADVERTENCIA] Elemento en List[{}] no es una sublista en '{}'",
+            inicio, canal
+        );
+    }
 }

@@ -215,3 +215,18 @@ pub fn extraer_mensaje_pubsub(elem: &Element) -> Option<String> {
     }
     None
 }
+
+pub fn extraer_canal_y_mensaje_pubsub(elem: &Element) -> Option<(String, String)> {
+    if let Element::List(items) = elem {
+        if items.len() == 3 {
+            if let Element::RedisString(kind) = &items[0] {
+                if kind == "message" {
+                    if let (Element::RedisString(canal), Element::RedisString(msg)) = (&items[1], &items[2]) {
+                        return Some((canal.clone(), msg.clone()));
+                    }
+                }
+            }
+        }
+    }
+    None
+}

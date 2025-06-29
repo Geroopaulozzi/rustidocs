@@ -32,6 +32,7 @@ pub enum Error {
     ConnectionClosed,
     NotAuthenticated,
     InvalidCredentials,
+    ThreadLaunchFailed,
 }
 
 impl std::fmt::Display for Error {
@@ -57,6 +58,7 @@ impl std::fmt::Display for Error {
             Error::ConnectionClosed => writeln!(f, "Connection closed"),
             Error::NotAuthenticated => writeln!(f, "User is not authenticated"),
             Error::InvalidCredentials => writeln!(f, "Invalid credentials"),
+            Error::ThreadLaunchFailed => writeln!(f, "Failed to launch thread"),
         }
     }
 }

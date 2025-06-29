@@ -1,16 +1,18 @@
 use crate::element::Element;
-use crate::parser::{element_to_string_comando, extraer_mensaje_pubsub, parse_element};
+use crate::parser::{element_to_string_comando, parse_element, extraer_canal_y_mensaje_pubsub};
 use crate::serializer::serialize_element;
 use std::collections::HashMap;
 use std::io::Read;
 use std::io::Write;
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 use crate::errors::Error;
 use crate::conexion_nodo::ConexionNodo;
 use crate::documento::Documento;
+use crate::documento::actualizar_string;
+use crate::documento::actualizar_lista;
+use crate::mensaje::MensajeRecibido;
 
 
 /// Cliente que interactúa con nodos Redis dentro del cluster simulado.
@@ -59,6 +61,7 @@ impl ClienteRedis {
             .as_nanos();
         format!("cliente-{}", nanos)
     }
+    
     pub fn actualizar_contenido(&mut self, canal: &str, nuevo: &str) {
         if let Some(doc) = self.documentos.get_mut(canal) {
             doc.actualizar_contenido(nuevo);
@@ -70,6 +73,20 @@ impl ClienteRedis {
         }
     }
 
+
+    /// Cierra la conexión actual si existe, limpiando el nodo activo.
+    /// Esto detiene el hilo de escucha porque al cerrar el stream_pubsub,
+    /// el hilo terminará automáticamente.
+    fn cerrar_conexion_actual(&mut self) {
+        if let Some(nodo_arc) = &self.nodo_actual {
+            if let Ok(mut nodo) = nodo_arc.lock() {
+                self.log("Cerrando conexión actual antes de conectarse a un nuevo nodo");
+                nodo.stream_comandos = None;
+                nodo.stream_pubsub = None;
+            }
+        }
+        self.nodo_actual = None;
+    }
     /// Intenta establecer conexión TCP con un nodo en la dirección dada.
     /// Conecta dos streams (comandos y pubsub) y los guarda como nodo activo.
     ///
@@ -81,13 +98,16 @@ impl ClienteRedis {
     pub fn conectar_a_nodo(&mut self, direccion: &str) -> Result<(), Error> {
         self.log(&format!("Intentando conectar al nodo {}", direccion));
 
-        // 1) Crear el nodo (abre los streams) usando ConexionNodo::nuevo()
+        // 1) Verificar y cerrar conexión previa si existe
+        self.cerrar_conexion_actual();
+
+        // 2) Crear nuevo nodo (abre los streams)
         let mut nodo = ConexionNodo::nuevo(direccion).map_err(|e| {
             self.log(&format!("Error al crear ConexionNodo para {}: {:?}", direccion, e));
             Error::ConnectionLost
         })?;
 
-        // 2) Handshake en stream de comandos
+        // 3) Handshake en stream de comandos
         if let Some(stream_comandos) = nodo.stream_comandos.as_mut() {
             self.log(&format!("Realizando handshake en stream_comandos a {}", direccion));
             self.handshake(stream_comandos)?;
@@ -96,7 +116,7 @@ impl ClienteRedis {
             return Err(Error::ConnectionLost);
         }
 
-        // 3) Handshake en stream de pubsub
+        // 4) Handshake en stream de pubsub
         if let Some(stream_pubsub) = nodo.stream_pubsub.as_mut() {
             self.log(&format!("Realizando handshake en stream_pubsub a {}", direccion));
             self.handshake(stream_pubsub)?;
@@ -105,13 +125,116 @@ impl ClienteRedis {
             return Err(Error::ConnectionLost);
         }
 
-        // 4) Guardar el nodo como activo
+        // 5) Guardar el nodo como activo
         let arc_nodo = Arc::new(Mutex::new(nodo));
         self.nodos.insert(direccion.to_string(), Arc::clone(&arc_nodo));
         self.nodo_actual = Some(arc_nodo);
 
         self.log(&format!("Conectado y autenticado en nodo {}", direccion));
+
+        // 6) Lanzar hilo de escucha global automáticamente
+        let cliente_arc = Arc::new(Mutex::new(self.clone()));
+        let direccion_clone = direccion.to_string();
+        if let Err(e) = std::thread::Builder::new()
+            .name(format!("escucha-{}", direccion))
+            .spawn(move || {
+                ClienteRedis::lanzar_hilo_escucha_global(cliente_arc, direccion_clone);
+            }) 
+        {
+            self.log(&format!("Error al lanzar hilo de escucha global: {}", e));
+            return Err(Error::ThreadLaunchFailed);
+        }
+
         Ok(())
+    }
+
+    /// Inicia el hilo global de escucha Pub/Sub para el microservicio.
+    /// Lee mensajes de stream_pubsub y procesa cada mensaje llamando a procesar_mensaje_pubsub().
+    fn lanzar_hilo_escucha_global(
+        cliente: Arc<Mutex<ClienteRedis>>,
+        direccion: String,
+    ) {
+        std::thread::spawn(move || {
+            println!("[THREAD] 🛰️ Hilo de escucha global iniciado para nodo '{}'", direccion);
+
+            loop {
+                let mensaje = {
+                    let cliente_guard = match cliente.lock() {
+                        Ok(c) => c,
+                        Err(e) => {
+                            eprintln!("[ERROR] No se pudo lockear cliente '{}': {}", direccion, e);
+                            break;
+                        }
+                    };
+
+                    let nodo = match &cliente_guard.nodo_actual {
+                        Some(n) => n.clone(),
+                        None => {
+                            eprintln!("[ERROR] No hay nodo_actual en '{}'", direccion);
+                            break;
+                        }
+                    };
+
+                    let mut nodo_guard = match nodo.lock() {
+                        Ok(n) => n,
+                        Err(e) => {
+                            eprintln!("[ERROR] No se pudo lockear nodo '{}': {}", direccion, e);
+                            break;
+                        }
+                    };
+
+                    let pubsub = match nodo_guard.stream_pubsub.as_mut() {
+                        Some(s) => s,
+                        None => {
+                            eprintln!("[ERROR] stream_pubsub no disponible en '{}'", direccion);
+                            break;
+                        }
+                    };
+
+                    match ClienteRedis::leer_mensaje(pubsub) {
+                        Ok(msg) => Some(msg),
+                        Err(e) => {
+                            eprintln!("[ERROR] ❌ Error leyendo PubSub en '{}': {:?}", direccion, e);
+                            None
+                        }
+                    }
+                };
+
+                match mensaje {
+                    Some(mensaje) => {
+                        if let Ok(mut cliente_guard) = cliente.lock() {
+                            cliente_guard.procesar_mensaje_pubsub(&direccion, &mensaje);
+                        } else {
+                            eprintln!("[ERROR] No se pudo lockear cliente al procesar mensaje en '{}'", direccion);
+                            break;
+                        }
+                    }
+                    None => {
+                        eprintln!("[WARN] 🛑 Fin de mensajes o error grave en PubSub '{}'", direccion);
+                        break;
+                    }
+                }
+            }
+
+            eprintln!("[INFO] 🔚 Hilo de escucha global finalizado para '{}'", direccion);
+        });
+    }
+
+    /// Procesa un mensaje RESP recibido desde el hilo de escucha Pub/Sub.
+    /// Extrae el canal y el contenido, y delega a interpretar_mensaje().
+    pub fn procesar_mensaje_pubsub(&mut self, direccion: &str, mensaje: &Element) {
+        if let Some((canal, payload)) = extraer_canal_y_mensaje_pubsub(mensaje) {
+            println!(
+                "[DEBUG] 📩 Recibido mensaje en nodo '{}', canal '{}': '{}'",
+                direccion, canal, payload
+            );
+            self.interpretar_mensaje(&canal, &payload);
+        } else {
+            eprintln!(
+                "[WARN] ❗ No se pudo parsear mensaje PubSub en nodo '{}': {:?}",
+                direccion, mensaje
+            );
+        }
     }
 
     pub fn handshake(&self, stream: &mut TcpStream) -> Result<(), Error> {
@@ -286,106 +409,66 @@ impl ClienteRedis {
         self.enviar_elemento(&comando).is_some()
     }
 
-    pub fn suscribirse_a_canal(
-        &mut self,
-        canal: &str,
-        tx: std::sync::mpsc::Sender<(String, String)>,
-    ) -> bool {
-        let nodo = match self.nodo_actual.as_ref() {
-            Some(nodo) => nodo,
-            None => {
+    /// Envia SUBSCRIBE usando el nodo_actual del cliente.
+    /// Devuelve Ok si se pudo enviar correctamente, o un Error si falla.
+    pub fn suscribirse_a_canal(&mut self, canal: &str) -> Result<(), Error> {
+        self.log(&format!("[TRACE] Enviando SUBSCRIBE para '{}'", canal));
+
+        let nodo = self.nodo_actual.as_ref()
+            .ok_or_else(|| {
                 self.log("No hay nodo_actual configurado al suscribirse");
-                return false;
-            }
-        };
+                Error::ConnectionLost
+            })?;
 
-        // Obtenemos el stream_pubsub y lo clonamos DENTRO del lock
-        let (mut stream_original, mut stream_clon) = {
-            let mut nodo_lock = match nodo.lock() {
-                Ok(lock) => lock,
-                Err(_) => {
-                    self.log("No se pudo lockear nodo_actual");
-                    return false;
-                }
-            };
+        let mut nodo_lock = nodo.lock()
+            .map_err(|e| {
+                self.log(&format!("No se pudo lockear nodo_actual: {}", e));
+                Error::ConnectionLost
+            })?;
 
-            let stream = match nodo_lock.stream_pubsub.as_mut() {
-                Some(s) => s,
-                None => {
-                    self.log("No hay stream_pubsub disponible");
-                    return false;
-                }
-            };
+        let stream = nodo_lock.stream_pubsub.as_mut()
+            .ok_or_else(|| {
+                self.log("No hay stream_pubsub disponible en nodo_actual");
+                Error::ConnectionLost
+            })?;
 
-            // Intentamos clonar dos veces: uno para enviar el SUBSCRIBE y otro para el hilo de escucha
-            let stream_original = match stream.try_clone() {
-                Ok(s) => s,
-                Err(e) => {
-                    self.log(&format!("Error clonando stream_pubsub (original): {}", e));
-                    return false;
-                }
-            };
-
-            let stream_clon = match stream.try_clone() {
-                Ok(s) => s,
-                Err(e) => {
-                    self.log(&format!("Error clonando stream_pubsub (clon): {}", e));
-                    return false;
-                }
-            };
-
-            (stream_original, stream_clon)
-        }; // se libera el lock automáticamente aquí
-
-        // Enviar el SUBSCRIBE fuera del lock
         let comando = Element::List(vec![
-            Element::RedisString("SUBSCRIBE".to_string()),
+            Element::RedisString("SUBSCRIBE".into()),
             Element::RedisString(canal.to_string()),
         ]);
-        if self.enviar_elemento_en_stream(&mut stream_original, &comando).is_none() {
-            self.log(&format!("Falló el SUBSCRIBE al canal '{}'", canal));
-            return false;
-        }
 
-        // Lanzar el hilo de escucha con el clon, fuera del lock
-        let canal_clonado = canal.to_string();
-        thread::spawn(move || {
-            let mut buffer = [0u8; 2048];
-            loop {
-                match stream_clon.read(&mut buffer) {
-                    Ok(n) if n > 0 => {
-                        let mut datos = buffer[..n].to_vec();
-                        if let Ok(Some(msg)) = parse_element(&mut datos) {
-                            if let Some(mensaje) = extraer_mensaje_pubsub(&msg) {
-                                let _ = tx.send((canal_clonado.clone(), mensaje));
-                            }
-                        }
-                    }
-                    Ok(_) => continue,
-                    Err(_) => break,
-                }
-            }
-        });
-
-        true
-    }
-
-
-
-    pub fn cerrar_documento(&mut self, nombre: &str) {
-        if let Some(doc) = self.documentos.remove(nombre) {
-            let mensaje = format!("LEAVE|{}", self.id);
-            self.publicar_mensaje(nombre, &mensaje);
-            self.desuscribirse_de_canal(nombre);
-            println!("[INFO] Cerrado el documento '{}'", doc.nombre);
+        if let Some(resp) = self.enviar_elemento_en_stream(stream, &comando) {
+            self.log(&format!("[TRACE] Respuesta al SUBSCRIBE: {:?}", resp));
+            Ok(())
         } else {
-            println!(
-                "[WARN] Intento de cerrar documento no abierto: '{}'",
-                nombre
-            );
+            self.log(&format!("[ERROR] Falló el SUBSCRIBE al canal '{}'", canal));
+            Err(Error::ConnectionLost)
         }
     }
 
+    /// Cierra el documento localmente:
+    /// - Envía un mensaje LEAVE a otros usuarios.
+    /// - Envía UNSUBSCRIBE para dejar de escuchar el canal en el servidor.
+    /// - Elimina el documento de los registros locales.
+    pub fn cerrar_documento(&mut self, nombre: &str) {
+        if let Some(_doc) = self.documentos.get(nombre) {
+            // 1) Avisar a otros usuarios que abandonamos el documento
+            let mensaje_leave = format!("LEAVE|{}", self.id);
+            self.publicar_mensaje(nombre, &mensaje_leave);
+
+            // 2) Cancelar la suscripción al canal
+            self.desuscribirse_de_canal(nombre);
+
+            // 3) Eliminar el documento de los registros locales
+            self.documentos.remove(nombre);
+
+            self.log(&format!("[INFO] Documento '{}' cerrado correctamente", nombre));
+        } else {
+            self.log(&format!("[WARN] Intento de cerrar documento no abierto: '{}'", nombre));
+        }
+    }
+
+    /// Envía el comando UNSUBSCRIBE por el stream de Pub/Sub para dejar de escuchar un canal.
     pub fn desuscribirse_de_canal(&mut self, canal: &str) {
         let nodo = match &self.nodo_actual {
             Some(nodo) => nodo,
@@ -421,7 +504,7 @@ impl ClienteRedis {
                 self.log(&format!("UNSUBSCRIBE enviado para '{}', respuesta: {:?}", canal, resp));
             }
             None => {
-                eprintln!("[ERROR] No se pudo enviar UNSUBSCRIBE para '{}'", canal);
+                self.log(&format!("[ERROR] No se pudo enviar UNSUBSCRIBE para '{}'", canal));
             }
         }
     }
@@ -486,15 +569,12 @@ impl ClienteRedis {
     }
 
     /// Crea un nuevo documento de texto en Redis y se suscribe al canal correspondiente.
-    /// Publica mensajes NUEVO| y JOIN|, configurando el receiver para recibir mensajes.
+    /// Publica mensajes NUEVO| y JOIN| para notificar la creación del documento.
     ///
     /// # Retorna
-    /// - Ok(rx) con el receiver para mensajes del canal, si todo sale bien.
+    /// - Ok(()) si todo sale bien.
     /// - Err(String) con un mensaje de error, si algo falla.
-    pub fn crear_documento_texto(
-        &mut self,
-        nombre: &str,
-    ) -> Result<std::sync::mpsc::Receiver<(String, String)>, String> {
+    pub fn crear_documento_texto(&mut self, nombre: &str) -> Result<(), String> {
         let comando = Element::List(vec![
             Element::RedisString("SET".into()),
             Element::RedisString(nombre.into()),
@@ -508,27 +588,50 @@ impl ClienteRedis {
             return Err(format!("Respuesta inesperada al crear documento: {:?}", respuesta));
         }
 
-        if self.obtener_direccion_actual().is_none() {
-            return Err("No hay nodo conectado.".to_string());
-        }
-
-        let (tx, rx) = std::sync::mpsc::channel();
-        if !self.suscribirse_a_canal(nombre, tx) {
-            return Err(format!("Falló la suscripción al canal '{}'", nombre));
-        }
+        // Suscribirse al canal del documento usando nodo_actual directamente
+        self.suscribirse_a_canal(nombre)
+            .map_err(|e| format!("Falló la suscripción al canal '{}': {:?}", nombre, e))?;
 
         self.suscribirse_a_documento(nombre);
 
+        // Notificar creación del documento
         let nuevo_msg = format!("NUEVO|{}", nombre);
         let _ = self.publicar_mensaje("canal_control", &nuevo_msg);
 
-        // TEMPORAL: espera a que microservicio se suscriba
+        // Pequeño delay para permitir que el microservicio se suscriba antes del JOIN
         std::thread::sleep(std::time::Duration::from_millis(100));
 
         let join_msg = format!("JOIN|{}", self.id);
         let _ = self.publicar_mensaje(nombre, &join_msg);
 
-        Ok(rx)
+        Ok(())
+    }
+
+    /// Lee un mensaje RESP desde el stream de Pub/Sub.
+    /// Devuelve un Element parseado o un error.
+    pub fn leer_mensaje(stream: &mut TcpStream) -> Result<Element, std::io::Error> {
+        let mut buffer = [0u8; 2048];
+        let n = stream.read(&mut buffer)?;
+
+        if n == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "Conexión cerrada por el servidor",
+            ));
+        }
+
+        let mut datos = buffer[..n].to_vec();
+        match parse_element(&mut datos) {
+            Ok(Some(elem)) => Ok(elem),
+            Ok(None) => Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "No se pudo parsear un Element válido",
+            )),
+            Err(e) => Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("Error parseando RESP: {}", e),
+            )),
+        }
     }
 
     pub fn suscribirse_a_documento(&mut self, canal: &str) {
@@ -537,60 +640,79 @@ impl ClienteRedis {
                 .insert(canal.to_string(), Documento::nuevo(canal));
         }
     }
-    pub fn obtener_estado(&self, canal: &str) -> Option<Documento> {
-        self.documentos.get(canal).cloned()
-    }
-}
-    
 
-fn actualizar_string(
-    actual: &mut String,
-    canal: &str,
-    inicio: usize,
-    fin: usize,
-    nuevo: &str,
-) {
-    if inicio >= actual.len() {
-        actual.push_str(nuevo);
-        println!("[DEBUG] 📌 Append al final del RedisString");
-    } else if inicio <= actual.len() && fin <= actual.len() && inicio <= fin {
-        actual.replace_range(inicio..fin, nuevo);
-        println!(
-            "[DEBUG] ✏ Modificación en RedisString: {}..{} => '{}'",
-            inicio, fin, nuevo
-        );
-    } else {
-        eprintln!(
-            "[ADVERTENCIA] Rango inválido en RedisString '{}': {}..{}",
-            canal, inicio, fin
-        );
-    }
-}
-
-fn actualizar_lista(
-    primary_list: &mut Vec<Element>,
-    canal: &str,
-    inicio: usize,
-    fin: usize,
-    nuevo: &str,
-) {
-    if primary_list.len() <= inicio {
-        primary_list.resize(inicio + 1, Element::List(vec![]));
-    }
-
-    if let Element::List(secondary_list) = &mut primary_list[inicio] {
-        if secondary_list.len() <= fin {
-            secondary_list.resize(fin + 1, Element::RedisString(String::new()));
+    pub fn interpretar_mensaje(&mut self, canal: &str, mensaje: &str) {
+        if let Some(msg) = MensajeRecibido::parsear(mensaje, &self.id) {
+            match msg {
+                MensajeRecibido::Join { usuario } => {
+                    self.manejar_join(canal, &usuario);
+                }
+                MensajeRecibido::Edit { inicio, fin, contenido } => {
+                    self.manejar_edit(canal, inicio, fin, &contenido);
+                }
+                MensajeRecibido::State { contenido, usuarios } => {
+                    self.manejar_state(canal, &contenido, usuarios);
+                }
+                MensajeRecibido::Leave { usuario } => {
+                    self.manejar_leave(canal, &usuario);
+                }
+                MensajeRecibido::Nuevo { .. } => {}
+            }
+        } else {
+            println!("[DEBUG] Mensaje no reconocido o ignorado: '{}'", mensaje);
         }
-        secondary_list[fin] = Element::RedisString(nuevo.to_owned());
-        println!(
-            "[DEBUG] 🧮 Actualizado List[{}][{}] con '{}'",
-            inicio, fin, nuevo
-        );
-    } else {
-        eprintln!(
-            "[ADVERTENCIA] Elemento en List[{}] no es una sublista en '{}'",
-            inicio, canal
-        );
     }
+    
+    fn manejar_join(&mut self, canal: &str, usuario: &str) {
+        if let Some(doc) = self.documentos.get_mut(canal) {
+            doc.agregar_usuario(usuario);
+            println!("[DEBUG] Usuario '{}' agregado al documento '{}'", usuario, canal);
+        } else {
+            eprintln!("[ADVERTENCIA] JOIN recibido pero no existe el documento '{}'", canal);
+        }
+    }
+
+    fn manejar_edit(&mut self, canal: &str, inicio: usize, fin: usize, contenido: &str) {
+        println!(
+            "[DEBUG] EDIT recibido para '{}', reemplazando {}..{} con '{}'",
+            canal, inicio, fin, contenido
+        );
+        self.actualizar_contenido_parcial(canal, inicio, fin, contenido);
+    }
+
+    fn manejar_state(&mut self, canal: &str, contenido: &str, usuarios: Vec<String>) {
+        // Primer préstamo: obtener doc para inspección
+        let es_vacio = if let Some(doc) = self.documentos.get(canal) {
+            match &doc.contenido {
+                Element::RedisString(s) => s.is_empty(),
+                Element::List(list) => list.is_empty(),
+                _ => true,
+            }
+        } else {
+            eprintln!("[ADVERTENCIA] STATE recibido pero no existe el documento '{}'", canal);
+            return;
+        };
+
+        if es_vacio {
+            // Ahora que el préstamo anterior terminó, podemos mutar self de nuevo:
+            self.actualizar_contenido(canal, contenido);
+
+            if let Some(doc) = self.documentos.get_mut(canal) {
+                doc.usuarios = usuarios.into_iter().collect();
+            }
+            println!("[DEBUG] STATE aplicado en documento vacío '{}'", canal);
+        } else {
+            println!("[DEBUG] STATE ignorado: documento '{}' ya tiene contenido", canal);
+        }
+    }
+
+    fn manejar_leave(&mut self, canal: &str, usuario: &str) {
+        if let Some(doc) = self.documentos.get_mut(canal) {
+            doc.usuarios.remove(usuario);
+            println!("[DEBUG] Usuario '{}' removido del documento '{}'", usuario, canal);
+        } else {
+            eprintln!("[ADVERTENCIA] LEAVE recibido pero no existe el documento '{}'", canal);
+        }
+    }
+
 }
