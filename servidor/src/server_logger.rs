@@ -1,8 +1,9 @@
 //! Logger asincrónico para eventos del servidor.
 //!
-//! Este componente se encarga de registrar eventos (informativos o de error) en un archivo de log
-//! de manera desacoplada del hilo principal. Utiliza un canal para recibir eventos y los escribe
-//! en disco cuando se acumulan una cierta cantidad o cuando se recibe una señal de finalización.
+//! Este componente se encarga de registrar eventos (informativos, importantes o de error)
+//! en un archivo de log de manera desacoplada del hilo principal. Utiliza un canal para
+//! recibir eventos y los escribe en disco cuando se acumulan una cierta cantidad o cuando
+//! se recibe una señal de finalización.
 
 use chrono::Local;
 use common::errors;
@@ -16,6 +17,8 @@ pub enum Event {
     Information(String),
     /// Mensaje de error.
     ErrorEvent(String),
+    /// Mensaje importante que siempre se imprime en consola.
+    Important(String),
     /// Señal de terminación del logger.
     Kill,
 }
@@ -37,7 +40,7 @@ impl ServerLogger {
     ///
     /// # Argumentos
     /// - `log_file`: Ruta al archivo donde se escriben los logs.
-    /// - `log_amount_to_flush`: Cantidad de eventos a acumular antes de hacer `flush` automático.
+    /// - `info_mode`: Si está activado, se imprimen también los eventos informativos por consola.
     pub fn new(log_file: String, info_mode: bool) -> ServerLogger {
         let (sender, receiver): (Sender<Event>, Receiver<Event>) = channel();
         ServerLogger {
@@ -79,6 +82,10 @@ impl ServerLogger {
                 Event::ErrorEvent(msg) => {
                     println!("[{}] [ERROR] {}", now.format("%Y-%m-%d %H:%M:%S"), msg);
                     format!("[{}] [ERROR] {}\n", now.format("%Y-%m-%d %H:%M:%S"), msg)
+                }
+                Event::Important(msg) => {
+                    println!("[{}] [IMPORTANT] {}", now.format("%Y-%m-%d %H:%M:%S"), msg);
+                    format!("[{}] [IMPORTANT] {}\n", now.format("%Y-%m-%d %H:%M:%S"), msg)
                 }
                 Event::Kill => continue,
             };
