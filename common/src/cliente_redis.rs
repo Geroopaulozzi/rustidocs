@@ -171,7 +171,6 @@ impl ClienteRedis {
             Err(Error::NotAuthenticated)
         }
     }
-    
 
     pub fn log(&self, mensaje: &str) {
         if let Ok(mut log) = self.log_consola.lock() {

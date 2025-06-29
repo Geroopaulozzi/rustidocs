@@ -34,7 +34,7 @@ pub enum Error {
     InvalidCredentials,
     DecryptFailed,
     EncryptFailed,
-    CouldNotCreateCryptoEncoder
+    CouldNotCreateCryptoEncoder,
 }
 
 impl std::fmt::Display for Error {
