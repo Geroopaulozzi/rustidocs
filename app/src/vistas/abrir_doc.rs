@@ -5,20 +5,8 @@ use common::element::Element;
 use egui::Context;
 
 /// Muestra la vista para abrir un documento de texto o acceder al editor de planillas.
-///
-/// Esta interfaz permite al usuario ingresar el nombre de un documento existente, intentar abrirlo
-/// y suscribirse al canal correspondiente para colaboración en tiempo real. También brinda un acceso
-/// directo al editor de planillas.
-///
-/// # Comportamiento
-/// - Valida que el nombre del documento no esté vacío.
-/// - Intenta obtener el contenido usando el cliente Redis (`GET`).
-/// - Si el documento es texto plano (`RedisString`), lo carga y cambia a `Vista::EditorTxt`.
-/// - En caso de error o contenido inválido, muestra un mensaje.
-/// - Proporciona un botón adicional para acceder directamente a `Vista::EditorPlanilla`.
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
-        // mostrar_encabezado(ui, state);
         boton_volver_al_menu(ui, state);
 
         ui.heading("Abrir documento existente");
@@ -37,32 +25,26 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                 return;
             }
 
-            // Intentar abrir el documento usando el cliente
             if let Ok(mut cliente) = state.cliente.lock() {
                 match cliente.abrir_documento(nombre) {
                     Ok(Some(contenido)) => {
                         println!("[INFO] Documento '{}' cargado correctamente.", nombre);
 
-                        if let Some(_direccion) = cliente.obtener_direccion_actual() {
-                            let (tx, rx) = std::sync::mpsc::channel();
-                            if cliente.suscribirse_a_canal(nombre, tx) {
-                                state.rx_mensajes = Some(rx);
-                                // println!("[DEBUG] ✅ Suscripto a canal '{}'", nombre);
-                            } else {
-                                cliente.log("❌ Falló la suscripción al canal al abrir documento.");
+                        match cliente.suscribirse_a_canal(nombre) {
+                            Ok(()) => {
+                                println!("[DEBUG] ✅ Suscripto a canal '{}'", nombre);
                             }
-                        } else {
-                            cliente.log("❌ No se pudo obtener la dirección del nodo.");
+                            Err(err) => {
+                                cliente.log(&format!("❌ Falló la suscripción al canal al abrir documento: {}", err));
+                                return;
+                            }
                         }
 
                         // Guardar en el buffer local y cambiar de vista
                         state.buffer_edicion = match contenido {
                             Element::RedisString(s) => s,
                             _ => {
-                                mostrar_mensaje_error(
-                                    ui,
-                                    "El contenido del documento no es texto.",
-                                );
+                                mostrar_mensaje_error(ui, "El contenido del documento no es texto.");
                                 return;
                             }
                         };

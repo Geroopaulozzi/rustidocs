@@ -314,8 +314,7 @@ impl Microservicio {
                 println!("[Microservicio] Cliente '{}' salió del documento '{}'", usuario, canal);
 
                 if doc.usuarios.is_empty() {
-                    docs.remove(canal);
-                    println!("[Microservicio] Documento '{}' eliminado: sin usuarios activos", canal);
+                    println!("[Microservicio] Documento '{}' sin usuarios activos, pero se mantiene en memoria.", canal);
                 }
             }
         } else {

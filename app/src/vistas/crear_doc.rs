@@ -23,15 +23,14 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                 let nombre = state.nombre_documento.trim();
                 if nombre.is_empty() {
                     if let Ok(cliente) = state.cliente.lock() {
-                        cliente.log("Nombre de archivo no puede estar vacío.");
+                        cliente.log("El nombre del documento no puede estar vacío.");
                     }
                     return;
                 }
 
                 if let Ok(mut cliente) = state.cliente.lock() {
                     match cliente.crear_documento_texto(nombre) {
-                        Ok(rx) => {
-                            state.rx_mensajes = Some(rx);
+                        Ok(_) => {
                             state.buffer_edicion.clear();
                             state.vista_actual = Vista::EditorTxt;
                         }
@@ -41,6 +40,7 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                     }
                 }
             }
+
             ui.add_space(10.0);
 
             if ui.button("📊 Crear y editar planilla").clicked() {

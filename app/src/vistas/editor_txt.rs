@@ -1,29 +1,10 @@
 use crate::state::{AppState, Vista};
-use common::interprete::Interpretable;
 use eframe::egui::{self, Context, TextEdit};
 
-/// Muestra la vista de edición de documentos de texto colaborativos.
-///
-/// Esta vista permite a un usuario visualizar y modificar el contenido de un documento
-/// almacenado en Redis y sincronizado en tiempo real con otros usuarios mediante Pub/Sub.
-///
-/// # Funcionalidades:
-/// - Sincroniza el contenido desde Redis si `buffer_desactualizado` es `true`.
-/// - Escucha mensajes por canal (`STATE` y `EDIT`) y los interpreta.
-/// - Detecta cambios locales en el contenido y publica un mensaje `EDIT|inicio:fin|texto|usuario`.
-/// - Permite salir del documento y volver a `Vista::Editor`, limpiando suscripciones.
-///
-/// # Estructura:
-/// - Encabezado con el nombre del documento.
-/// - Botón para salir del documento.
-/// - Área de texto editable con detección de diferencias.
-/// - Lógica de sincronización y recepción de mensajes de otros usuarios.
-///
-/// # Interacción Pub/Sub:
-/// - `STATE`: reemplaza el contenido y la lista de usuarios conectados.
-/// - `EDIT`: aplica una edición parcial (rango) al contenido actual.
-/// - La edición local también se envía como `EDIT` al canal correspondiente.
-
+/// Vista de edición de documentos de texto colaborativos.
+/// Sincroniza automáticamente con el contenido en memoria gestionado por ClienteRedis.
+/// Al detectar un cambio en el documento remoto, actualiza el buffer local.
+/// Al editar localmente, calcula la diferencia y publica la edición por Pub/Sub.
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     sincronizar_buffer(ctx, state);
 
@@ -37,8 +18,6 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
 
         ui.separator();
         ui.label("Contenido:");
-
-        escuchar_mensajes(state);
 
         let editor = TextEdit::multiline(&mut state.buffer_edicion)
             .desired_rows(20)
@@ -54,40 +33,24 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
     });
 }
 
+/// Actualiza el buffer local si el contenido remoto en ClienteRedis cambió.
 fn sincronizar_buffer(ctx: &Context, state: &mut AppState) {
-    if state.buffer_desactualizado {
-        if let Ok(cliente) = state.cliente.lock() {
-            let nuevo_contenido = cliente.obtener_contenido_documento(&state.nombre_documento);
+    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+
+    if let Ok(cliente) = state.cliente.lock() {
+        let contenido_actual = cliente.obtener_contenido_documento(&state.nombre_documento);
+        if contenido_actual != state.buffer_edicion {
             println!(
-                "[DEBUG] 📥 Obtenido contenido desde Redis para '{}': '{}'",
-                state.nombre_documento, nuevo_contenido
+                "[DEBUG] 🔄 Buffer actualizado desde cliente: '{}'",
+                contenido_actual
             );
-            println!(
-                "[DEBUG] 🔄 Estado actual del buffer antes de actualizar: '{}'",
-                state.buffer_edicion
-            );
-            state.buffer_edicion = nuevo_contenido;
-            state.buffer_desactualizado = false;
+            state.buffer_edicion = contenido_actual;
             ctx.request_repaint();
         }
     }
 }
 
-fn escuchar_mensajes(state: &mut AppState) {
-    if let Some(rx) = &state.rx_mensajes {
-        while let Ok((canal, mensaje)) = rx.try_recv() {
-            println!("[DEBUG] Mensaje recibido de canal '{}': {}", canal, mensaje);
-            if let Ok(mut cliente) = state.cliente.lock() {
-                if mensaje.starts_with("STATE|") || mensaje.starts_with("EDIT|") {
-                    println!("[DEBUG vista] 🔁 Mensaje de sincronización recibido: {:?}", mensaje);
-                    state.buffer_desactualizado = true;
-                }
-                cliente.interpretar_mensaje(&canal, &mensaje);
-            }
-        }
-    }
-}
-
+/// Calcula diferencia local, actualiza en ClienteRedis y publica EDIT.
 fn procesar_edicion(state: &mut AppState) {
     if let Ok(mut cliente) = state.cliente.lock() {
         let id_usuario = cliente.id.clone();
@@ -114,23 +77,17 @@ fn procesar_edicion(state: &mut AppState) {
     }
 }
 
+/// Sale del documento, limpia recursos y vuelve a la vista anterior.
 fn salir_del_documento(state: &mut AppState) {
-    state.rx_mensajes = None;
-
     if let Ok(mut cliente) = state.cliente.lock() {
-        if let Some(nodo) = &cliente.nodo_actual {
-            if let Ok(mut nodo_lock) = nodo.lock() {
-                nodo_lock.stream_pubsub = None; // cierra el socket y termina el hilo de escucha
-            }
-        }
-
         cliente.cerrar_documento(&state.nombre_documento);
     }
 
     state.vista_actual = Vista::Editor;
 }
 
-
+/// Calcula el primer y último índice donde difieren `original` y `editado`,
+/// devolviendo el rango a reemplazar y el texto nuevo.
 fn calcular_diferencia(original: &str, editado: &str) -> Option<(usize, usize, String)> {
     let start = original
         .chars()

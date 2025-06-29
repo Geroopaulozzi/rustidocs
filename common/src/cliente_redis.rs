@@ -37,6 +37,7 @@ pub struct ClienteRedis {
     pub log_consola: Arc<Mutex<Vec<String>>>,
 
     pub user: Option<String>,
+    
     pub password: Option<String>,
 }
 
@@ -72,7 +73,6 @@ impl ClienteRedis {
             );
         }
     }
-
 
     /// Cierra la conexión actual si existe, limpiando el nodo activo.
     /// Esto detiene el hilo de escucha porque al cerrar el stream_pubsub,
@@ -148,69 +148,83 @@ impl ClienteRedis {
         Ok(())
     }
 
-    /// Inicia el hilo global de escucha Pub/Sub para el microservicio.
-    /// Lee mensajes de stream_pubsub y procesa cada mensaje llamando a procesar_mensaje_pubsub().
-    fn lanzar_hilo_escucha_global(
-        cliente: Arc<Mutex<ClienteRedis>>,
-        direccion: String,
-    ) {
+    fn lanzar_hilo_escucha_global(cliente: Arc<Mutex<ClienteRedis>>, direccion: String) {
         std::thread::spawn(move || {
             println!("[THREAD] 🛰️ Hilo de escucha global iniciado para nodo '{}'", direccion);
 
-            loop {
-                let mensaje = {
-                    let cliente_guard = match cliente.lock() {
-                        Ok(c) => c,
-                        Err(e) => {
-                            eprintln!("[ERROR] No se pudo lockear cliente '{}': {}", direccion, e);
-                            break;
-                        }
-                    };
-
-                    let nodo = match &cliente_guard.nodo_actual {
-                        Some(n) => n.clone(),
-                        None => {
-                            eprintln!("[ERROR] No hay nodo_actual en '{}'", direccion);
-                            break;
-                        }
-                    };
-
-                    let mut nodo_guard = match nodo.lock() {
-                        Ok(n) => n,
-                        Err(e) => {
-                            eprintln!("[ERROR] No se pudo lockear nodo '{}': {}", direccion, e);
-                            break;
-                        }
-                    };
-
-                    let pubsub = match nodo_guard.stream_pubsub.as_mut() {
-                        Some(s) => s,
-                        None => {
-                            eprintln!("[ERROR] stream_pubsub no disponible en '{}'", direccion);
-                            break;
-                        }
-                    };
-
-                    match ClienteRedis::leer_mensaje(pubsub) {
-                        Ok(msg) => Some(msg),
-                        Err(e) => {
-                            eprintln!("[ERROR] ❌ Error leyendo PubSub en '{}': {:?}", direccion, e);
-                            None
-                        }
+            // 🔓 Paso 1: obtener stream_pubsub una sola vez, liberando el lock rápido
+            let pubsub = {
+                let cliente_guard = match cliente.lock() {
+                    Ok(c) => c,
+                    Err(e) => {
+                        eprintln!("[ERROR] No se pudo lockear cliente '{}': {}", direccion, e);
+                        return;
                     }
                 };
 
-                match mensaje {
-                    Some(mensaje) => {
-                        if let Ok(mut cliente_guard) = cliente.lock() {
-                            cliente_guard.procesar_mensaje_pubsub(&direccion, &mensaje);
-                        } else {
-                            eprintln!("[ERROR] No se pudo lockear cliente al procesar mensaje en '{}'", direccion);
-                            break;
+                let nodo = match &cliente_guard.nodo_actual {
+                    Some(n) => n.clone(),
+                    None => {
+                        eprintln!("[ERROR] No hay nodo_actual en '{}'", direccion);
+                        return;
+                    }
+                };
+
+                let mut nodo_guard = match nodo.lock() {
+                    Ok(n) => n,
+                    Err(e) => {
+                        eprintln!("[ERROR] No se pudo lockear nodo '{}': {}", direccion, e);
+                        return;
+                    }
+                };
+
+                match nodo_guard.stream_pubsub.as_mut() {
+                    Some(s) => s.try_clone().ok(), // Clonar el stream para usar sin sostener locks
+                    None => {
+                        eprintln!("[ERROR] stream_pubsub no disponible en '{}'", direccion);
+                        return;
+                    }
+                }
+            };
+
+            let mut pubsub = match pubsub {
+                Some(s) => s,
+                None => {
+                    eprintln!("[ERROR] No se pudo clonar stream_pubsub en '{}'", direccion);
+                    return;
+                }
+            };
+
+            // 🔄 Paso 2: bucle de lectura sin lock sobre ClienteRedis
+            let mut buf = Vec::new();
+            loop {
+                let mut temp_buf = [0u8; 1024];
+                match pubsub.read(&mut temp_buf) {
+                    Ok(0) => {
+                        eprintln!("[Microservicio] Conexión cerrada en '{}'", direccion);
+                        break;
+                    }
+                    Ok(n) => {
+                        buf.extend_from_slice(&temp_buf[..n]);
+                        match parse_element(&mut buf) {
+                            Ok(Some(msg)) => {
+                                println!("[DEBUG] 📥 Mensaje recibido en hilo escucha '{}': {:?}", direccion, msg);
+                                if let Ok(mut cliente_guard) = cliente.lock() {
+                                    cliente_guard.procesar_mensaje_pubsub(&direccion, &msg);
+                                } else {
+                                    eprintln!("[ERROR] No se pudo lockear cliente al procesar mensaje en '{}'", direccion);
+                                    break;
+                                }
+                            }
+                            Ok(None) => { /* Mensaje incompleto, seguir leyendo */ }
+                            Err(e) => {
+                                eprintln!("[Microservicio] Error parseando mensaje en '{}': {}", direccion, e);
+                                break;
+                            }
                         }
                     }
-                    None => {
-                        eprintln!("[WARN] 🛑 Fin de mensajes o error grave en PubSub '{}'", direccion);
+                    Err(e) => {
+                        eprintln!("[Microservicio] Error leyendo del stream en '{}': {}", direccion, e);
                         break;
                     }
                 }
@@ -224,16 +238,13 @@ impl ClienteRedis {
     /// Extrae el canal y el contenido, y delega a interpretar_mensaje().
     pub fn procesar_mensaje_pubsub(&mut self, direccion: &str, mensaje: &Element) {
         if let Some((canal, payload)) = extraer_canal_y_mensaje_pubsub(mensaje) {
-            println!(
-                "[DEBUG] 📩 Recibido mensaje en nodo '{}', canal '{}': '{}'",
-                direccion, canal, payload
-            );
+            if payload.starts_with("unsubscribe") {
+                self.log(&format!("[INFO] UNSUBSCRIBE confirmado para '{}'", canal));
+                return;
+            }
             self.interpretar_mensaje(&canal, &payload);
         } else {
-            eprintln!(
-                "[WARN] ❗ No se pudo parsear mensaje PubSub en nodo '{}': {:?}",
-                direccion, mensaje
-            );
+            eprintln!("[WARN] ❗ No se pudo parsear mensaje PubSub en nodo '{}': {:?}", direccion, mensaje);
         }
     }
 
@@ -399,14 +410,20 @@ impl ClienteRedis {
         }
     }
 
-    pub fn publicar_mensaje(&mut self, canal: &str, mensaje: &str) -> bool {
+    pub fn publicar_mensaje(&mut self, canal: &str, mensaje: &str) -> Result<(), Error> {
         let comando = Element::List(vec![
             Element::RedisString("PUBLISH".into()),
             Element::RedisString(canal.into()),
             Element::RedisString(mensaje.into()),
         ]);
 
-        self.enviar_elemento(&comando).is_some()
+        if let Some(resp) = self.enviar_elemento(&comando) {
+            self.log(&format!("[TRACE] Respuesta al PUBLISH: {:?}", resp));
+            Ok(())
+        } else {
+            self.log(&format!("[ERROR] Falló el PUBLISH en canal '{}'", canal));
+            Err(Error::ConnectionLost)
+        }
     }
 
     /// Envia SUBSCRIBE usando el nodo_actual del cliente.
@@ -437,15 +454,14 @@ impl ClienteRedis {
             Element::RedisString(canal.to_string()),
         ]);
 
-        if let Some(resp) = self.enviar_elemento_en_stream(stream, &comando) {
-            self.log(&format!("[TRACE] Respuesta al SUBSCRIBE: {:?}", resp));
+        if self.enviar_elemento_en_stream(stream, &comando).is_some() {
+            self.log(&format!("[TRACE] SUBSCRIBE enviado para '{}'", canal));
             Ok(())
         } else {
-            self.log(&format!("[ERROR] Falló el SUBSCRIBE al canal '{}'", canal));
+            self.log(&format!("[ERROR] Falló el envío del SUBSCRIBE para '{}'", canal));
             Err(Error::ConnectionLost)
         }
     }
-
     /// Cierra el documento localmente:
     /// - Envía un mensaje LEAVE a otros usuarios.
     /// - Envía UNSUBSCRIBE para dejar de escuchar el canal en el servidor.
@@ -587,28 +603,41 @@ impl ClienteRedis {
         if !matches!(respuesta, Element::RedisString(_)) {
             return Err(format!("Respuesta inesperada al crear documento: {:?}", respuesta));
         }
-
+        
+        // Registrar el documento en memoria local
+        self.suscribirse_a_documento(nombre);
+        
         // Suscribirse al canal del documento usando nodo_actual directamente
         self.suscribirse_a_canal(nombre)
             .map_err(|e| format!("Falló la suscripción al canal '{}': {:?}", nombre, e))?;
 
-        self.suscribirse_a_documento(nombre);
 
-        // Notificar creación del documento
+
+
+        // Clonar id fuera del lock para usar después
+        let id_local = self.id.clone();
+
+        /// Lee un mensaje RESP desde el stream de Pub/Sub.
+        /// Devuelve un Element parseado o un error.
+        // Publicar mensaje NUEVO sin sostener locks prolongados
         let nuevo_msg = format!("NUEVO|{}", nombre);
-        let _ = self.publicar_mensaje("canal_control", &nuevo_msg);
+        if let Err(e) = self.publicar_mensaje("canal_control", &nuevo_msg) {
+            self.log(&format!("[ERROR] No se pudo publicar NUEVO: {:?}", e));
+            // No retornamos Err aquí porque tal vez igual queremos continuar con el JOIN
+        }
 
-        // Pequeño delay para permitir que el microservicio se suscriba antes del JOIN
+        // Pequeño delay opcional para que el microservicio procese el NUEVO antes del JOIN
         std::thread::sleep(std::time::Duration::from_millis(100));
 
-        let join_msg = format!("JOIN|{}", self.id);
-        let _ = self.publicar_mensaje(nombre, &join_msg);
+        // Publicar mensaje JOIN (el microservicio ya debería estar suscripto al canal)
+        let join_msg = format!("JOIN|{}", id_local);
+        if let Err(e) = self.publicar_mensaje(nombre, &join_msg) {
+            self.log(&format!("[ERROR] No se pudo publicar JOIN: {:?}", e));
+        }
 
         Ok(())
     }
 
-    /// Lee un mensaje RESP desde el stream de Pub/Sub.
-    /// Devuelve un Element parseado o un error.
     pub fn leer_mensaje(stream: &mut TcpStream) -> Result<Element, std::io::Error> {
         let mut buffer = [0u8; 2048];
         let n = stream.read(&mut buffer)?;
