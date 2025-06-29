@@ -32,6 +32,9 @@ pub enum Error {
     ConnectionClosed,
     NotAuthenticated,
     InvalidCredentials,
+    DecryptFailed,
+    EncryptFailed,
+    CouldNotCreateCryptoEncoder,
 }
 
 impl std::fmt::Display for Error {
@@ -57,6 +60,9 @@ impl std::fmt::Display for Error {
             Error::ConnectionClosed => writeln!(f, "Connection closed"),
             Error::NotAuthenticated => writeln!(f, "User is not authenticated"),
             Error::InvalidCredentials => writeln!(f, "Invalid credentials"),
+            Error::DecryptFailed => writeln!(f, "Decrypt failed"),
+            Error::EncryptFailed => writeln!(f, "Encryption failed"),
+            Error::CouldNotCreateCryptoEncoder => writeln!(f, "Could not create crypto encoder"),
         }
     }
 }
