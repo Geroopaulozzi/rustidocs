@@ -2,8 +2,11 @@ use servidor::cluster::bus::Mensaje;
 use servidor::cluster::cluster_bus::ClusterBus;
 use servidor::cluster::nodo_info::NodoInfo;
 use servidor::config::NodoConfig;
+use servidor::server_logger::{Event, ServerLogger};
 
 use std::fs;
+use std::sync::mpsc;
+use std::thread;
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -13,7 +16,11 @@ const RETRY_INTERVAL_MS: u64 = 1000;
 fn main() {
     println!("Iniciando Cluster Manager");
 
-    let nodos = cargar_nodos_desde_configs("./nodos/");
+    let mut logger = ServerLogger::new("/tmp/cluster_manager.log".into(), true);
+    let sender = logger.get_sender();
+    thread::spawn(move || logger.listen());
+
+    let nodos = cargar_nodos_desde_configs("./nodos/", &sender);
 
     let masters: Vec<_> = nodos
         .iter()
@@ -27,36 +34,83 @@ fn main() {
         .map(|(id, cfg)| (id, cfg))
         .collect();
 
-    println!("Masters: {}", masters.len());
-    println!("Replicas: {}", replicas.len());
+    let _ = sender.send(Event::Information(format!("Masters: {}", masters.len())));
+    let _ = sender.send(Event::Information(format!("Replicas: {}", replicas.len())));
 
-    ejecutar_meet(&nodos);
+    ejecutar_meet(&nodos, &sender);
     sleep(Duration::from_secs(2));
 
-    esperar_que_todos_esten_online(&nodos);
-    asignar_slots(&masters);
-    asignar_replicas_round_robin(&masters, &replicas);
+    esperar_que_todos_esten_online(&nodos, &sender);
+    asignar_slots(&masters, &sender);
+    asignar_replicas_round_robin(&masters, &replicas, &sender);
 }
 
-fn cargar_nodos_desde_configs(path: &str) -> Vec<(String, NodoConfig)> {
+fn cargar_nodos_desde_configs(
+    path: &str,
+    logger: &mpsc::Sender<Event>,
+) -> Vec<(String, NodoConfig)> {
     let mut nodos = Vec::new();
 
-    for entry in fs::read_dir(path).expect("Error leyendo directorio de configs") {
-        let entry = entry.expect("Error en entry");
+    let entries = match fs::read_dir(path) {
+        Ok(e) => e,
+        Err(err) => {
+            let _ = logger.send(Event::ErrorEvent(format!(
+                "Error leyendo directorio de configs: {}",
+                err
+            )));
+            return nodos;
+        }
+    };
+
+    for entry_result in entries {
+        let entry = match entry_result {
+            Ok(e) => e,
+            Err(err) => {
+                let _ = logger.send(Event::ErrorEvent(format!(
+                    "Error accediendo a una entrada: {}",
+                    err
+                )));
+                continue;
+            }
+        };
+
         let path = entry.path();
         if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("conf") {
-            let config = NodoConfig::load(path.to_str().unwrap()).expect("Error parseando config");
-            nodos.push((config.node_id.clone(), config));
+            let path_str = match path.to_str() {
+                Some(s) => s,
+                None => {
+                    let _ = logger.send(Event::ErrorEvent(
+                        "No se pudo convertir path a string".into(),
+                    ));
+                    continue;
+                }
+            };
+
+            match NodoConfig::load(path_str) {
+                Ok(config) => {
+                    let _ = logger.send(Event::Information(format!(
+                        "Cargado nodo: {}",
+                        config.node_id
+                    )));
+                    nodos.push((config.node_id.clone(), config));
+                }
+                Err(err) => {
+                    let _ = logger.send(Event::ErrorEvent(format!(
+                        "Error parseando config '{}': {}",
+                        path_str, err
+                    )));
+                }
+            }
         }
     }
 
     nodos
 }
 
-fn ejecutar_meet(nodos: &Vec<(String, NodoConfig)>) {
+fn ejecutar_meet(nodos: &Vec<(String, NodoConfig)>, logger: &mpsc::Sender<Event>) {
     for (id_a, nodo_a) in nodos {
         let direccion_a = format!("{}:{}", nodo_a.ip, nodo_a.puerto_cluster);
-        let bus = ClusterBus::nuevo("manager".to_string(), 0);
+        let bus = ClusterBus::nuevo("manager".to_string(), 0, logger.clone());
 
         let _ = bus.conectar_a(id_a, &direccion_a);
 
@@ -70,46 +124,54 @@ fn ejecutar_meet(nodos: &Vec<(String, NodoConfig)>) {
                     nodo_b.es_master,
                 );
                 if let Err(error) = bus.enviar_a(id_a, &Mensaje::Meet(info_b.clone())) {
-                    eprintln!("error: {} enviando mensaje a: {}", error, info_b.id)
+                    let _ = logger.send(Event::ErrorEvent(format!(
+                        "error: {} enviando mensaje a: {}",
+                        error, info_b.id
+                    )));
                 }
             }
         }
     }
 
-    println!("MEET completo.");
+    let _ = logger.send(Event::Important("MEET completo.".into()));
 }
 
-fn esperar_que_todos_esten_online(nodos: &Vec<(String, NodoConfig)>) {
-    println!("Esperando que todos los nodos estén online...");
+fn esperar_que_todos_esten_online(nodos: &Vec<(String, NodoConfig)>, logger: &mpsc::Sender<Event>) {
+    let _ = logger.send(Event::Important(
+        "Esperando que todos los nodos estén online...".into(),
+    ));
 
     for (id, nodo) in nodos {
         let direccion = format!("{}:{}", nodo.ip, nodo.puerto_cluster);
         let mut conectado = false;
 
         for intento in 1..=RETRIES {
-            let bus = ClusterBus::nuevo("manager".to_string(), 0);
+            let bus = ClusterBus::nuevo("manager".to_string(), 0, logger.clone());
             if bus.conectar_a(id, &direccion).is_ok() {
                 conectado = true;
-                println!("[manager] Nodo {} online.", id);
+                let _ = logger.send(Event::Information(format!("[manager] Nodo {} online.", id)));
                 break;
             } else {
-                println!(
+                let _ = logger.send(Event::Information(format!(
                     "[manager] Intento {}/{} fallido para nodo {}. Reintentando...",
                     intento, RETRIES, id
-                );
+                )));
                 sleep(Duration::from_millis(RETRY_INTERVAL_MS));
             }
         }
 
         if !conectado {
-            println!("[manager] ERROR: Nodo {} no responde.", id);
+            let _ = logger.send(Event::ErrorEvent(format!(
+                "[manager] ERROR: Nodo {} no responde.",
+                id
+            )));
         }
     }
 
-    println!("Todos los nodos disponibles.");
+    let _ = logger.send(Event::Important("Todos los nodos disponibles.".into()));
 }
 
-fn asignar_slots(masters: &Vec<(&String, &NodoConfig)>) {
+fn asignar_slots(masters: &Vec<(&String, &NodoConfig)>, logger: &mpsc::Sender<Event>) {
     let total_slots = 16384;
     let slots_por_nodo = total_slots / masters.len();
 
@@ -124,19 +186,28 @@ fn asignar_slots(masters: &Vec<(&String, &NodoConfig)>) {
         let slots: Vec<u16> = (start as u16..end as u16).collect();
 
         let direccion = format!("{}:{}", cfg.ip, cfg.puerto_cluster);
-        let bus = ClusterBus::nuevo("manager".to_string(), 0);
+        let bus = ClusterBus::nuevo("manager".to_string(), 0, logger.clone());
         let _ = bus.conectar_a(id, &direccion);
         if let Err(error) = bus.enviar_a(id, &Mensaje::AssignSlots(slots)) {
-            eprintln!("error: {} al enviar a: {}", error, id);
+            let _ = logger.send(Event::ErrorEvent(format!(
+                "error: {} al enviar a: {}",
+                error, id
+            )));
         }
 
-        println!("Slots {}..{} asignados a master {}", start, end - 1, id);
+        let _ = logger.send(Event::Information(format!(
+            "Slots {}..{} asignados a master {}",
+            start,
+            end - 1,
+            id
+        )));
     }
 }
 
 fn asignar_replicas_round_robin(
     masters: &[(&String, &NodoConfig)],
     replicas: &Vec<(&String, &NodoConfig)>,
+    logger: &mpsc::Sender<Event>,
 ) {
     let total_masters = masters.len();
     let total_slots = 16384;
@@ -154,45 +225,39 @@ fn asignar_replicas_round_robin(
         };
         let slots: Vec<u16> = (start as u16..end as u16).collect();
 
-        // Enviar a la réplica
         let direccion_replica = format!("{}:{}", replica_cfg.ip, replica_cfg.puerto_cluster);
-        let bus_r = ClusterBus::nuevo("manager".to_string(), 0);
+        let bus_r = ClusterBus::nuevo("manager".to_string(), 0, logger.clone());
         let _ = bus_r.conectar_a(replica_id, &direccion_replica);
-        if let Err(error) = bus_r.enviar_a(
+        let _ = bus_r.enviar_a(
             replica_id,
             &Mensaje::AssignReplica {
                 replica_id: (*replica_id).clone(),
                 master_id: (*master_id).clone(),
             },
-        ) {
-            eprintln!("error: {} al enviar a: {}", error, replica_id);
-        }
-        if let Err(error) = bus_r.enviar_a(replica_id, &Mensaje::AssignSlots(slots.clone())) {
-            eprintln!("error: {} al enviar a: {}", error, replica_id);
-        }
+        );
+        let _ = bus_r.enviar_a(replica_id, &Mensaje::AssignSlots(slots.clone()));
 
-        // Enviar al master también
         let direccion_master = format!("{}:{}", master_cfg.ip, master_cfg.puerto_cluster);
-        let bus_m = ClusterBus::nuevo("manager".to_string(), 0);
+        let bus_m = ClusterBus::nuevo("manager".to_string(), 0, logger.clone());
         let _ = bus_m.conectar_a(master_id, &direccion_master);
-        if let Err(error) = bus_m.enviar_a(
+        let _ = bus_m.enviar_a(
             master_id,
             &Mensaje::AssignReplica {
                 replica_id: (*replica_id).clone(),
                 master_id: (*master_id).clone(),
             },
-        ) {
-            eprintln!("error: {} al enviar a: {}", error, master_id);
-        }
+        );
 
-        println!(
+        let _ = logger.send(Event::Information(format!(
             "Replica {} asignada a master {} con slots {}..{}",
             replica_id,
             master_id,
             start,
             end - 1
-        );
+        )));
     }
 
-    println!("Asignación de réplicas (round-robin) finalizada.");
+    let _ = logger.send(Event::Important(
+        "Asignación de réplicas (round-robin) finalizada.".into(),
+    ));
 }

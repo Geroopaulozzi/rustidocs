@@ -3,6 +3,7 @@ use crate::cluster::cluster_bus::ClusterBus;
 use crate::cluster::new_command_handler::new_command_handler;
 use crate::cluster::nodo::Nodo;
 use crate::redis_commands::pubsub::{PubSubContext, PubSubRegistry, get_pubsub_handler};
+use crate::server_logger::Event;
 use common::element::Element;
 use common::parser::parse_element;
 use common::serializer::serialize_element;
@@ -11,6 +12,7 @@ use crate::user_db::UserDatabase;
 use common::errors::Error;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc::Sender;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
@@ -30,19 +32,28 @@ pub fn iniciar_tcp_server(
     let listener = match TcpListener::bind(&addr) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("Error al bindear servidor TCP en {}: {}", addr, e);
+            if let Ok(n) = nodo.lock() {
+                n.log_error(&format!("Error al bindear servidor TCP en {}: {}", addr, e));
+            }
             return;
         }
     };
 
-    let nodo_id = if let Ok(nodo_guard) = nodo.lock() {
-        nodo_guard.info.id.clone()
-    } else {
-        eprintln!("Error al obtener lock de nodo al iniciar servidor TCP");
-        return;
+    let nodo_id = match nodo.lock() {
+        Ok(n) => n.info.id.clone(),
+        Err(e) => {
+            let n = e.into_inner();
+            n.log_error("Error al obtener lock de nodo al iniciar servidor TCP");
+            return;
+        }
     };
 
-    println!("[{}] Servidor TCP escuchando en {}", nodo_id, addr);
+    if let Ok(n) = nodo.lock() {
+        n.log_important(&format!(
+            "[{}] Servidor TCP escuchando en {}",
+            nodo_id, addr
+        ));
+    }
 
     let (global_pub_tx, global_pub_rx) = mpsc::channel::<GlobalPubSubMessage>();
     start_pubsub_dispatcher(Arc::clone(&registry), global_pub_rx);
@@ -59,24 +70,19 @@ pub fn iniciar_tcp_server(
                 let nodo_clonado = Arc::clone(&nodo);
                 let registry_clonado = Arc::clone(&registry);
                 let pub_tx_clonado = global_pub_tx.clone();
+                let bus_clonado = Arc::clone(&bus);
 
                 if let Ok(nodo_guard) = nodo.lock() {
                     let info = &nodo_guard.info;
-                    println!(
-                        "[{}] Cliente #{} conectado al nodo {}:{} (ID: {}). Rol: {}",
-                        info.id,
+                    nodo_guard.log_important(&format!(
+                        "Cliente #{} conectado al nodo {}:{} (ID: {}). Rol: {}",
                         client_id,
                         info.ip,
                         info.puerto_clientes,
                         info.id,
-                        if nodo_guard.info.es_master {
-                            "MASTER"
-                        } else {
-                            "REPLICA"
-                        }
-                    );
+                        if info.es_master { "MASTER" } else { "REPLICA" }
+                    ));
                 }
-                let bus_clonado = Arc::clone(&bus);
 
                 thread::spawn(move || {
                     manejar_cliente(
@@ -89,7 +95,11 @@ pub fn iniciar_tcp_server(
                     );
                 });
             }
-            Err(e) => eprintln!("Error aceptando conexión: {}", e),
+            Err(e) => {
+                if let Ok(n) = nodo.lock() {
+                    n.log_error(&format!("Error aceptando conexión: {}", e));
+                }
+            }
         }
     }
 }
@@ -105,15 +115,20 @@ fn manejar_cliente(
     let (write_tx, write_rx) = mpsc::channel::<String>();
     let mut my_channels = Vec::new();
     let mut my_patterns = Vec::new();
+
     let mut writer = match stream.try_clone() {
         Ok(w) => w,
         Err(e) => {
-            eprintln!("Error clonando stream para cliente {}: {}", client_id, e);
+            if let Ok(n) = nodo.lock().map_err(|e| e.into_inner()) {
+                n.log_error(&format!(
+                    "Error clonando stream para cliente {}: {}",
+                    client_id, e
+                ));
+            }
             return;
         }
     };
 
-    // Thread para escribir respuestas al cliente
     thread::spawn(move || {
         for msg in write_rx {
             if writer.write_all(msg.as_bytes()).is_err() {
@@ -127,8 +142,24 @@ fn manejar_cliente(
         Err(poisoned_node) => poisoned_node.into_inner().user_db.clone(),
     };
 
-    if handle_handshake(&mut stream, &write_tx, user_db).is_err() {
+    let logger = match nodo.lock() {
+        Ok(n) => n.get_logger(),
+        Err(e) => {
+            e.into_inner()
+                .log_error("No se pudo obtener logger para handshake");
+            return;
+        }
+    };
+
+    if handle_handshake(&mut stream, &write_tx, user_db, &logger).is_err() {
         return;
+    }
+
+    if let Ok(nodo_guard) = nodo.lock().map_err(|e| e.into_inner()) {
+        nodo_guard.log_important(&format!(
+            "Cliente #{} autenticado y listo para operar en nodo {}",
+            client_id, nodo_guard.info.id
+        ));
     }
 
     let mut buffer = Vec::new();
@@ -136,7 +167,7 @@ fn manejar_cliente(
 
     loop {
         match stream.read(&mut tmp) {
-            Ok(0) => break, // conexión cerrada
+            Ok(0) => break,
             Ok(n) => {
                 buffer.extend_from_slice(&tmp[..n]);
                 while let Ok(Some(elem)) = parse_element(&mut buffer) {
@@ -160,7 +191,9 @@ fn manejar_cliente(
                         if let Ok(n) = nodo.lock() {
                             pubsub_handler(&elem, n.db.clone(), &mut ps_ctx)
                         } else {
-                            eprintln!("Error obteniendo lock de nodo en pubsub handler");
+                            if let Ok(n) = nodo.lock().map_err(|e| e.into_inner()) {
+                                n.log_error("Error obteniendo lock de nodo en pubsub handler");
+                            }
                             Element::ErrorType("INTERNAL ERROR".into())
                         }
                     } else {
@@ -174,7 +207,9 @@ fn manejar_cliente(
                 }
             }
             Err(e) => {
-                eprintln!("Error leyendo del stream: {}", e);
+                if let Ok(n) = nodo.lock().map_err(|e| e.into_inner()) {
+                    n.log_error(&format!("Error leyendo del stream: {}", e));
+                }
                 break;
             }
         }
@@ -185,12 +220,12 @@ fn handle_handshake(
     stream: &mut TcpStream,
     write_tx: &mpsc::Sender<String>,
     user_db: UserDatabase,
+    logger: &Sender<Event>,
 ) -> Result<String, Error> {
     let mut buffer = Vec::<u8>::new();
     let mut tmp = [0u8; 512];
 
     loop {
-        // leer hasta tener un Element completo
         let n = match stream.read(&mut tmp) {
             Ok(0) => return Err(Error::ConnectionClosed),
             Ok(n) => n,
@@ -208,23 +243,23 @@ fn handle_handshake(
                         return Err(Error::BadHandshakeFormat);
                     }
                 };
-                let verify_result = user_db.verify_password(user, pass);
+
                 match user_db.verify_password(user, pass) {
                     Ok(_) => {
                         let _ = write_tx.send("+OK\r\n".into());
-                        println!("se registro el usuario {}", user);
-                        println!("se registro el usuario {}", user);
-                        println!("se registro el usuario {}", user);
-                        println!("se registro el usuario {}", user);
-                        println!("se registro el usuario {}", user);
-                        println!("se registro el usuario {}", user);
-                        println!("se registro el usuario {}", user);
-                        println!("se registro el usuario {}", user);
+                        let _ = logger.send(Event::Important(format!(
+                            "Se registró el usuario '{}'",
+                            user
+                        )));
                         Ok(user.to_string())
                     }
-                    Err(_) => {
+                    Err(e) => {
                         let _ = write_tx.send("-ERR invalid password\r\n".into());
-                        Err(verify_result.unwrap_err()) //esto en si retorna el valor de "error" dentro de la funcion, pero no es un unwrap, sino que devuelve el commmon::error que es un tipo que generamos nosotros, sirve para manejar el error, por ende, no es un unwrap per se
+                        let _ = logger.send(Event::ErrorEvent(format!(
+                            "Handshake fallido para '{}': {}",
+                            user, e
+                        )));
+                        Err(e)
                     }
                 }
             } else {
@@ -235,28 +270,6 @@ fn handle_handshake(
     }
 }
 
-// fn extraer_slot(elem: &Element, nodo: &Arc<Mutex<Nodo>>) -> (String, bool) {
-//     if let Element::List(items) = elem {
-//         if items.len() >= 2 {
-//             if let Element::RedisString(clave) = &items[1] {
-//                 let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
-//                 let nodo_guard = nodo.lock().unwrap();
-//                 return (clave.clone(), nodo_guard.slots.contains(&(slot)));
-//             }
-//         }
-//     }
-//     ("".to_string(), true)
-// }
-
-// fn generar_moved(nodo: &Arc<Mutex<Nodo>>, clave: &str) -> Element {
-//     let slot = State::<XMODEM>::calculate(clave.as_bytes()) % 16384;
-//     let nodo_guard = nodo.lock().unwrap();
-//     Element::ErrorType(format!(
-//         "MOVED {} {}:{}",
-//         slot, nodo_guard.info.ip, nodo_guard.info.puerto_clientes
-//     ))
-// }
-
 fn start_pubsub_dispatcher(registry: Arc<PubSubRegistry>, rx: mpsc::Receiver<GlobalPubSubMessage>) {
     thread::spawn(move || {
         for (channel, message) in rx {
@@ -264,9 +277,3 @@ fn start_pubsub_dispatcher(registry: Arc<PubSubRegistry>, rx: mpsc::Receiver<Glo
         }
     });
 }
-
-// Agrego esto para no integrar logger aun e ir integrando de a poco
-// fn dummy_logger() -> mpsc::Sender<Event> {
-//     let (_tx, _rx) = mpsc::channel();
-//     _tx
-// }
