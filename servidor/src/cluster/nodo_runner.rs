@@ -15,6 +15,7 @@ const INTERVALO_GOSSIP_MS: u64 = 50;
 const TIMEOUT_PFAIL_MS: u64 = 3000;
 
 pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
+    // Intentamos clonar el pubsub_registry
     let registry = match nodo.lock() {
         Ok(n) => Arc::clone(&n.pubsub_registry),
         Err(e) => {
@@ -28,6 +29,7 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
         }
     };
 
+    // Intentamos obtener el puerto para el servidor TCP
     let puerto_tcp = match nodo.lock() {
         Ok(n) => n.info.puerto_clientes,
         Err(e) => {
@@ -40,6 +42,8 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
             return;
         }
     };
+
+    // Clonamos para el thread TCP
     let nodo_clonado = Arc::clone(&nodo);
     let registry_clonado = Arc::clone(&registry);
     let bus_clonado = Arc::clone(&bus);
@@ -48,16 +52,20 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
         iniciar_tcp_server(nodo_clonado, puerto_tcp, registry_clonado, bus_clonado);
     });
 
+    // Vector compartido de mensajes
     let mensajes: Arc<Mutex<Vec<Mensaje>>> = Arc::new(Mutex::new(Vec::new()));
     let mensajes_clone = Arc::clone(&mensajes);
 
+    // Iniciamos escucha del bus, empujando mensajes a la cola
     bus.iniciar_escucha(Arc::new(move |msg| {
-        let mut queue = mensajes_clone.lock().unwrap();
-        queue.push(msg);
+        if let Ok(mut queue) = mensajes_clone.lock() {
+            queue.push(msg);
+        }
     }));
 
     let mut ultimo_gossip = Instant::now();
 
+    // Bucle principal del nodo
     loop {
         procesar_mensajes(&nodo, &mensajes, &bus);
         verificar_fallos(&nodo, &bus);

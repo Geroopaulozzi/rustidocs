@@ -146,7 +146,7 @@ fn find_crlf(buf: &[u8]) -> Option<usize> {
 pub fn parse_input_to_element(input: &str) -> Element {
     if input.to_uppercase().starts_with("PUBLISH ") {
         let mut parts = input.splitn(3, ' ');
-        let cmd = parts.next().unwrap().to_string();
+        let cmd = parts.next().unwrap_or("").to_string();
         let chan = parts.next().unwrap_or("").to_string();
         let msg = parts.next().unwrap_or("").to_string();
         Element::List(vec![

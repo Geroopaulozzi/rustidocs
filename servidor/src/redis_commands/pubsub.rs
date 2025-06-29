@@ -24,10 +24,13 @@ pub fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
     if pattern == "*" {
         return true;
     }
+
     let parts: Vec<&str> = pattern.split('*').collect();
+
     if parts.len() == 1 {
         return pattern == channel;
     }
+
     let mut start = 0;
     if !parts[0].is_empty() {
         if !channel.starts_with(parts[0]) {
@@ -35,7 +38,8 @@ pub fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
         }
         start = parts[0].len();
     }
-    for seg in &parts[1..parts.len() - 1] {
+
+    for seg in &parts[1..parts.len().saturating_sub(1)] {
         if seg.is_empty() {
             continue;
         }
@@ -45,10 +49,13 @@ pub fn matches_simple_pattern(pattern: &str, channel: &str) -> bool {
             return false;
         }
     }
-    let last = parts.last().unwrap();
-    if !last.is_empty() && !channel.ends_with(last) {
-        return false;
+
+    if let Some(last) = parts.last() {
+        if !last.is_empty() && !channel.ends_with(last) {
+            return false;
+        }
     }
+
     true
 }
 
@@ -74,10 +81,17 @@ impl PubSubRegistry {
 
     /// Suscribe un cliente a un canal específico.
     pub fn subscribe(&self, channel: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
-        let mut ch = self.channels.lock().unwrap();
-        let entry = ch.entry(channel.to_string()).or_default();
-        entry.push((client_id, tx));
-        entry.len() as i32
+        match self.channels.lock() {
+            Ok(mut ch) => {
+                let entry = ch.entry(channel.to_string()).or_default();
+                entry.push((client_id, tx));
+                entry.len() as i32
+            }
+            Err(_) => {
+                // Si ocurre un PoisonError, devolvemos 0 como indicador de que no se suscribió
+                0
+            }
+        }
     }
 
     /// Desuscribe un cliente de un canal.
@@ -114,20 +128,34 @@ impl PubSubRegistry {
 
     /// Suscribe un cliente a un patrón.
     pub fn psubscribe(&self, pattern: &str, client_id: usize, tx: mpsc::Sender<String>) -> i32 {
-        let mut pat = self.patterns.lock().unwrap();
-        let entry = pat.entry(pattern.to_string()).or_default();
-        entry.push((client_id, tx));
-        entry.len() as i32
+        match self.patterns.lock() {
+            Ok(mut pat) => {
+                let entry = pat.entry(pattern.to_string()).or_default();
+                entry.push((client_id, tx));
+                entry.len() as i32
+            }
+            Err(_) => {
+                // En caso de error al obtener el lock, devolvemos 0 para indicar que no se suscribió
+                0
+            }
+        }
     }
 
     /// Desuscribe un cliente de un patrón.
     pub fn punsubscribe(&self, pattern: &str, client_id: usize) -> i32 {
-        let mut pat = self.patterns.lock().unwrap();
-        if let Some(entry) = pat.get_mut(pattern) {
-            entry.retain(|(id, _)| *id != client_id);
-            entry.len() as i32
-        } else {
-            0
+        match self.patterns.lock() {
+            Ok(mut pat) => {
+                if let Some(entry) = pat.get_mut(pattern) {
+                    entry.retain(|(id, _)| *id != client_id);
+                    entry.len() as i32
+                } else {
+                    0
+                }
+            }
+            Err(_) => {
+                // En caso de error de lock, devolvemos 0
+                0
+            }
         }
     }
 
@@ -141,8 +169,9 @@ impl PubSubRegistry {
         let serialized = common::serializer::serialize_element(&payload);
 
         let mut count = 0;
-        {
-            let ch = self.channels.lock().unwrap();
+
+        // Lock de canales
+        if let Ok(ch) = self.channels.lock() {
             if let Some(list) = ch.get(channel) {
                 for (_id, tx) in list {
                     if tx.send(serialized.clone()).is_ok() {
@@ -151,8 +180,9 @@ impl PubSubRegistry {
                 }
             }
         }
-        {
-            let pat = self.patterns.lock().unwrap();
+
+        // Lock de patrones
+        if let Ok(pat) = self.patterns.lock() {
             for (pattern, list) in pat.iter() {
                 if matches_simple_pattern(pattern, channel) {
                     for (_id, tx) in list {
@@ -163,6 +193,7 @@ impl PubSubRegistry {
                 }
             }
         }
+
         count
     }
 }

@@ -27,6 +27,7 @@ pub fn handle_sadd(
         "Client: {} sent a SADD with the arguments: {}",
         client_id, args
     )));
+
     let items = if let Element::List(v) = args {
         if v.len() >= 3 {
             v
@@ -36,29 +37,39 @@ pub fn handle_sadd(
     } else {
         return Element::ErrorType("ERR malformed SADD command".into());
     };
+
     let key = if let Element::RedisString(k) = &items[1] {
         k.clone()
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
-    let mut database = infra.write().unwrap();
-    let mut set = match database.get(&key) {
-        Some(Element::Set(existing)) => existing.clone(),
-        Some(_) => {
-            return Element::ErrorType(
-                "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
-            );
+
+    match infra.write() {
+        Ok(mut database) => {
+            let mut set = match database.get(&key) {
+                Some(Element::Set(existing)) => existing.clone(),
+                Some(_) => {
+                    return Element::ErrorType(
+                        "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
+                    );
+                }
+                None => HashSet::new(),
+            };
+
+            let mut added = 0;
+            for member in &items[2..] {
+                if set.insert(member.clone()) {
+                    added += 1;
+                }
+            }
+
+            database.insert(key, Element::Set(set));
+            Element::Integer(added)
         }
-        None => HashSet::new(),
-    };
-    let mut added = 0;
-    for member in &items[2..] {
-        if set.insert(member.clone()) {
-            added += 1;
-        }
+        Err(_) => Element::ErrorType(
+            "ERR no se pudo obtener acceso de escritura a la base de datos".into(),
+        ),
     }
-    database.insert(key, Element::Set(set));
-    Element::Integer(added)
 }
 
 /// `SREM key member [member ...]`
@@ -77,6 +88,7 @@ pub fn handle_srem(
         "Client: {} sent a SREM with the arguments: {}",
         client_id, args
     )));
+
     let items = if let Element::List(v) = args {
         if v.len() >= 3 {
             v
@@ -86,32 +98,42 @@ pub fn handle_srem(
     } else {
         return Element::ErrorType("ERR malformed SREM command".into());
     };
+
     let key = if let Element::RedisString(k) = &items[1] {
         k.clone()
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
+
     let mut removed = 0;
-    let mut database = infra.write().unwrap();
-    if let Some(existing) = database.get(&key) {
-        match existing {
-            Element::Set(old_set) => {
-                let mut set = old_set.clone();
-                for member in &items[2..] {
-                    if set.remove(member) {
-                        removed += 1;
+
+    match infra.write() {
+        Ok(mut database) => {
+            if let Some(existing) = database.get(&key) {
+                match existing {
+                    Element::Set(old_set) => {
+                        let mut set = old_set.clone();
+                        for member in &items[2..] {
+                            if set.remove(member) {
+                                removed += 1;
+                            }
+                        }
+                        database.insert(key, Element::Set(set));
+                    }
+                    _ => {
+                        return Element::ErrorType(
+                            "WRONGTYPE Operation against a key holding the wrong kind of value"
+                                .into(),
+                        );
                     }
                 }
-                database.insert(key, Element::Set(set));
             }
-            _ => {
-                return Element::ErrorType(
-                    "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
-                );
-            }
+            Element::Integer(removed)
         }
+        Err(_) => Element::ErrorType(
+            "ERR no se pudo obtener acceso de escritura a la base de datos".into(),
+        ),
     }
-    Element::Integer(removed)
 }
 
 /// `SMEMBERS key`
@@ -130,6 +152,7 @@ pub fn handle_smembers(
         "Client: {} sent a SMEMBERS with the arguments: {}",
         client_id, args
     )));
+
     let items = if let Element::List(v) = args {
         if v.len() == 2 {
             v
@@ -139,18 +162,24 @@ pub fn handle_smembers(
     } else {
         return Element::ErrorType("ERR malformed SMEMBERS command".into());
     };
+
     let key = if let Element::RedisString(k) = &items[1] {
         k
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
-    let database = infra.read().unwrap();
-    match database.get(key) {
-        Some(Element::Set(set)) => Element::Set(set.clone()),
-        Some(_) => Element::ErrorType(
-            "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
-        ),
-        None => Element::Set(HashSet::new()),
+
+    match infra.read() {
+        Ok(database) => match database.get(key) {
+            Some(Element::Set(set)) => Element::Set(set.clone()),
+            Some(_) => Element::ErrorType(
+                "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
+            ),
+            None => Element::Set(HashSet::new()),
+        },
+        Err(_) => {
+            Element::ErrorType("ERR no se pudo obtener acceso de lectura a la base de datos".into())
+        }
     }
 }
 
@@ -170,6 +199,7 @@ pub fn handle_sismember(
         "Client: {} sent a SISMEMBER with the arguments: {}",
         client_id, args
     )));
+
     let items = if let Element::List(v) = args {
         if v.len() == 3 {
             v
@@ -179,25 +209,32 @@ pub fn handle_sismember(
     } else {
         return Element::ErrorType("ERR malformed SISMEMBER command".into());
     };
+
     let key = if let Element::RedisString(k) = &items[1] {
         k
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
+
     let member = &items[2];
-    let database = infra.read().unwrap();
-    match database.get(key) {
-        Some(Element::Set(set)) => {
-            if set.contains(member) {
-                Element::Integer(1)
-            } else {
-                Element::Integer(0)
+
+    match infra.read() {
+        Ok(database) => match database.get(key) {
+            Some(Element::Set(set)) => {
+                if set.contains(member) {
+                    Element::Integer(1)
+                } else {
+                    Element::Integer(0)
+                }
             }
+            Some(_) => Element::ErrorType(
+                "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
+            ),
+            None => Element::Integer(0),
+        },
+        Err(_) => {
+            Element::ErrorType("ERR no se pudo obtener acceso de lectura a la base de datos".into())
         }
-        Some(_) => Element::ErrorType(
-            "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
-        ),
-        None => Element::Integer(0),
     }
 }
 
@@ -217,6 +254,7 @@ pub fn handle_scard(
         "Client: {} sent a SCARD with the arguments: {}",
         client_id, args
     )));
+
     let items = if let Element::List(v) = args {
         if v.len() == 2 {
             v
@@ -226,18 +264,24 @@ pub fn handle_scard(
     } else {
         return Element::ErrorType("ERR malformed SCARD command".into());
     };
+
     let key = if let Element::RedisString(k) = &items[1] {
         k
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
-    let database = infra.read().unwrap();
-    match database.get(key) {
-        Some(Element::Set(set)) => Element::Integer(set.len() as i32),
-        Some(_) => Element::ErrorType(
-            "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
-        ),
-        None => Element::Integer(0),
+
+    match infra.read() {
+        Ok(database) => match database.get(key) {
+            Some(Element::Set(set)) => Element::Integer(set.len() as i32),
+            Some(_) => Element::ErrorType(
+                "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
+            ),
+            None => Element::Integer(0),
+        },
+        Err(_) => {
+            Element::ErrorType("ERR no se pudo obtener acceso de lectura a la base de datos".into())
+        }
     }
 }
 
@@ -257,6 +301,7 @@ pub fn handle_sunion(
         "Client: {} sent a SUNION with the arguments: {}",
         client_id, args
     )));
+
     let items = if let Element::List(v) = args {
         if v.len() >= 2 {
             &v[1..]
@@ -266,20 +311,30 @@ pub fn handle_sunion(
     } else {
         return Element::ErrorType("ERR malformed SUNION command".into());
     };
+
     let mut result = HashSet::new();
-    let db = infra.read().unwrap();
-    for key_el in items {
-        if let Element::RedisString(key) = key_el {
-            if let Some(Element::Set(set)) = db.get(key) {
-                for member in set {
-                    result.insert(member.clone());
+
+    match infra.read() {
+        Ok(db) => {
+            for key_el in items {
+                if let Element::RedisString(key) = key_el {
+                    if let Some(Element::Set(set)) = db.get(key) {
+                        for member in set {
+                            result.insert(member.clone());
+                        }
+                    }
+                    // Si existe y no es set, se ignora silenciosamente (como Redis)
+                    // Si no existe, también se ignora
+                } else {
+                    return Element::ErrorType("ERR key must be a string".into());
                 }
             }
-        } else {
-            return Element::ErrorType("ERR key must be a string".into());
+            Element::Set(result)
+        }
+        Err(_) => {
+            Element::ErrorType("ERR no se pudo obtener acceso de lectura a la base de datos".into())
         }
     }
-    Element::Set(result)
 }
 
 /// `SINTER key [key ...]`
@@ -298,6 +353,7 @@ pub fn handle_sinter(
         "Client: {} sent a SINTER with the arguments: {}",
         client_id, args
     )));
+
     let items = if let Element::List(v) = args {
         if v.len() >= 2 {
             &v[1..]
@@ -307,8 +363,18 @@ pub fn handle_sinter(
     } else {
         return Element::ErrorType("ERR malformed SINTER command".into());
     };
+
     let mut iter = items.iter();
-    let db = infra.read().unwrap();
+
+    let db = match infra.read() {
+        Ok(db) => db,
+        Err(_) => {
+            return Element::ErrorType(
+                "ERR no se pudo obtener acceso de lectura a la base de datos".into(),
+            );
+        }
+    };
+
     let first = if let Some(Element::RedisString(k)) = iter.next() {
         match db.get(k) {
             Some(Element::Set(set)) => set.clone(),
@@ -318,6 +384,7 @@ pub fn handle_sinter(
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
+
     let result = iter.fold(first, |acc, key_el| {
         if let Element::RedisString(k) = key_el {
             if let Some(Element::Set(set)) = db.get(k) {
@@ -329,6 +396,7 @@ pub fn handle_sinter(
             HashSet::new()
         }
     });
+
     Element::Set(result)
 }
 
@@ -348,6 +416,7 @@ pub fn handle_sdiff(
         "Client: {} sent a SDIFF with the arguments: {}",
         client_id, args
     )));
+
     let items = if let Element::List(v) = args {
         if v.len() >= 2 {
             &v[1..]
@@ -357,8 +426,18 @@ pub fn handle_sdiff(
     } else {
         return Element::ErrorType("ERR malformed SDIFF command".into());
     };
+
     let mut iter = items.iter();
-    let database = infra.read().unwrap();
+
+    let database = match infra.read() {
+        Ok(db) => db,
+        Err(_) => {
+            return Element::ErrorType(
+                "ERR no se pudo obtener acceso de lectura a la base de datos".into(),
+            );
+        }
+    };
+
     let first = if let Some(Element::RedisString(k)) = iter.next() {
         match database.get(k) {
             Some(Element::Set(set)) => set.clone(),
@@ -368,6 +447,7 @@ pub fn handle_sdiff(
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
+
     let result = iter.fold(first, |acc, key_el| {
         if let Element::RedisString(k) = key_el {
             if let Some(Element::Set(set)) = database.get(k) {
@@ -379,6 +459,7 @@ pub fn handle_sdiff(
             acc
         }
     });
+
     Element::Set(result)
 }
 
@@ -400,19 +481,23 @@ pub fn handle_spop(
         "Client: {} sent a SPOP with the arguments: {}",
         client_id, args
     )));
+
     let v = if let Element::List(v) = args {
         v
     } else {
         return Element::ErrorType("ERR malformed SPOP command".into());
     };
+
     if v.len() < 2 || v.len() > 3 {
         return Element::ErrorType("ERR wrong number of args for SPOP".into());
     }
+
     let key = if let Element::RedisString(k) = &v[1] {
         k.clone()
     } else {
         return Element::ErrorType("ERR key must be a string".into());
     };
+
     let count = if v.len() == 2 {
         1
     } else {
@@ -422,7 +507,16 @@ pub fn handle_spop(
             _ => return Element::ErrorType("ERR count must be an integer".into()),
         }
     };
-    let mut database = infra.write().unwrap();
+
+    let mut database = match infra.write() {
+        Ok(db) => db,
+        Err(_) => {
+            return Element::ErrorType(
+                "ERR no se pudo obtener acceso de escritura a la base de datos".into(),
+            );
+        }
+    };
+
     let mut set = match database.get(&key) {
         Some(Element::Set(s)) if !s.is_empty() => s.clone(),
         Some(Element::Set(_)) | None => return Element::Set(HashSet::new()),
@@ -432,6 +526,7 @@ pub fn handle_spop(
             );
         }
     };
+
     let mut rng = thread_rng();
     let mut removed = Vec::new();
     for _ in 0..count {
@@ -442,14 +537,19 @@ pub fn handle_spop(
             break;
         }
     }
+
     if set.is_empty() {
         database.del(&key);
     } else {
         database.insert(key.clone(), Element::Set(set));
     }
+
     match removed.len() {
         0 => Element::Set(HashSet::new()),
-        1 => removed.into_iter().next().unwrap(),
+        1 => removed
+            .into_iter()
+            .next()
+            .unwrap_or(Element::Set(HashSet::new())),
         _ => Element::List(removed),
     }
 }
