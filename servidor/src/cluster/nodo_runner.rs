@@ -257,16 +257,14 @@ fn manejar_ping(
 
         n.tabla_nodos.insert(actualizado.id.clone(), actualizado);
 
-        if let Some(info) = n.tabla_nodos.get(&from.id) {
-            if info.estado != Estado::Fail {
-                let direccion = format!("{}:{}", info.ip, info.puerto_cluster);
-                let _ = bus.conectar_a(&info.id, &direccion);
-            }
+        if puede_conectar_o_enviar(&from.id, &n.tabla_nodos) {
+            let direccion = format!("{}:{}", from.ip, from.puerto_cluster);
+            let _ = bus.conectar_a(&from.id, &direccion);
         }
 
         // Procesar nodos conocidos (gossip)
         for otro in known_nodes {
-            if otro.estado != Estado::Fail && otro.id != n.info.id {
+            if otro.id != n.info.id && puede_conectar_o_enviar(&otro.id, &n.tabla_nodos) {
                 let entry = n
                     .tabla_nodos
                     .entry(otro.id.clone())
@@ -286,14 +284,16 @@ fn manejar_ping(
                 }
             }
         }
-        // Responder con un PONG
-        if let Err(error) = bus.enviar_a(
-            &from.id,
-            &Mensaje::Pong {
-                from: n.info.clone(),
-            },
-        ) {
-            eprintln!("error: {} al enviar al nodo: {}", error, n.info.id);
+
+        if puede_conectar_o_enviar(&from.id, &n.tabla_nodos) {
+            if let Err(error) = bus.enviar_a(
+                &from.id,
+                &Mensaje::Pong {
+                    from: n.info.clone(),
+                },
+            ) {
+                eprintln!("error: {} al enviar al nodo: {}", error, n.info.id);
+            }
         }
     }
 }
@@ -309,16 +309,15 @@ fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo, bus: &ClusterBus) {
 
         n.tabla_nodos.insert(from.id.clone(), actualizado.clone());
 
-        if actualizado.estado != Estado::Fail {
+        if puede_conectar_o_enviar(&from.id, &n.tabla_nodos) {
             let direccion = format!("{}:{}", actualizado.ip, actualizado.puerto_cluster);
             let _ = bus.conectar_a(&actualizado.id, &direccion);
         }
 
-        // Además, forzar gossip de conexión con otros si vienen embebidos
         let my_id = n.info.id.clone();
 
         for (id, info) in n.tabla_nodos.iter() {
-            if id != &my_id && info.estado != Estado::Fail {
+            if id != &my_id && puede_conectar_o_enviar(id, &n.tabla_nodos) {
                 let direccion = format!("{}:{}", info.ip, info.puerto_cluster);
                 if let Err(e) = bus.conectar_a(id, &direccion) {
                     println!("[{}] No se pudo conectar a {} desde PONG: {}", my_id, id, e);
@@ -661,4 +660,11 @@ fn aplicar_replicacion(nodo: &Arc<Mutex<Nodo>>, clave: String, valor: String) {
     } else {
         eprintln!("Error al obtener el lock del nodo");
     }
+}
+
+fn puede_conectar_o_enviar(id: &str, tabla: &HashMap<String, NodoInfo>) -> bool {
+    tabla
+        .get(id)
+        .map(|info| info.estado != Estado::Fail)
+        .unwrap_or(false)
 }
