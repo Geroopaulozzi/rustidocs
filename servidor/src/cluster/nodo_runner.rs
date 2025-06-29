@@ -19,29 +19,40 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
     let registry = match nodo.lock() {
         Ok(n) => Arc::clone(&n.pubsub_registry),
         Err(e) => {
-            if let Ok(nodo_log) = nodo.lock() {
-                nodo_log.log_error(&format!(
-                    "[run_nodo] Error al obtener lock de pubsub_registry: {}",
-                    e
-                ));
-            }
+            let msg = format!("[run_nodo] Error al obtener lock de pubsub_registry: {}", e);
+            let _ = nodo.lock().map(|n| n.log_error(&msg));
             return;
         }
     };
 
-    // Intentamos obtener el puerto para el servidor TCP
     let puerto_tcp = match nodo.lock() {
         Ok(n) => n.info.puerto_clientes,
         Err(e) => {
-            if let Ok(nodo_log) = nodo.lock() {
-                nodo_log.log_error(&format!(
-                    "[run_nodo] Error al obtener lock de nodo para puerto: {}",
-                    e
-                ));
-            }
+            let msg = format!("[run_nodo] Error al obtener lock de nodo para puerto: {}", e);
+            let _ = nodo.lock().map(|n| n.log_error(&msg));
             return;
         }
     };
+
+    // RECONEXIÓN A NODOS DESDE BACKUP
+    if let Ok(nodo_guard) = nodo.lock() {
+        for (id_otro, info) in nodo_guard.tabla_nodos.iter() {
+            if id_otro != &nodo_guard.info.id {
+                let addr = format!("{}:{}", info.ip, info.puerto_cluster);
+                if let Err(e) = bus.conectar_a(id_otro, &addr) {
+                    nodo_guard.log_error(&format!(
+                        "[{}] No se pudo reconectar con {}: {}",
+                        nodo_guard.info.id, id_otro, e
+                    ));
+                } else {
+                    nodo_guard.log_important(&format!(
+                        "[{}] Reconectado con nodo {} ({})",
+                        nodo_guard.info.id, id_otro, addr
+                    ));
+                }
+            }
+        }
+    }
 
     // Clonamos para el thread TCP
     let nodo_clonado = Arc::clone(&nodo);

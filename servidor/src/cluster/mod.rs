@@ -1,6 +1,7 @@
 pub mod backup;
 pub mod bus;
 pub mod cluster_bus;
+pub mod nodo_metadata;
 pub mod mensaje_tipo;
 pub mod new_command_handler;
 pub mod nodo;

@@ -3,12 +3,13 @@ use crate::infrastructure::Infrastructure;
 use crate::redis_commands::pubsub::PubSubRegistry;
 use crate::server_logger::Event;
 use crate::user_db::UserDatabase;
+use crate::cluster::nodo_metadata::NodoMetadata;
 use common::errors::Error::CouldntReadFile;
 use std::collections::{HashMap, HashSet};
-use std::fs::File;
 use std::net::IpAddr;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
+use std::fs::{File, create_dir_all};
 
 #[derive(Clone)]
 pub struct Nodo {
@@ -32,7 +33,10 @@ impl Nodo {
         es_master: bool,
         logger_sender: Sender<Event>,
     ) -> Self {
-        let mut user_db = if let Ok(mut readable_file) = File::open("/tmp/dump_load_user_db") {
+        let data_path = "./data";
+        let _ = create_dir_all(data_path);
+    
+        let mut user_db = if let Ok(mut readable_file) = File::open(format!("{}/dump_load_user_db", data_path)) {
             match UserDatabase::load(&mut readable_file) {
                 Ok(db) => db,
                 Err(e) => {
@@ -50,14 +54,66 @@ impl Nodo {
             )));
             UserDatabase::new()
         };
-
+    
         let _ = user_db.register_user("camel_case", "camel_case");
-
+    
+        let db = match File::open(format!("{}/{}_ultimo.bkp", data_path, id)) {
+            Ok(mut f) => match Infrastructure::load(&mut f) {
+                Ok(db) => {
+                    let _ = logger_sender.send(Event::Important(format!(
+                        "[{}] Backup de DB restaurado correctamente", id
+                    )));
+                    db
+                },
+                Err(e) => {
+                    let _ = logger_sender.send(Event::ErrorEvent(format!(
+                        "[{}] Error cargando Infrastructure desde backup: {}", id, e
+                    )));
+                    Infrastructure::new()
+                }
+            },
+            Err(_) => {
+                Infrastructure::new()
+            }
+        };
+    
+        let (info, tabla_nodos) = match File::open(format!("{}/{}.metadata", data_path, id)) {
+            Ok(mut f) => match NodoMetadata::load(&mut f) {
+                Ok(meta) => {
+                    let _ = logger_sender.send(Event::Information(format!(
+                        "[{}] Metadata restaurada desde backup",
+                        id
+                    )));
+                    (meta.self_info, meta.tabla_nodos)
+                }
+                Err(e) => {
+                    let _ = logger_sender.send(Event::ErrorEvent(format!(
+                        "[{}] Error cargando metadata: {}",
+                        id, e
+                    )));
+                    (
+                        NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
+                        HashMap::new(),
+                    )
+                }
+            },
+            Err(_) => {
+                let _ = logger_sender.send(Event::Information(format!(
+                    "[{}] No se encontró metadata, usando configuración nueva",
+                    id
+                )));
+                (
+                    NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
+                    HashMap::new(),
+                )
+            }
+        };
+    
         Nodo {
-            info: NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
+            info,
             replicas: Vec::new(),
-            db: Arc::new(RwLock::new(Infrastructure::new())),
-            tabla_nodos: HashMap::new(),
+            db: Arc::new(RwLock::new(db)),
+            tabla_nodos,
             votos_recibidos: HashMap::new(),
             pfail_reportados: HashSet::new(),
             pubsub_registry: Arc::new(PubSubRegistry::new()),
@@ -65,6 +121,26 @@ impl Nodo {
             user_db,
         }
     }
+    
+    pub fn guardar_metadata(&self) {
+        let path = format!("./data/{}.metadata", self.info.id);
+        let metadata = NodoMetadata {
+            self_info: self.info.clone(),
+            tabla_nodos: self.tabla_nodos.clone(),
+        };
+        if let Ok(mut f) = File::create(&path) {
+            if let Err(e) = metadata.dump(&mut f) {
+                self.log_error(&format!("[{}] Error guardando metadata: {}", self.info.id, e));
+            } else {
+                self.log_info(&format!("[{}] Metadata guardada en {}", self.info.id, path));
+            }
+        } else {
+            self.log_error(&format!(
+                "[{}] No se pudo crear archivo de metadata en {}",
+                self.info.id, path
+            ));
+        }
+    }    
 
     pub fn agregar_replica(&mut self, replica: NodoInfo) {
         self.replicas.push(replica);
