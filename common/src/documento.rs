@@ -1,0 +1,149 @@
+use crate::element::Element;
+use std::collections::HashSet;
+use std::time::SystemTime;
+
+/// Representa un documento colaborativo (texto o planilla) gestionado por el cliente.
+#[derive(Clone)]
+pub struct Documento {
+    /// Nombre del documento (canal asociado).
+    pub nombre: String,
+
+    /// Contenido del documento (texto o lista anidada).
+    pub contenido: Element,
+
+    /// Conjunto de usuarios conectados al documento.
+    pub usuarios: HashSet<String>,
+
+    /// Timestamp de la última modificación.
+    pub ultima_actualizacion: SystemTime,
+}
+
+impl Documento {
+    /// Crea un nuevo documento vacío.
+    pub fn nuevo(nombre: &str) -> Self {
+        Self {
+            nombre: nombre.to_string(),
+            contenido: Element::RedisString(String::new()),
+            usuarios: HashSet::new(),
+            ultima_actualizacion: SystemTime::UNIX_EPOCH,
+        }
+    }
+
+    /// Actualiza el contenido completo del documento.
+    pub fn actualizar_contenido(&mut self, nuevo: &str) {
+        self.contenido = Element::RedisString(nuevo.to_string());
+        self.ultima_actualizacion = SystemTime::now();
+    }
+
+    /// Agrega un usuario al conjunto de usuarios conectados.
+    pub fn agregar_usuario(&mut self, usuario: &str) {
+        self.usuarios.insert(usuario.to_string());
+        self.ultima_actualizacion = SystemTime::now();
+    }
+
+    /// Indica si el contenido es una planilla (una lista anidada).
+    pub fn es_planilla(&self) -> bool {
+        matches!(self.contenido, Element::List(_))
+    }
+
+        /// Devuelve el contenido actual del documento como string legible.
+    pub fn obtener_contenido_como_string(&self) -> String {
+        match &self.contenido {
+            Element::RedisString(s) => s.clone(),
+            Element::List(lista) => format!("{:?}", lista),
+            _ => "<contenido_no_soportado>".to_string(),
+        }
+    }
+
+    pub fn esta_vacio(&self) -> bool {
+        match &self.contenido {
+            Element::RedisString(s) => s.is_empty(),
+            Element::List(l) => l.is_empty(),
+            _ => true,
+        }
+    }
+
+    /// Devuelve la lista de usuarios conectados como vector de strings.
+    pub fn obtener_usuarios_como_lista(&self) -> Vec<String> {
+        let mut usuarios: Vec<String> = self.usuarios.iter().cloned().collect();
+        usuarios.sort(); // opcional: mantener orden al enviar STATE
+        usuarios
+    }
+
+    pub fn actualizar_contenido_parcial(&mut self, inicio: usize, fin: usize, nuevo: &str) -> Result<(), String> {
+        match &mut self.contenido {
+            Element::RedisString(actual) => {
+                actualizar_string(actual, &self.nombre, inicio, fin, nuevo);
+                self.ultima_actualizacion = SystemTime::now();
+                Ok(())
+            }
+            Element::List(primary_list) => {
+                actualizar_lista(primary_list, &self.nombre, inicio, fin, nuevo);
+                self.ultima_actualizacion = SystemTime::now();
+                Ok(())
+            }
+            other => {
+                let msg = format!(
+                    "[ADVERTENCIA] Tipo de contenido no soportado en '{}': {:?}",
+                    self.nombre, other
+                );
+                eprintln!("{}", msg);
+                Err(msg)
+            }
+        }
+    }
+}
+
+/// Actualiza una cadena de texto en un documento, reemplazando o agregando contenido.
+pub fn actualizar_string(
+    actual: &mut String,
+    canal: &str,
+    inicio: usize,
+    fin: usize,
+    nuevo: &str,
+) {
+    if inicio >= actual.len() {
+        actual.push_str(nuevo);
+        println!("[DEBUG] 📌 Append al final del RedisString");
+    } else if inicio <= actual.len() && fin <= actual.len() && inicio <= fin {
+        actual.replace_range(inicio..fin, nuevo);
+        println!(
+            "[DEBUG] ✏ Modificación en RedisString: {}..{} => '{}'",
+            inicio, fin, nuevo
+        );
+    } else {
+        eprintln!(
+            "[ADVERTENCIA] Rango inválido en RedisString '{}': {}..{}",
+            canal, inicio, fin
+        );
+    }
+}
+
+/// Actualiza una lista (planilla) en un documento, reemplazando o agregando celdas.
+pub fn actualizar_lista(
+    primary_list: &mut Vec<Element>,
+    canal: &str,
+    inicio: usize,
+    fin: usize,
+    nuevo: &str,
+) {
+    if primary_list.len() <= inicio {
+        primary_list.resize(inicio + 1, Element::List(vec![]));
+    }
+
+    if let Element::List(secondary_list) = &mut primary_list[inicio] {
+        if secondary_list.len() <= fin {
+            secondary_list.resize(fin + 1, Element::RedisString(String::new()));
+        }
+        secondary_list[fin] = Element::RedisString(nuevo.to_owned());
+        println!(
+            "[DEBUG] 🧮 Actualizado List[{}][{}] con '{}'",
+            inicio, fin, nuevo
+        );
+    } else {
+        eprintln!(
+            "[ADVERTENCIA] Elemento en List[{}] no es una sublista en '{}'",
+            inicio, canal
+        );
+    }
+}

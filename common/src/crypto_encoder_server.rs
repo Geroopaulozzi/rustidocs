@@ -1,17 +1,19 @@
 use crate::errors::Error;
 use age::secrecy::SecretString;
 use age::x25519::Recipient;
-use age::{Encryptor, encrypt_and_armor};
+use age::encrypt_and_armor;
 use rand::distributions::Alphanumeric;
 use rand::{Rng, thread_rng};
 use std::io::{Read, Write};
 use std::iter;
 use std::str::FromStr;
 
+#[allow(dead_code)]
 pub struct CryptographicEncoderServer {
     my_symmetric_pass: String,
     user_public_key: Recipient,
 }
+#[allow(dead_code)]
 impl CryptographicEncoderServer {
     pub fn new(user_public_key: String) -> Result<CryptographicEncoderServer, Error> {
         let user_public_key = Recipient::from_str(user_public_key.as_str())
@@ -81,9 +83,9 @@ mod tests {
     use crate::parser::parse_element;
     use crate::serializer::serialize_element;
     use std::io::Cursor;
-    use std::net::{Shutdown, TcpListener, TcpStream};
-    use std::str::FromStr;
-    use std::thread;
+    //use std::net::{Shutdown, TcpListener, TcpStream};
+    //use std::str::FromStr;
+    //use std::thread;
     #[test]
     fn emulating_cryptographic_handshake_and_message() {
         //1) obtengo la key del cliente, despues le voy a mandar la key simetrica del server
@@ -97,7 +99,7 @@ mod tests {
         let mut buffer = Vec::new();
 
         let mut cursor = Cursor::new(encrypted_client_key_ready_to_send);
-        let usize = cursor.read_to_end(&mut buffer).unwrap();
+        let _usize = cursor.read_to_end(&mut buffer).unwrap();
 
         let client_key_received = parse_element(&mut buffer).unwrap().unwrap();
         let Element::RedisString(key) = client_key_received else {
@@ -118,7 +120,7 @@ mod tests {
         //simulo la obtencion por medio de un socket
         let mut buffer = Vec::new();
         let mut cursor = Cursor::new(serialized_server_key_and_ready_to_send);
-        let usize = cursor.read_to_end(&mut buffer).unwrap(); //obtengo
+        let _usize = cursor.read_to_end(&mut buffer).unwrap(); //obtengo
         let buff_string = String::from_utf8(buffer).unwrap();
         let server_key_received = encryptor_client.asymetric_decrypt(buff_string).unwrap();
         let server_key_parsed = parse_element(&mut server_key_received.into_bytes())
@@ -137,7 +139,7 @@ mod tests {
         //simulo la obtencion por medio de un socket
         let mut buffer = Vec::new();
         let mut cursor = Cursor::new(message.as_slice());
-        let usize = cursor.read_to_end(&mut buffer).unwrap();
+        let _usize = cursor.read_to_end(&mut buffer).unwrap();
         print!("{:?}", buffer);
         let message_received = encryptor_server.decrypt(buffer).unwrap();
         let message_received = parse_element(&mut message_received.into_bytes())

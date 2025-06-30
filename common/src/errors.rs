@@ -35,6 +35,8 @@ pub enum Error {
     DecryptFailed,
     EncryptFailed,
     CouldNotCreateCryptoEncoder,
+    ThreadLaunchFailed,
+    LockPoisoned,
 }
 
 impl std::fmt::Display for Error {
@@ -60,8 +62,10 @@ impl std::fmt::Display for Error {
             Error::ConnectionClosed => writeln!(f, "Connection closed"),
             Error::NotAuthenticated => writeln!(f, "User is not authenticated"),
             Error::InvalidCredentials => writeln!(f, "Invalid credentials"),
-            Error::DecryptFailed => writeln!(f, "Decrypt failed"),
-            Error::EncryptFailed => writeln!(f, "Encryption failed"),
+            Error::ThreadLaunchFailed => writeln!(f, "Failed to launch thread"),
+            Error::LockPoisoned => writeln!(f, "Lock Poisoned"),
+            Error::DecryptFailed => writeln!(f, "Failed to decrypt data"),
+            Error::EncryptFailed => writeln!(f, "Failed to encrypt data"),
             Error::CouldNotCreateCryptoEncoder => writeln!(f, "Could not create crypto encoder"),
         }
     }

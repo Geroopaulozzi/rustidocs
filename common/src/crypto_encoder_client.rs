@@ -7,12 +7,13 @@ use age::secrecy::SecretString;
 use age::x25519::{Identity, Recipient};
 use age::{decrypt, encrypt_and_armor};
 
+#[allow(dead_code)]
 pub struct CryptographicEncoderClient {
     my_public_key: Recipient,
     my_private_key: Identity,
     server_symmetric_key: Option<String>,
 }
-
+#[allow(dead_code)]
 impl CryptographicEncoderClient {
     pub fn new() -> CryptographicEncoderClient {
         let my_private_key = Identity::generate();

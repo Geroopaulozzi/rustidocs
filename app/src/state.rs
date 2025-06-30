@@ -53,11 +53,8 @@ pub struct AppState {
     pub password: String,
     pub login_error: Option<String>,
 
-    /// Receptor de mensajes Pub/Sub asociados al documento.
-    pub rx_mensajes: Option<std::sync::mpsc::Receiver<(String, String)>>,
-
     /// Indica si el buffer local necesita ser sincronizado con Redis.
-    pub buffer_desactualizado: bool,
+    pub documento_activo: bool,
 }
 
 impl Default for AppState {
@@ -77,8 +74,7 @@ impl Default for AppState {
             username: String::new(),
             password: String::new(),
             login_error: None,
-            rx_mensajes: None,
-            buffer_desactualizado: true, // Se fuerza la sincronización inicial
+            documento_activo: false,
         }
     }
 }

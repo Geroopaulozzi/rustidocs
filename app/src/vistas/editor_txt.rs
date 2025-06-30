@@ -1,78 +1,27 @@
 use crate::state::{AppState, Vista};
-use common::interprete::Interpretable;
 use eframe::egui::{self, Context, TextEdit};
+use std::sync::Arc;
 
-/// Muestra la vista de edición de documentos de texto colaborativos.
-///
-/// Esta vista permite a un usuario visualizar y modificar el contenido de un documento
-/// almacenado en Redis y sincronizado en tiempo real con otros usuarios mediante Pub/Sub.
-///
-/// # Funcionalidades:
-/// - Sincroniza el contenido desde Redis si `buffer_desactualizado` es `true`.
-/// - Escucha mensajes por canal (`STATE` y `EDIT`) y los interpreta.
-/// - Detecta cambios locales en el contenido y publica un mensaje `EDIT|inicio:fin|texto|usuario`.
-/// - Permite salir del documento y volver a `Vista::Editor`, limpiando suscripciones.
-///
-/// # Estructura:
-/// - Encabezado con el nombre del documento.
-/// - Botón para salir del documento.
-/// - Área de texto editable con detección de diferencias.
-/// - Lógica de sincronización y recepción de mensajes de otros usuarios.
-///
-/// # Interacción Pub/Sub:
-/// - `STATE`: reemplaza el contenido y la lista de usuarios conectados.
-/// - `EDIT`: aplica una edición parcial (rango) al contenido actual.
-/// - La edición local también se envía como `EDIT` al canal correspondiente.
+/// Vista de edición de documentos de texto colaborativos.
+/// Sincroniza automáticamente con el contenido en memoria gestionado por ClienteRedis.
+/// Al detectar un cambio en el documento remoto, actualiza el buffer local.
+/// Al editar localmente, calcula la diferencia y publica la edición por Pub/Sub.
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
-    if state.buffer_desactualizado {
-        if let Ok(cliente) = state.cliente.lock() {
-            let nuevo_contenido = cliente.obtener_contenido_documento(&state.nombre_documento);
-            println!(
-                "[DEBUG] 📥 Obtenido contenido desde Redis para '{}': '{}'",
-                state.nombre_documento, nuevo_contenido
-            );
-            println!(
-                "[DEBUG] 🔄 Estado actual del buffer antes de actualizar: '{}'",
-                state.buffer_edicion
-            );
-            state.buffer_edicion = nuevo_contenido;
-            state.buffer_desactualizado = false;
-            ctx.request_repaint();
-        }
+    // Solo sincronizar si el documento sigue activo:
+    if state.documento_activo {
+        sincronizar_buffer(ctx, state);
     }
 
     egui::CentralPanel::default().show(ctx, |ui| {
-        // mostrar_encabezado(ui, state);
-
         ui.heading(format!("✏ Editando documento: {}", state.nombre_documento));
 
         if ui.button("⬅ Salir del documento").clicked() {
-            if let Ok(mut cliente) = state.cliente.lock() {
-                cliente.desuscribirse_de_todo();
-            }
-            state.rx_mensajes = None;
-            state.vista_actual = Vista::Editor;
+            salir_del_documento(state);
             return;
         }
 
         ui.separator();
         ui.label("Contenido:");
-
-        if let Some(rx) = &state.rx_mensajes {
-            while let Ok((canal, mensaje)) = rx.try_recv() {
-                println!("[DEBUG] Mensaje recibido de canal '{}': {}", canal, mensaje);
-                if let Ok(mut cliente) = state.cliente.lock() {
-                    if mensaje.starts_with("STATE|") || mensaje.starts_with("EDIT|") {
-                        println!(
-                            "[DEBUG vista] 🔁 Mensaje de sincronización recibido: {:?}",
-                            mensaje
-                        );
-                        state.buffer_desactualizado = true;
-                    }
-                    cliente.interpretar_mensaje(&canal, &mensaje);
-                }
-            }
-        }
 
         let editor = TextEdit::multiline(&mut state.buffer_edicion)
             .desired_rows(20)
@@ -83,32 +32,69 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         let response = ui.add(editor);
 
         if response.changed() {
-            if let Ok(mut cliente) = state.cliente.lock() {
-                let id_usuario = cliente.id.clone();
-                let contenido_actual = cliente.obtener_contenido_documento(&state.nombre_documento);
-
-                if let Some((inicio, fin, nuevo_texto)) =
-                    calcular_diferencia(&contenido_actual, &state.buffer_edicion)
-                {
-                    println!(
-                        "[DEBUG] 📝 Edit detectado: reemplazar {}..{} por '{}'",
-                        inicio, fin, nuevo_texto
-                    );
-
-                    cliente.actualizar_contenido_parcial(
-                        &state.nombre_documento.clone(),
-                        inicio,
-                        fin,
-                        &nuevo_texto,
-                    );
-
-                    let mensaje = format!("EDIT|{}:{}|{}|{}", inicio, fin, nuevo_texto, id_usuario);
-                    let _ = cliente.publicar_mensaje(&state.nombre_documento, &mensaje);
-                }
-            }
+            procesar_edicion(state);
         }
     });
 }
+
+/// Actualiza el buffer local si el contenido remoto en ClienteRedis cambió.
+fn sincronizar_buffer(ctx: &Context, state: &mut AppState) {
+    // Solo continuar sincronizando si el documento sigue activo:
+    if !state.documento_activo {
+        return;
+    }
+
+    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+
+    if let Ok(cliente) = state.cliente.lock() {
+        let contenido_actual = cliente.obtener_contenido_documento();
+
+        if contenido_actual != state.buffer_edicion {
+            state.buffer_edicion = contenido_actual;
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// Calcula diferencia local, actualiza en ClienteRedis y publica EDIT.
+fn procesar_edicion(state: &mut AppState) {
+    if !state.documento_activo {
+        return; // Evita procesar ediciones si ya se está cerrando el documento
+    }
+
+    if let Ok(mut cliente) = state.cliente.lock() {
+        let id_usuario = cliente.id.clone();
+        let contenido_actual = cliente.obtener_contenido_documento();
+
+        if let Some((inicio, fin, nuevo_texto)) =
+            calcular_diferencia(&contenido_actual, &state.buffer_edicion)
+        {
+            // Actualiza el contenido parcial en el documento actual
+            if let Err(e) = cliente.actualizar_contenido_parcial(inicio, fin, &nuevo_texto) {
+                eprintln!("[ERROR] Falló actualizar contenido parcial: {}", e);
+            }
+
+            // Publica el mensaje EDIT en el canal del documento
+            let log_arc = Arc::clone(&cliente.log_consola);
+            let mensaje = format!("EDIT|{}:{}|{}|{}", inicio, fin, nuevo_texto, id_usuario);
+            let _ = cliente.publicar_mensaje(&log_arc, &state.nombre_documento, &mensaje);
+        }
+    }
+}
+
+/// Sale del documento, limpia recursos y vuelve a la vista anterior.
+fn salir_del_documento(state: &mut AppState) {
+    state.documento_activo = false; // Detiene sincronización inmediatamente
+
+    if let Ok(mut cliente) = state.cliente.lock() {
+        cliente.cerrar_documento();
+    }
+
+    state.vista_actual = Vista::Editor;
+}
+
+/// Calcula el primer y último índice donde difieren `original` y `editado`,
+/// devolviendo el rango a reemplazar y el texto nuevo.
 fn calcular_diferencia(original: &str, editado: &str) -> Option<(usize, usize, String)> {
     let start = original
         .chars()

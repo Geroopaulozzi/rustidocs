@@ -5,20 +5,9 @@ use common::element::Element;
 use egui::Context;
 
 /// Muestra la vista para abrir un documento de texto o acceder al editor de planillas.
-///
-/// Esta interfaz permite al usuario ingresar el nombre de un documento existente, intentar abrirlo
-/// y suscribirse al canal correspondiente para colaboración en tiempo real. También brinda un acceso
-/// directo al editor de planillas.
-///
-/// # Comportamiento
-/// - Valida que el nombre del documento no esté vacío.
-/// - Intenta obtener el contenido usando el cliente Redis (`GET`).
-/// - Si el documento es texto plano (`RedisString`), lo carga y cambia a `Vista::EditorTxt`.
-/// - En caso de error o contenido inválido, muestra un mensaje.
-/// - Proporciona un botón adicional para acceder directamente a `Vista::EditorPlanilla`.
+/// Muestra la vista para abrir un documento de texto o acceder al editor de planillas.
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
-        // mostrar_encabezado(ui, state);
         boton_volver_al_menu(ui, state);
 
         ui.heading("Abrir documento existente");
@@ -37,47 +26,42 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                 return;
             }
 
-            // Intentar abrir el documento usando el cliente
-            if let Ok(mut cliente) = state.cliente.lock() {
-                match cliente.abrir_documento(nombre) {
-                    Ok(Some(contenido)) => {
-                        println!("[INFO] Documento '{}' cargado correctamente.", nombre);
+            // Tomar lock solo para clonar la referencia al cliente, no para operaciones de red:
+            let cliente_arc = state.cliente.clone();
 
-                        if let Some(_direccion) = cliente.obtener_direccion_actual() {
-                            let (tx, rx) = std::sync::mpsc::channel();
-                            if cliente.suscribirse_a_canal(nombre, tx) {
-                                state.rx_mensajes = Some(rx);
-                                // println!("[DEBUG] ✅ Suscripto a canal '{}'", nombre);
-                            } else {
-                                cliente.log("❌ Falló la suscripción al canal al abrir documento.");
-                            }
-                        } else {
-                            cliente.log("❌ No se pudo obtener la dirección del nodo.");
+            // Realizar operaciones de red FUERA del lock de la vista principal:
+            let resultado_abrir = {
+                let mut cliente = match cliente_arc.lock() {
+                    Ok(c) => c,
+                    Err(_) => {
+                        mostrar_mensaje_error(ui, "No se pudo lockear el cliente.");
+                        return;
+                    }
+                };
+                cliente.abrir_documento(nombre)
+            };
+
+            match resultado_abrir {
+                Ok(Some(contenido)) => {
+                    println!("[INFO] Documento '{}' cargado correctamente.", nombre);
+                    state.documento_activo = true;
+                    // Actualizar el estado de la aplicación SIN lock sobre cliente
+                    state.buffer_edicion = match contenido {
+                        Element::RedisString(s) => s,
+                        _ => {
+                            mostrar_mensaje_error(ui, "El contenido del documento no es texto.");
+                            return;
                         }
-
-                        // Guardar en el buffer local y cambiar de vista
-                        state.buffer_edicion = match contenido {
-                            Element::RedisString(s) => s,
-                            _ => {
-                                mostrar_mensaje_error(
-                                    ui,
-                                    "El contenido del documento no es texto.",
-                                );
-                                return;
-                            }
-                        };
-                        state.nombre_documento = nombre.to_string();
-                        state.vista_actual = Vista::EditorTxt;
-                    }
-                    Ok(None) => {
-                        mostrar_mensaje_error(ui, "El documento no existe o está vacío.");
-                    }
-                    Err(e) => {
-                        mostrar_mensaje_error(ui, &format!("Error al abrir el documento: {}", e));
-                    }
+                    };
+                    state.nombre_documento = nombre.to_string();
+                    state.vista_actual = Vista::EditorTxt;
                 }
-            } else {
-                mostrar_mensaje_error(ui, "No se pudo acceder al cliente.");
+                Ok(None) => {
+                    mostrar_mensaje_error(ui, "El documento no existe o está vacío.");
+                }
+                Err(e) => {
+                    mostrar_mensaje_error(ui, &format!("Error al abrir el documento: {}", e));
+                }
             }
         }
 
