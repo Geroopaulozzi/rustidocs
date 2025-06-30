@@ -1,14 +1,14 @@
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Instant;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Estado {
     Active,
     Pfail,
     Fail,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NodoInfo {
     pub id: String,
     pub ip: IpAddr,

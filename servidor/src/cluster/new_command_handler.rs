@@ -20,7 +20,6 @@ pub fn new_command_handler(
         _ => return Element::ErrorType("ERR comando no reconocido".into()),
     };
 
-    // Comando especial: CLUSTER NODES
     if comando == "CLUSTER" {
         if let Some(Element::RedisString(subcmd)) = args.get(1) {
             if subcmd.to_uppercase() == "NODES" {
@@ -42,45 +41,29 @@ pub fn new_command_handler(
         Err(_) => return Element::ErrorType("ERR no se pudo acceder al nodo".into()),
     };
 
-    // println!(
-    //     "[{}] Ejecutando {} '{}', slot calculado: {}",
-    //     nodo.info.id, comando, clave, slot
-    // );
-    // println!(
-    //     "[{}] Mis slots: {}",
-    //     nodo.info.id,
-    //     format_slots(&nodo.info.slots)
-    // );
+    nodo.log_info(&format!(
+        "[{}] Ejecutando {} '{}', slot calculado: {}",
+        nodo.info.id, comando, clave, slot
+    ));
+    nodo.log_info(&format!(
+        "[{}] Mis slots: {}",
+        nodo.info.id,
+        format_slots(&nodo.info.slots)
+    ));
 
     if !nodo.info.slots.contains(&slot) {
-        // println!(
-        //     "[{}] No tengo el slot {}, buscando dueño...",
-        //     nodo.info.id, slot
-        // );
-
-        // for (id, info) in &nodo.tabla_nodos {
-        //     println!(
-        //         "[{}] Nodo {} - Estado: {:?}, es_master: {}, slots: {}",
-        //         nodo.info.id,
-        //         id,
-        //         info.estado,
-        //         info.es_master,
-        //         format_slots(&info.slots)
-        //     );
-        // }
-
         if let Some(info) = buscar_duenio_slot(&nodo, slot) {
             let ip_port = format!("{}:{}", info.ip, info.puerto_clientes);
-            println!(
+            nodo.log_info(&format!(
                 "[{}] Encontré dueño del slot {} → {}",
                 nodo.info.id, slot, info.id
-            );
+            ));
             return Element::ErrorType(format!("-MOVED {} {}", slot, ip_port));
         } else {
-            println!(
+            nodo.log_error(&format!(
                 "[{}] Nadie tiene el slot {}, devolviendo CLUSTERDOWN",
                 nodo.info.id, slot
-            );
+            ));
             return Element::ErrorType("-CLUSTERDOWN Slot sin dueño".into());
         }
     }
@@ -92,8 +75,6 @@ pub fn new_command_handler(
         _ => Element::ErrorType(format!("ERR comando no soportado: {}", comando)),
     }
 }
-
-// ========================== FUNCIONES AUXILIARES ==========================
 
 fn calcular_slot(clave: &str) -> u16 {
     use crc16::{State, XMODEM};
@@ -130,7 +111,7 @@ fn cluster_nodes(nodo: &Arc<Mutex<Nodo>>) -> Element {
 
     let mut resultado = vec![];
 
-    println!("[{}] === CLUSTER NODES ===", n.info.id);
+    n.log_info(&format!("[{}] === CLUSTER NODES ===", n.info.id));
 
     for (id, info) in &n.tabla_nodos {
         let linea = format!(
@@ -144,7 +125,7 @@ fn cluster_nodes(nodo: &Arc<Mutex<Nodo>>) -> Element {
             format_slots(&info.slots)
         );
 
-        println!("[{}] {}", n.info.id, linea); // log a consola
+        n.log_info(&format!("[{}] {}", n.info.id, linea));
         resultado.push(Element::RedisString(linea));
     }
 
@@ -167,15 +148,15 @@ pub fn handle_set(
         Ok(mut db) => {
             db.insert(clave.to_string(), Element::RedisString(valor.clone()));
 
-            println!(
+            nodo.log_info(&format!(
                 "[{}] Replicando SET a {} réplicas",
                 nodo.info.id,
                 nodo.replicas.len()
-            );
+            ));
             for r in &nodo.replicas {
-                println!("[{}] Réplica destino: {}", nodo.info.id, r.id);
+                nodo.log_info(&format!("[{}] Réplica destino: {}", nodo.info.id, r.id));
             }
-            //  REPLICACIÓN
+
             for replica in &nodo.replicas {
                 if let Err(error) = bus.enviar_a(
                     &replica.id,
@@ -184,10 +165,10 @@ pub fn handle_set(
                         valor: valor.clone(),
                     },
                 ) {
-                    eprintln!(
-                        "[{}] Error al comunicar a las replicas {}",
-                        replica.id, error
-                    );
+                    nodo.log_error(&format!(
+                        "[{}] Error al comunicar a la réplica {}: {}",
+                        nodo.info.id, replica.id, error
+                    ));
                 }
             }
 

@@ -15,48 +15,41 @@ const INTERVALO_GOSSIP_MS: u64 = 50;
 const TIMEOUT_PFAIL_MS: u64 = 3000;
 
 pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
-    // Intentamos clonar el pubsub_registry
     let registry = match nodo.lock() {
         Ok(n) => Arc::clone(&n.pubsub_registry),
         Err(e) => {
-            if let Ok(nodo_log) = nodo.lock() {
-                nodo_log.log_error(&format!(
-                    "[run_nodo] Error al obtener lock de pubsub_registry: {}",
-                    e
-                ));
-            }
+            let msg = format!("[run_nodo] Error al obtener lock de pubsub_registry: {}", e);
+            let _ = nodo.lock().map(|n| n.log_error(&msg));
             return;
         }
     };
 
-    // Intentamos obtener el puerto para el servidor TCP
     let puerto_tcp = match nodo.lock() {
         Ok(n) => n.info.puerto_clientes,
         Err(e) => {
-            if let Ok(nodo_log) = nodo.lock() {
-                nodo_log.log_error(&format!(
-                    "[run_nodo] Error al obtener lock de nodo para puerto: {}",
-                    e
-                ));
-            }
+            let msg = format!(
+                "[run_nodo] Error al obtener lock de nodo para puerto: {}",
+                e
+            );
+            let _ = nodo.lock().map(|n| n.log_error(&msg));
             return;
         }
     };
 
-    // Clonamos para el thread TCP
     let nodo_clonado = Arc::clone(&nodo);
     let registry_clonado = Arc::clone(&registry);
     let bus_clonado = Arc::clone(&bus);
+
+    reconectar_nodos_backup(&nodo, &bus);
+    mantener_conexiones_activas(Arc::clone(&nodo), Arc::clone(&bus));
 
     thread::spawn(move || {
         iniciar_tcp_server(nodo_clonado, puerto_tcp, registry_clonado, bus_clonado);
     });
 
-    // Vector compartido de mensajes
     let mensajes: Arc<Mutex<Vec<Mensaje>>> = Arc::new(Mutex::new(Vec::new()));
     let mensajes_clone = Arc::clone(&mensajes);
 
-    // Iniciamos escucha del bus, empujando mensajes a la cola
     bus.iniciar_escucha(Arc::new(move |msg| {
         if let Ok(mut queue) = mensajes_clone.lock() {
             queue.push(msg);
@@ -65,7 +58,6 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
 
     let mut ultimo_gossip = Instant::now();
 
-    // Bucle principal del nodo
     loop {
         procesar_mensajes(&nodo, &mensajes, &bus);
         verificar_fallos(&nodo, &bus);
@@ -75,9 +67,71 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
     }
 }
 
+fn reconectar_nodos_backup(nodo: &Arc<Mutex<Nodo>>, bus: &Arc<ClusterBus>) {
+    if let Ok(nodo_guard) = nodo.lock() {
+        for (id_otro, info) in nodo_guard.tabla_nodos.iter() {
+            if id_otro != &nodo_guard.info.id {
+                let addr = format!("{}:{}", info.ip, info.puerto_cluster);
+                if bus.conectar_a(id_otro, &addr).is_ok() {
+                    nodo_guard.log_important(&format!(
+                        "[{}] Reconectado con nodo {} ({})",
+                        nodo_guard.info.id, id_otro, addr
+                    ));
+                }
+            }
+        }
+    }
+}
+
+fn mantener_conexiones_activas(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
+    thread::spawn(move || {
+        let inicio = Instant::now();
+        let duracion_max = Duration::from_secs(60);
+
+        while inicio.elapsed() < duracion_max {
+            thread::sleep(Duration::from_secs(5));
+
+            if let Ok(nodo_guard) = nodo.lock() {
+                for (id_otro, info) in nodo_guard.tabla_nodos.iter() {
+                    if id_otro == &nodo_guard.info.id {
+                        continue;
+                    }
+
+                    if info.estado == Estado::Fail {
+                        continue;
+                    }
+
+                    if !bus.esta_conectado(id_otro) {
+                        let addr = format!("{}:{}", info.ip, info.puerto_cluster);
+                        if let Err(e) = bus.conectar_a(id_otro, &addr) {
+                            nodo_guard.log_error(&format!(
+                                "[{}] Reintento de conexión con {} fallido: {}",
+                                nodo_guard.info.id, id_otro, e
+                            ));
+                        } else {
+                            nodo_guard.log_important(&format!(
+                                "[{}] Reconexión exitosa con {} ({})",
+                                nodo_guard.info.id, id_otro, addr
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Ok(nodo_guard) = nodo.lock() {
+            nodo_guard.log_info(&format!(
+                "[{}] Finalizó hilo de reconexión automática.",
+                nodo_guard.info.id
+            ));
+        }
+    });
+}
+
 fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
     let ahora = Instant::now();
-    let (id_propio, soy_master, mi_master_id, mi_master_es_fail) = match nodo.lock() {
+    let (id_propio, soy_master, mi_master_id, mi_master_es_fail, tiempo_inicio) = match nodo.lock()
+    {
         Ok(n) => {
             let id = n.info.id.clone();
             let master = n.info.es_master;
@@ -87,7 +141,8 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
                 .and_then(|id| n.tabla_nodos.get(id))
                 .map(|m| m.estado == Estado::Fail)
                 .unwrap_or(false);
-            (id, master, master_id, master_fail)
+            let tiempo_inicio = n.tiempo_inicio;
+            (id, master, master_id, master_fail, tiempo_inicio)
         }
         Err(e) => {
             if let Ok(nodo_log) = nodo.lock() {
@@ -99,6 +154,10 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
             return;
         }
     };
+
+    if ahora.duration_since(tiempo_inicio) < Duration::from_secs(15) {
+        return;
+    }
 
     let mut nuevos_pfail = vec![];
 
@@ -520,8 +579,8 @@ fn ejecutar_gossip(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus, ultimo_gossip: &mu
         return;
     }
     *ultimo_gossip = Instant::now();
-
-    let (conocidos, self_info) = match nodo.lock() {
+    let ahora = Instant::now();
+    let (conocidos, self_info, tiempo_inicio) = match nodo.lock() {
         Ok(n) => {
             let conocidos = n
                 .tabla_nodos
@@ -529,10 +588,15 @@ fn ejecutar_gossip(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus, ultimo_gossip: &mu
                 .filter(|info| info.id != n.info.id && info.estado != Estado::Fail)
                 .cloned()
                 .collect::<Vec<_>>();
-            (conocidos, n.info.clone())
+            let tiempo_inicio = n.tiempo_inicio;
+            (conocidos, n.info.clone(), tiempo_inicio)
         }
         Err(_) => return,
     };
+
+    if ahora.duration_since(tiempo_inicio) < Duration::from_secs(12) {
+        return;
+    }
 
     if conocidos.is_empty() {
         return;

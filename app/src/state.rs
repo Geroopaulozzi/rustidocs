@@ -105,7 +105,7 @@ impl AppState {
                 println!("[ERROR] could not lock node");
             }
         } else {
-            println!("[WARN] ⚠ No se encontró ningún nodo master disponible");
+            println!("[WARN] No se encontró ningún nodo master disponible");
         }
     }
 }
