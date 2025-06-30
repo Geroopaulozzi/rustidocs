@@ -1,18 +1,20 @@
 use crate::cluster::nodo_info::NodoInfo;
+use crate::cluster::nodo_metadata::NodoMetadata;
 use crate::infrastructure::Infrastructure;
 use crate::redis_commands::pubsub::PubSubRegistry;
-use std::collections::{HashMap, HashSet};
-use std::fs::File;
-use std::net::IpAddr;
-use std::sync::{Arc, RwLock};
-use std::sync::mpsc::Sender;
-use std::thread;
-use common::errors::Error::CouldntReadFile;
-use crate::server_logger::{Event, ServerLogger};
+use crate::server_logger::Event;
 use crate::user_db::UserDatabase;
+use common::errors::Error::CouldntReadFile;
+use std::collections::{HashMap, HashSet};
+use std::fs::{File, create_dir_all};
+use std::net::IpAddr;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, RwLock};
+use std::time::Instant;
 
 #[derive(Clone)]
 pub struct Nodo {
+    pub tiempo_inicio: Instant,
     pub info: NodoInfo,
     pub replicas: Vec<NodoInfo>,
     pub db: Arc<RwLock<Infrastructure>>,
@@ -25,54 +27,125 @@ pub struct Nodo {
 }
 
 impl Nodo {
-    
-
     pub fn new(
         id: &str,
         ip: IpAddr,
         puerto_clientes: u16,
         puerto_cluster: u16,
         es_master: bool,
-        log_path: String,
-        info_mode: bool,
+        logger_sender: Sender<Event>,
     ) -> Self {
-        let mut logger = ServerLogger::new(log_path.clone(), info_mode);
-        let logger_sender = logger.get_sender();
-        thread::spawn(move || logger.listen());
-        let mut user_db = match log_path.as_str() {
-            "None" => UserDatabase::new(),
-            _ => {
-                if let Ok(mut readable_file) = File::open("/tmp/dump_load_user_db") {
-                    match UserDatabase::load(&mut readable_file) {
-                        Ok(db) => db,
-                        Err(e) => {
-                            _ = logger_sender.send(Event::ErrorEvent(format!(
-                                "user_db could not be loaded due to: {}",
-                                e
-                            )));
-                            UserDatabase::new()
-                        }
+        let data_path = format!("./data/{}", id);
+        let _ = create_dir_all(&data_path);
+
+        let mut user_db =
+            if let Ok(mut readable_file) = File::open(format!("{}/dump_load_user_db", data_path)) {
+                match UserDatabase::load(&mut readable_file) {
+                    Ok(db) => db,
+                    Err(e) => {
+                        let _ = logger_sender.send(Event::ErrorEvent(format!(
+                            "user_db could not be loaded due to: {}",
+                            e
+                        )));
+                        UserDatabase::new()
                     }
-                } else {
-                    _ = logger_sender.send(Event::ErrorEvent(format!(
-                        "user_db could not be loaded due to: {}",
-                        CouldntReadFile
-                    )));
-                    UserDatabase::new()
                 }
+            } else {
+                let _ = logger_sender.send(Event::ErrorEvent(format!(
+                    "user_db could not be loaded due to: {}",
+                    CouldntReadFile
+                )));
+                UserDatabase::new()
+            };
+
+        let _ = user_db.register_user("camel_case", "camel_case");
+
+        let db = match File::open(format!("{}/{}_ultimo.bkp", data_path, id)) {
+            Ok(mut f) => match Infrastructure::load(&mut f) {
+                Ok(db) => {
+                    let _ = logger_sender.send(Event::Important(format!(
+                        "[{}] Backup de DB restaurado correctamente",
+                        id
+                    )));
+                    db
+                }
+                Err(e) => {
+                    let _ = logger_sender.send(Event::ErrorEvent(format!(
+                        "[{}] Error cargando Infrastructure desde backup: {}",
+                        id, e
+                    )));
+                    Infrastructure::new()
+                }
+            },
+            Err(_) => Infrastructure::new(),
+        };
+
+        let (info, tabla_nodos) = match File::open(format!("{}/{}.metadata", data_path, id)) {
+            Ok(mut f) => match NodoMetadata::load(&mut f) {
+                Ok(meta) => {
+                    let _ = logger_sender.send(Event::Information(format!(
+                        "[{}] Metadata restaurada desde backup",
+                        id
+                    )));
+                    (meta.self_info, meta.tabla_nodos)
+                }
+                Err(e) => {
+                    let _ = logger_sender.send(Event::ErrorEvent(format!(
+                        "[{}] Error cargando metadata: {}",
+                        id, e
+                    )));
+                    (
+                        NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
+                        HashMap::new(),
+                    )
+                }
+            },
+            Err(_) => {
+                let _ = logger_sender.send(Event::Information(format!(
+                    "[{}] No se encontró metadata, usando configuración nueva",
+                    id
+                )));
+                (
+                    NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
+                    HashMap::new(),
+                )
             }
         };
-        _ = user_db.register_user("camel_case", "camel_case");
+
         Nodo {
-            info: NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
+            info,
             replicas: Vec::new(),
-            db: Arc::new(RwLock::new(Infrastructure::new())),
-            tabla_nodos: HashMap::new(),
+            db: Arc::new(RwLock::new(db)),
+            tabla_nodos,
             votos_recibidos: HashMap::new(),
-            pubsub_registry: Arc::new(PubSubRegistry::new()),
             pfail_reportados: HashSet::new(),
+            pubsub_registry: Arc::new(PubSubRegistry::new()),
             logger_sender,
             user_db,
+            tiempo_inicio: Instant::now(),
+        }
+    }
+
+    pub fn guardar_metadata(&self) {
+        let path = format!("./data/{}/{}.metadata", self.info.id, self.info.id);
+        let metadata = NodoMetadata {
+            self_info: self.info.clone(),
+            tabla_nodos: self.tabla_nodos.clone(),
+        };
+        if let Ok(mut f) = File::create(&path) {
+            if let Err(e) = metadata.dump(&mut f) {
+                self.log_error(&format!(
+                    "[{}] Error guardando metadata: {}",
+                    self.info.id, e
+                ));
+            } else {
+                self.log_info(&format!("[{}] Metadata guardada en {}", self.info.id, path));
+            }
+        } else {
+            self.log_error(&format!(
+                "[{}] No se pudo crear archivo de metadata en {}",
+                self.info.id, path
+            ));
         }
     }
 
@@ -81,30 +154,29 @@ impl Nodo {
     }
 
     pub fn set_slots(&mut self, slots: Vec<u16>) {
-        // Actualiza los slots en info del propio nodo
         self.info.slots = slots.clone();
-    
-        // ️ Muy importante: también actualizar slots en tabla_nodos[id]
+
         if let Some(info) = self.tabla_nodos.get_mut(&self.info.id) {
             info.slots = slots;
         } else {
-            self.tabla_nodos.insert(self.info.id.clone(), self.info.clone());
+            self.tabla_nodos
+                .insert(self.info.id.clone(), self.info.clone());
         }
     }
-    
+
+    pub fn log_info(&self, msg: &str) {
+        let _ = self.logger_sender.send(Event::Information(msg.to_string()));
+    }
+
+    pub fn log_error(&self, msg: &str) {
+        let _ = self.logger_sender.send(Event::ErrorEvent(msg.to_string()));
+    }
+
+    pub fn log_important(&self, msg: &str) {
+        let _ = self.logger_sender.send(Event::Important(msg.to_string()));
+    }
+
+    pub fn get_logger(&self) -> Sender<Event> {
+        self.logger_sender.clone()
+    }
 }
-
-// #[test]
-// fn test_slots_se_asignan_correctamente() {
-//     let id = "abc123".to_string();
-//     let ip_str = "127.0.0.1";
-//     let ip: IpAddr = ip_str.parse().unwrap();
-//     let puerto = 7000;
-//     let slots = vec![0, 1, 2];
-
-//     let mut nodo = Nodo::new(&id, ip, puerto, puerto + 10000, true);
-//     nodo.slots = slots.clone();
-
-//     assert_eq!(nodo.info.id, id);
-//     assert_eq!(nodo.slots, slots);
-// }

@@ -71,19 +71,30 @@ impl Infrastructure {
     /// # Retorna
     /// Nueva longitud de la lista.
     pub fn lpush(&mut self, key: &str, values: &[Element]) -> usize {
-        let list = match self.dict.get_mut(key) {
-            Some(Element::List(v)) => v,
-            _ => {
+        // Intentamos obtener una lista existente
+        let list_exists = match self.dict.get_mut(key) {
+            Some(Element::List(v)) => Some(v),
+            _ => None,
+        };
+
+        // Si no existe o no es una lista, la creamos
+        let list = match list_exists {
+            Some(v) => v,
+            None => {
                 self.dict.insert(key.to_string(), Element::List(Vec::new()));
-                match self.dict.get_mut(key).unwrap() {
-                    Element::List(v) => v,
-                    _ => unreachable!(),
+
+                match self.dict.get_mut(key) {
+                    Some(Element::List(v)) => v,
+                    _ => return 0, // o podés usar Err si preferís cambiar a Result<usize, String>
                 }
             }
         };
+
+        // Insertar los elementos al principio
         for val in values {
             list.insert(0, val.clone());
         }
+
         list.len()
     }
 

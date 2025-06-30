@@ -295,7 +295,11 @@ impl ClienteRedis {
 
     /// Envía un Element serializado por el stream especificado y espera una respuesta.
     /// Devuelve el Element recibido como respuesta.
-    pub fn enviar_elemento_en_stream(&self, stream: &mut TcpStream, elemento: &Element) -> Option<Element> {
+    pub fn enviar_elemento_en_stream(
+        &self,
+        stream: &mut TcpStream,
+        elemento: &Element,
+    ) -> Option<Element> {
         let data = serialize_element(elemento);
         if stream.write_all(data.as_bytes()).is_err() {
             self.log("Error al enviar el comando en stream personalizado.");
@@ -315,7 +319,10 @@ impl ClienteRedis {
         let respuesta = match parse_element(&mut datos) {
             Ok(elem) => elem,
             Err(e) => {
-                self.log(&format!("Error al parsear respuesta en stream personalizado: {}", e));
+                self.log(&format!(
+                    "Error al parsear respuesta en stream personalizado: {}",
+                    e
+                ));
                 return None;
             }
         };
@@ -530,7 +537,10 @@ impl ClienteRedis {
 
         match self.enviar_elemento_en_stream(&mut stream, &comando) {
             Some(resp) => {
-                self.log(&format!("UNSUBSCRIBE enviado para '{}', respuesta: {:?}", canal, resp));
+                self.log(&format!(
+                    "UNSUBSCRIBE enviado para '{}', respuesta: {:?}",
+                    canal, resp
+                ));
             }
             None => {
                 self.log(&format!("[ERROR] No se pudo enviar UNSUBSCRIBE para '{}'", canal));

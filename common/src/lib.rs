@@ -1,4 +1,6 @@
 pub mod cliente_redis;
+mod crypto_encoder_client;
+mod crypto_encoder_server;
 pub mod element;
 pub mod errors;
 pub mod mensaje;

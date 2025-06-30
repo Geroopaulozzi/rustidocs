@@ -32,6 +32,9 @@ pub enum Error {
     ConnectionClosed,
     NotAuthenticated,
     InvalidCredentials,
+    DecryptFailed,
+    EncryptFailed,
+    CouldNotCreateCryptoEncoder,
     ThreadLaunchFailed,
     LockPoisoned,
 }

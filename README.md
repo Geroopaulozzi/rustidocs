@@ -11,35 +11,27 @@
 
 ## Descripción del Proyecto
 
-Este proyecto implementa un servidor y cliente Redis simplificado en Rust, compatible con una parte del protocolo RESP (Redis Serialization Protocol), incluyendo soporte para:
+Este proyecto implementa **RustiDocs**, una versión distribuida de Redis Cluster desarrollada desde cero en Rust. El sistema replica el comportamiento de Redis Cluster y permite la edición colaborativa en tiempo real de documentos a través de una interfaz gráfica, con soporte para Pub/Sub, comandos RESP, tolerancia a fallos y replicación automática.
 
-- **Strings:** `SET`, `GET`, `DEL`, `GETSET`, `STRLEN`, `MGET`, `MSET`, `PING`
-- **Listas:** `LPUSH`, `LPOP`, `LRANGE`
-- **Conjuntos:** `SADD`, `SREM`, `SMEMBERS`, `SISMEMBER`, `SCARD`, `SUNION`, `SINTER`, `SDIFF`, `SPOP`
-- **Pub/Sub:** `SUBSCRIBE`, `UNSUBSCRIBE`, `PUBLISH`, `PSUBSCRIBE`, `PUNSUBSCRIBE`
+Incluye los siguientes componentes:
 
-Incluye además un **cliente gráfico** desarrollado con `egui`, donde se pueden enviar comandos, suscribirse a canales y visualizar mensajes recibidos.
+- Un **cluster distribuido** con:
+  - Particionado por slots CRC16 (0–16383)
+  - Replicación maestro-réplica
+  - Detección de fallos y promoción automática de réplicas
+  - Comunicación entre nodos mediante mensajes `MEET`, `PING`, `PONG`, `FAIL`, `VOTE_FAIL`, `REPLICA_SET`, entre otros
+  - Persistencia automática en archivos `.bkp`
 
----
+- Un **cliente gráfico** desarrollado con `egui` que permite:
+  - Crear, abrir y editar documentos colaborativos
+  - Enviar y recibir mensajes por Pub/Sub
+  - Interactuar con nodos del cluster como en un cliente Redis tradicional (`GET`, `SET`, `PUBLISH`, etc.)
 
-## Funcionamiento General
-
-### Servidor (`servidor`)
-
-- Abre un socket TCP y espera conexiones.
-- Cada cliente se maneja en un hilo separado.
-- El servidor interpreta comandos RESP y los despacha a funciones correspondientes según su tipo.
-- Internamente, gestiona una base de datos en memoria (`Infrastructure`) que almacena los datos por clave.
-- El módulo `PubSubRegistry` permite gestionar múltiples suscripciones y canales, entregando mensajes a los clientes suscritos a través de canales asíncronos (`mpsc`).
-- Soporta múltiples lectores y un único hilo escritor por cliente para evitar condiciones de carrera en el socket.
-
-### Cliente (`cliente`)
-
-- Se conecta a un servidor Redis local o remoto vía TCP.
-- Permite enviar comandos manualmente.
-- Muestra respuestas del servidor y mensajes de canales suscritos en un panel de log.
-- Gestiona los canales Pub/Sub en UI y los actualiza dinámicamente.
-- Corre en modo gráfico con `egui`.
+- Un **microservicio de control** que:
+  - Se conecta automáticamente a todos los nodos master
+  - Se suscribe a los canales de control y documentos
+  - Responde a eventos `NUEVO`, `JOIN`, `EDIT`, `LEAVE`
+  - Persiste los documentos activos periódicamente
 
 ---
 
@@ -51,36 +43,32 @@ cargo build
 
 ## Cómo Ejecutar
 
-### Servidor Redis
+### 1. Levantar cluster
 
 ```sh
-version vieja:
-cargo run -p servidor -- redis.conf
-
-version actual:
-cargo run --bin cluster_main
+./levantar_cluster.sh
 ```
 
-Donde `redis.conf` debe contener al menos las claves:
+Este script lanza múltiples nodos Redis, cargando su configuración o en caso de que haya, desde el backup.
 
-```txt
-port 6381
-logfile log.txt
+**Si se agrega el parametro --master:**
+```sh
+./levantar_cluster.sh --master
 ```
-### Nodo redis
-```cargo run --bin nodo_main -- ./nodos/nodo_0.conf
+Ejecuta automáticamente el cluster_manager, que asigna slots y configura réplicas para cada master.
+
+
+### 2. Levantar el microservicio
+
+```sh
+cargo run --bin microservicio
 ```
 
-### Cluster manager
-```cargo run --bin cluster_manager
-```
-### Cliente (Interfaz Gráfica)
+### 3. Levantar la aplicación gráfica
 
 ```sh
 cargo run -p app
 ```
-
-Una vez iniciado, ingresar la IP y puerto (`127.0.0.1` y `6381` por defecto) y presionar **Conectar**.
 
 ---
 
@@ -90,4 +78,3 @@ Una vez iniciado, ingresar la IP y puerto (`127.0.0.1` y `6381` por defecto) y p
 cargo test
 ```
 
-para levantar cluster : ./levantar_cluster.sh

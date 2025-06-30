@@ -58,7 +58,10 @@ impl Mensaje {
                 buf.extend(from.to_bytes());
                 buf.extend(string_to_bytes(reemplaza_a));
             }
-            Mensaje::VoteFail { voter_id, target_id } => {
+            Mensaje::VoteFail {
+                voter_id,
+                target_id,
+            } => {
                 buf.push(VOTE_FAIL);
                 buf.extend(string_to_bytes(voter_id));
                 buf.extend(string_to_bytes(target_id));
