@@ -239,7 +239,7 @@ impl ClienteRedis {
 
         // Ahora procesá como antes
         if let Element::List(elems) = &mensaje {
-            if let Some(Element::RedisString(tipo)) = elems.get(0) {
+            if let Some(Element::RedisString(tipo)) = elems.first() {
                 match tipo.as_str() {
                     "subscribe" | "unsubscribe" | "psubscribe" | "punsubscribe" => {
                         if let Ok(mut log_guard) = log.lock() {
@@ -775,7 +775,8 @@ impl ClienteRedis {
             eprintln!("[ERROR] No se pudo lockear documento en '{}'", direccion);
         }
     }
-
+    
+    #[allow(clippy::too_many_arguments)]
     fn manejar_edit(
         documento: &Arc<Mutex<Option<Documento>>>,
         log: &Arc<Mutex<Vec<String>>>,

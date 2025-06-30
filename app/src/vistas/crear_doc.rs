@@ -26,7 +26,7 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
             if ui.button("📄 Crear y editar").clicked() {
                 let nombre = state.nombre_documento.trim();
                 if nombre.is_empty() {
-                    if let Ok(mut cliente) = state.cliente.lock() {
+                    if let Ok(cliente) = state.cliente.lock() {
                         cliente.log("El nombre del documento no puede estar vacío.");
                     }
                     return;
@@ -40,7 +40,7 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                     let mut cliente = match cliente_arc.lock() {
                         Ok(c) => c,
                         Err(_) => {
-                            if let Ok(mut cliente) = cliente_arc.lock() {
+                            if let Ok(cliente) = cliente_arc.lock() {
                                 cliente.log("No se pudo lockear el cliente para crear el documento.");
                             }
                             return;
@@ -56,7 +56,7 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                         state.vista_actual = Vista::EditorTxt;
                     }
                     Err(err) => {
-                        if let Ok(mut cliente) = cliente_arc.lock() {
+                        if let Ok(cliente) = cliente_arc.lock() {
                             cliente.log(&format!("Error al crear documento: {}", err));
                         }
                     }

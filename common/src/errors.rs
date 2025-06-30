@@ -64,6 +64,9 @@ impl std::fmt::Display for Error {
             Error::InvalidCredentials => writeln!(f, "Invalid credentials"),
             Error::ThreadLaunchFailed => writeln!(f, "Failed to launch thread"),
             Error::LockPoisoned => writeln!(f, "Lock Poisoned"),
+            Error::DecryptFailed => writeln!(f, "Failed to decrypt data"),
+            Error::EncryptFailed => writeln!(f, "Failed to encrypt data"),
+            Error::CouldNotCreateCryptoEncoder => writeln!(f, "Could not create crypto encoder"),
         }
     }
 }

@@ -20,9 +20,9 @@ impl ConexionNodo {
     
     pub fn nuevo(direccion: &str) -> Result<Self, Error> {
         let stream_comandos = TcpStream::connect(direccion)
-            .map_err(|e| Error::ConnectionLost)?;
+            .map_err(|_e| Error::ConnectionLost)?;
         let stream_pubsub = TcpStream::connect(direccion)
-            .map_err(|e| Error::ConnectionLost)?;
+            .map_err(|_e| Error::ConnectionLost)?;
 
         Ok(Self {
             id: direccion.to_string(),
