@@ -49,7 +49,13 @@ cargo build
 ./levantar_cluster.sh
 ```
 
-Este script lanza múltiples nodos Redis y ejecuta automáticamente el cluster_manager, que asigna slots y configura réplicas para cada master.
+Este script lanza múltiples nodos Redis, cargando su configuración o en caso de que haya, desde el backup.
+
+**Si se agrega el parametro --master:**
+```sh
+./levantar_cluster.sh --master
+```
+Ejecuta automáticamente el cluster_manager, que asigna slots y configura réplicas para cada master.
 
 
 ### 2. Levantar el microservicio

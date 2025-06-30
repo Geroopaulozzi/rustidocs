@@ -6,12 +6,14 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, mpsc::Sender};
 use std::thread;
+use std::time::Instant;
 
 pub struct ClusterBus {
     pub id: String,
     pub listener: TcpListener,
     pub conexiones: Arc<Mutex<HashMap<String, Arc<Mutex<TcpStream>>>>>,
     pub logger: Sender<Event>,
+    pub inicio: Instant,
 }
 
 impl ClusterBus {
@@ -23,6 +25,7 @@ impl ClusterBus {
             listener,
             conexiones: Arc::new(Mutex::new(HashMap::new())),
             logger,
+            inicio: Instant::now(),
         }
     }
 
@@ -101,7 +104,7 @@ impl ClusterBus {
         };
 
         if conexiones.contains_key(id) {
-            return Ok(()); // ya conectado
+            return Ok(());
         }
 
         match TcpStream::connect(direccion) {
@@ -124,7 +127,14 @@ impl ClusterBus {
             }
             Err(e) => {
                 let msg = format!("[{}] Error conectando a {}: {}", self.id, id, e);
-                let _ = self.logger.send(Event::ErrorEvent(msg.clone()));
+
+                // solo loguea como error si pasaron más de 10 segundos
+                if self.inicio.elapsed().as_secs() > 10 {
+                    let _ = self.logger.send(Event::ErrorEvent(msg.clone()));
+                } else {
+                    let _ = self.logger.send(Event::Information(msg.clone()));
+                }
+
                 Err(msg)
             }
         }
@@ -242,6 +252,14 @@ impl ClusterBus {
                     self.id, peer_id, e
                 )));
             }
+        }
+    }
+
+    pub fn esta_conectado(&self, id: &str) -> bool {
+        if let Ok(conexiones) = self.conexiones.lock() {
+            conexiones.contains_key(id)
+        } else {
+            false
         }
     }
 }

@@ -1,18 +1,20 @@
 use crate::cluster::nodo_info::NodoInfo;
+use crate::cluster::nodo_metadata::NodoMetadata;
 use crate::infrastructure::Infrastructure;
 use crate::redis_commands::pubsub::PubSubRegistry;
 use crate::server_logger::Event;
 use crate::user_db::UserDatabase;
-use crate::cluster::nodo_metadata::NodoMetadata;
 use common::errors::Error::CouldntReadFile;
 use std::collections::{HashMap, HashSet};
+use std::fs::{File, create_dir_all};
 use std::net::IpAddr;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
-use std::fs::{File, create_dir_all};
+use std::time::Instant;
 
 #[derive(Clone)]
 pub struct Nodo {
+    pub tiempo_inicio: Instant,
     pub info: NodoInfo,
     pub replicas: Vec<NodoInfo>,
     pub db: Arc<RwLock<Infrastructure>>,
@@ -33,50 +35,51 @@ impl Nodo {
         es_master: bool,
         logger_sender: Sender<Event>,
     ) -> Self {
-        let data_path = "./data";
-        let _ = create_dir_all(data_path);
-    
-        let mut user_db = if let Ok(mut readable_file) = File::open(format!("{}/dump_load_user_db", data_path)) {
-            match UserDatabase::load(&mut readable_file) {
-                Ok(db) => db,
-                Err(e) => {
-                    let _ = logger_sender.send(Event::ErrorEvent(format!(
-                        "user_db could not be loaded due to: {}",
-                        e
-                    )));
-                    UserDatabase::new()
+        let data_path = format!("./data/{}", id);
+        let _ = create_dir_all(&data_path);
+
+        let mut user_db =
+            if let Ok(mut readable_file) = File::open(format!("{}/dump_load_user_db", data_path)) {
+                match UserDatabase::load(&mut readable_file) {
+                    Ok(db) => db,
+                    Err(e) => {
+                        let _ = logger_sender.send(Event::ErrorEvent(format!(
+                            "user_db could not be loaded due to: {}",
+                            e
+                        )));
+                        UserDatabase::new()
+                    }
                 }
-            }
-        } else {
-            let _ = logger_sender.send(Event::ErrorEvent(format!(
-                "user_db could not be loaded due to: {}",
-                CouldntReadFile
-            )));
-            UserDatabase::new()
-        };
-    
+            } else {
+                let _ = logger_sender.send(Event::ErrorEvent(format!(
+                    "user_db could not be loaded due to: {}",
+                    CouldntReadFile
+                )));
+                UserDatabase::new()
+            };
+
         let _ = user_db.register_user("camel_case", "camel_case");
-    
+
         let db = match File::open(format!("{}/{}_ultimo.bkp", data_path, id)) {
             Ok(mut f) => match Infrastructure::load(&mut f) {
                 Ok(db) => {
                     let _ = logger_sender.send(Event::Important(format!(
-                        "[{}] Backup de DB restaurado correctamente", id
+                        "[{}] Backup de DB restaurado correctamente",
+                        id
                     )));
                     db
-                },
+                }
                 Err(e) => {
                     let _ = logger_sender.send(Event::ErrorEvent(format!(
-                        "[{}] Error cargando Infrastructure desde backup: {}", id, e
+                        "[{}] Error cargando Infrastructure desde backup: {}",
+                        id, e
                     )));
                     Infrastructure::new()
                 }
             },
-            Err(_) => {
-                Infrastructure::new()
-            }
+            Err(_) => Infrastructure::new(),
         };
-    
+
         let (info, tabla_nodos) = match File::open(format!("{}/{}.metadata", data_path, id)) {
             Ok(mut f) => match NodoMetadata::load(&mut f) {
                 Ok(meta) => {
@@ -108,7 +111,7 @@ impl Nodo {
                 )
             }
         };
-    
+
         Nodo {
             info,
             replicas: Vec::new(),
@@ -119,18 +122,22 @@ impl Nodo {
             pubsub_registry: Arc::new(PubSubRegistry::new()),
             logger_sender,
             user_db,
+            tiempo_inicio: Instant::now(),
         }
     }
-    
+
     pub fn guardar_metadata(&self) {
-        let path = format!("./data/{}.metadata", self.info.id);
+        let path = format!("./data/{}/{}.metadata", self.info.id, self.info.id);
         let metadata = NodoMetadata {
             self_info: self.info.clone(),
             tabla_nodos: self.tabla_nodos.clone(),
         };
         if let Ok(mut f) = File::create(&path) {
             if let Err(e) = metadata.dump(&mut f) {
-                self.log_error(&format!("[{}] Error guardando metadata: {}", self.info.id, e));
+                self.log_error(&format!(
+                    "[{}] Error guardando metadata: {}",
+                    self.info.id, e
+                ));
             } else {
                 self.log_info(&format!("[{}] Metadata guardada en {}", self.info.id, path));
             }
@@ -140,7 +147,7 @@ impl Nodo {
                 self.info.id, path
             ));
         }
-    }    
+    }
 
     pub fn agregar_replica(&mut self, replica: NodoInfo) {
         self.replicas.push(replica);

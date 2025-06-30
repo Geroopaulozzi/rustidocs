@@ -1,10 +1,10 @@
 // src/cluster/nodo_metadata.rs
 use crate::cluster::nodo_info::NodoInfo;
+use common::errors::Error;
+use common::errors::Error::{CouldntReadFile, CouldntWriteFile, StringCouldntBeParsed};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write};
-use common::errors::Error::{CouldntReadFile, CouldntWriteFile, StringCouldntBeParsed};
-use common::errors::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NodoMetadata {
@@ -20,9 +20,10 @@ impl NodoMetadata {
         file.write(&self_bytes).map_err(|_| CouldntWriteFile)?;
 
         let count = self.tabla_nodos.len() as u32;
-        file.write(&count.to_le_bytes()).map_err(|_| CouldntWriteFile)?;
+        file.write(&count.to_le_bytes())
+            .map_err(|_| CouldntWriteFile)?;
 
-        for (_id, info) in &self.tabla_nodos {
+        for info in self.tabla_nodos.values() {
             let info_bytes = info.to_bytes();
             file.write(&(info_bytes.len() as u32).to_le_bytes())
                 .map_err(|_| CouldntWriteFile)?;
@@ -36,9 +37,10 @@ impl NodoMetadata {
         file.read_exact(&mut len_buf).map_err(|_| CouldntReadFile)?;
         let self_len = u32::from_le_bytes(len_buf) as usize;
         let mut self_bytes = vec![0u8; self_len];
-        file.read_exact(&mut self_bytes).map_err(|_| CouldntReadFile)?;
-        let (self_info, _) = NodoInfo::from_bytes(&self_bytes)
-            .map_err(|_| StringCouldntBeParsed)?;
+        file.read_exact(&mut self_bytes)
+            .map_err(|_| CouldntReadFile)?;
+        let (self_info, _) =
+            NodoInfo::from_bytes(&self_bytes).map_err(|_| StringCouldntBeParsed)?;
 
         file.read_exact(&mut len_buf).map_err(|_| CouldntReadFile)?;
         let count = u32::from_le_bytes(len_buf);
@@ -48,9 +50,9 @@ impl NodoMetadata {
             file.read_exact(&mut len_buf).map_err(|_| CouldntReadFile)?;
             let node_len = u32::from_le_bytes(len_buf) as usize;
             let mut node_bytes = vec![0u8; node_len];
-            file.read_exact(&mut node_bytes).map_err(|_| CouldntReadFile)?;
-            let (info, _) = NodoInfo::from_bytes(&node_bytes)
-                .map_err(|_| StringCouldntBeParsed)?;
+            file.read_exact(&mut node_bytes)
+                .map_err(|_| CouldntReadFile)?;
+            let (info, _) = NodoInfo::from_bytes(&node_bytes).map_err(|_| StringCouldntBeParsed)?;
             tabla_nodos.insert(info.id.clone(), info);
         }
 
