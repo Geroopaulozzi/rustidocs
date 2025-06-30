@@ -226,7 +226,7 @@ impl Microservicio {
             Some(MensajeRecibido::Leave { usuario }) => {
                 Self::manejar_leave(documentos, canal, &usuario);
             }
-            Some(MensajeRecibido::Edit { inicio, fin, contenido }) => {
+            Some(MensajeRecibido::Edit { inicio, fin, contenido, .. }) => {
                 Self::manejar_edit(documentos, canal, inicio, fin, &contenido);
             }
             Some(MensajeRecibido::Nuevo { nombre }) => {

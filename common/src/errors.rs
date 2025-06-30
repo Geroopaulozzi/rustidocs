@@ -33,6 +33,7 @@ pub enum Error {
     NotAuthenticated,
     InvalidCredentials,
     ThreadLaunchFailed,
+    LockPoisoned,
 }
 
 impl std::fmt::Display for Error {
@@ -59,6 +60,7 @@ impl std::fmt::Display for Error {
             Error::NotAuthenticated => writeln!(f, "User is not authenticated"),
             Error::InvalidCredentials => writeln!(f, "Invalid credentials"),
             Error::ThreadLaunchFailed => writeln!(f, "Failed to launch thread"),
+            Error::LockPoisoned => writeln!(f, "Lock Poisoned"),
         }
     }
 }

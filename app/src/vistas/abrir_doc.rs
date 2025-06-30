@@ -5,6 +5,7 @@ use common::element::Element;
 use egui::Context;
 
 /// Muestra la vista para abrir un documento de texto o acceder al editor de planillas.
+/// Muestra la vista para abrir un documento de texto o acceder al editor de planillas.
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
         boton_volver_al_menu(ui, state);
@@ -25,41 +26,42 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                 return;
             }
 
-            if let Ok(mut cliente) = state.cliente.lock() {
-                match cliente.abrir_documento(nombre) {
-                    Ok(Some(contenido)) => {
-                        println!("[INFO] Documento '{}' cargado correctamente.", nombre);
+            // Tomar lock solo para clonar la referencia al cliente, no para operaciones de red:
+            let cliente_arc = state.cliente.clone();
 
-                        match cliente.suscribirse_a_canal(nombre) {
-                            Ok(()) => {
-                                println!("[DEBUG] ✅ Suscripto a canal '{}'", nombre);
-                            }
-                            Err(err) => {
-                                cliente.log(&format!("❌ Falló la suscripción al canal al abrir documento: {}", err));
-                                return;
-                            }
+            // Realizar operaciones de red FUERA del lock de la vista principal:
+            let resultado_abrir = {
+                let mut cliente = match cliente_arc.lock() {
+                    Ok(c) => c,
+                    Err(_) => {
+                        mostrar_mensaje_error(ui, "No se pudo lockear el cliente.");
+                        return;
+                    }
+                };
+                cliente.abrir_documento(nombre)
+            };
+
+            match resultado_abrir {
+                Ok(Some(contenido)) => {
+                    println!("[INFO] Documento '{}' cargado correctamente.", nombre);
+                    state.documento_activo = true;
+                    // Actualizar el estado de la aplicación SIN lock sobre cliente
+                    state.buffer_edicion = match contenido {
+                        Element::RedisString(s) => s,
+                        _ => {
+                            mostrar_mensaje_error(ui, "El contenido del documento no es texto.");
+                            return;
                         }
-
-                        // Guardar en el buffer local y cambiar de vista
-                        state.buffer_edicion = match contenido {
-                            Element::RedisString(s) => s,
-                            _ => {
-                                mostrar_mensaje_error(ui, "El contenido del documento no es texto.");
-                                return;
-                            }
-                        };
-                        state.nombre_documento = nombre.to_string();
-                        state.vista_actual = Vista::EditorTxt;
-                    }
-                    Ok(None) => {
-                        mostrar_mensaje_error(ui, "El documento no existe o está vacío.");
-                    }
-                    Err(e) => {
-                        mostrar_mensaje_error(ui, &format!("Error al abrir el documento: {}", e));
-                    }
+                    };
+                    state.nombre_documento = nombre.to_string();
+                    state.vista_actual = Vista::EditorTxt;
                 }
-            } else {
-                mostrar_mensaje_error(ui, "No se pudo acceder al cliente.");
+                Ok(None) => {
+                    mostrar_mensaje_error(ui, "El documento no existe o está vacío.");
+                }
+                Err(e) => {
+                    mostrar_mensaje_error(ui, &format!("Error al abrir el documento: {}", e));
+                }
             }
         }
 

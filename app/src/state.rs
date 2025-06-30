@@ -58,6 +58,7 @@ pub struct AppState {
 
     /// Indica si el buffer local necesita ser sincronizado con Redis.
     pub buffer_desactualizado: bool,
+    pub documento_activo: bool,
 }
 
 impl Default for AppState {
@@ -78,7 +79,8 @@ impl Default for AppState {
             password: String::new(),
             login_error: None,
             rx_mensajes: None,
-            buffer_desactualizado: true, // Se fuerza la sincronización inicial
+            buffer_desactualizado: true,
+            documento_activo: false,
         }
     }
 }

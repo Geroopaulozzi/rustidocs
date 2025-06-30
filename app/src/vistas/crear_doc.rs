@@ -6,6 +6,10 @@ use eframe::egui::{self, Context};
 ///
 /// Esta pantalla permite al usuario ingresar un nombre para un nuevo documento de texto,
 /// y delega al ClienteRedis la creación del documento, suscripción y publicación de mensajes.
+/// Muestra la vista para crear un nuevo documento de texto o abrir el editor de planillas.
+///
+/// Esta pantalla permite al usuario ingresar un nombre para un nuevo documento de texto,
+/// y delega al ClienteRedis la creación del documento, suscripción y publicación de mensajes.
 pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
         ui.vertical_centered(|ui| {
@@ -22,19 +26,37 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
             if ui.button("📄 Crear y editar").clicked() {
                 let nombre = state.nombre_documento.trim();
                 if nombre.is_empty() {
-                    if let Ok(cliente) = state.cliente.lock() {
+                    if let Ok(mut cliente) = state.cliente.lock() {
                         cliente.log("El nombre del documento no puede estar vacío.");
                     }
                     return;
                 }
 
-                if let Ok(mut cliente) = state.cliente.lock() {
-                    match cliente.crear_documento_texto(nombre) {
-                        Ok(_) => {
-                            state.buffer_edicion.clear();
-                            state.vista_actual = Vista::EditorTxt;
+                // Tomar lock solo para clonar la referencia al cliente
+                let cliente_arc = state.cliente.clone();
+
+                // Realizar operación de red fuera del lock del estado principal
+                let resultado_crear = {
+                    let mut cliente = match cliente_arc.lock() {
+                        Ok(c) => c,
+                        Err(_) => {
+                            if let Ok(mut cliente) = cliente_arc.lock() {
+                                cliente.log("No se pudo lockear el cliente para crear el documento.");
+                            }
+                            return;
                         }
-                        Err(err) => {
+                    };
+                    cliente.crear_documento_texto(nombre)
+                };
+
+                match resultado_crear {
+                    Ok(_) => {
+                        state.documento_activo = true;
+                        state.buffer_edicion.clear();
+                        state.vista_actual = Vista::EditorTxt;
+                    }
+                    Err(err) => {
+                        if let Ok(mut cliente) = cliente_arc.lock() {
                             cliente.log(&format!("Error al crear documento: {}", err));
                         }
                     }
@@ -51,3 +73,5 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
         });
     });
 }
+
+

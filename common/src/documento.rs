@@ -55,11 +55,42 @@ impl Documento {
         }
     }
 
+    pub fn esta_vacio(&self) -> bool {
+        match &self.contenido {
+            Element::RedisString(s) => s.is_empty(),
+            Element::List(l) => l.is_empty(),
+            _ => true,
+        }
+    }
+
     /// Devuelve la lista de usuarios conectados como vector de strings.
     pub fn obtener_usuarios_como_lista(&self) -> Vec<String> {
         let mut usuarios: Vec<String> = self.usuarios.iter().cloned().collect();
         usuarios.sort(); // opcional: mantener orden al enviar STATE
         usuarios
+    }
+
+    pub fn actualizar_contenido_parcial(&mut self, inicio: usize, fin: usize, nuevo: &str) -> Result<(), String> {
+        match &mut self.contenido {
+            Element::RedisString(actual) => {
+                actualizar_string(actual, &self.nombre, inicio, fin, nuevo);
+                self.ultima_actualizacion = SystemTime::now();
+                Ok(())
+            }
+            Element::List(primary_list) => {
+                actualizar_lista(primary_list, &self.nombre, inicio, fin, nuevo);
+                self.ultima_actualizacion = SystemTime::now();
+                Ok(())
+            }
+            other => {
+                let msg = format!(
+                    "[ADVERTENCIA] Tipo de contenido no soportado en '{}': {:?}",
+                    self.nombre, other
+                );
+                eprintln!("{}", msg);
+                Err(msg)
+            }
+        }
     }
 }
 

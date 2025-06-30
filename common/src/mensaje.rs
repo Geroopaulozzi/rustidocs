@@ -17,6 +17,7 @@ pub enum MensajeRecibido {
         inicio: usize,
         fin: usize,
         contenido: String,
+        usuario: String
     },
 
     /// Representa el estado completo del documento, incluyendo contenido y usuarios conectados.
@@ -94,6 +95,7 @@ impl MensajeRecibido {
             inicio: inicio.parse().ok()?,
             fin: fin.parse().ok()?,
             contenido: contenido.to_string(),
+            usuario: id_emisor.to_string(),
         })
     }
 
