@@ -88,7 +88,7 @@ impl MensajeRecibido {
         let (contenido, id_emisor) = resto.split_once('|')?;
 
         if id_emisor == id_local {
-            return None; // Ignorar si el mensaje es del mismo cliente
+            return None;
         }
 
         Some(MensajeRecibido::Edit {
