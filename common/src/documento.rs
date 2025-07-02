@@ -2,6 +2,12 @@ use crate::element::Element;
 use std::collections::HashSet;
 use std::time::SystemTime;
 
+#[derive(Debug, Clone, Copy)]
+pub enum TipoDocumento {
+    Texto,
+    Planilla,
+}
+
 /// Representa un documento colaborativo (texto o planilla) gestionado por el cliente.
 #[derive(Clone)]
 pub struct Documento {
@@ -16,16 +22,19 @@ pub struct Documento {
 
     /// Timestamp de la última modificación.
     pub ultima_actualizacion: SystemTime,
+
+    pub tipo_documento: TipoDocumento,
 }
 
 impl Documento {
     /// Crea un nuevo documento vacío.
-    pub fn nuevo(nombre: &str) -> Self {
+    pub fn nuevo(nombre: &str, tipo: TipoDocumento) -> Self {
         Self {
             nombre: nombre.to_string(),
             contenido: Element::RedisString(String::new()),
             usuarios: HashSet::new(),
             ultima_actualizacion: SystemTime::UNIX_EPOCH,
+            tipo_documento: tipo,
         }
     }
 
