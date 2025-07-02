@@ -41,7 +41,8 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                         Ok(c) => c,
                         Err(_) => {
                             if let Ok(cliente) = cliente_arc.lock() {
-                                cliente.log("No se pudo lockear el cliente para crear el documento.");
+                                cliente
+                                    .log("No se pudo lockear el cliente para crear el documento.");
                             }
                             return;
                         }
@@ -73,5 +74,3 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
         });
     });
 }
-
-

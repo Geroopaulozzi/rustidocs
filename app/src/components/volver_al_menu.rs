@@ -7,9 +7,9 @@ pub fn boton_volver_al_menu(ui: &mut Ui, state: &mut AppState) {
         state.modo_pubsub_consola = false;
         state.input_consola.clear();
 
-        if let Ok(mut cliente) = state.cliente.lock() {
+        if let Ok(cliente) = state.cliente.lock() {
             // Desuscribirse solo del documento actual
-            cliente.desuscribirse_de_canal(&state.nombre_documento);
+            //cliente.desuscribirse_de_canal(&state.nombre_documento);
 
             // Limpiar historial
             if let Ok(mut log) = cliente.log_consola.lock() {

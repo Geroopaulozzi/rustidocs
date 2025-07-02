@@ -1,7 +1,7 @@
 use crate::errors::Error;
+use age::encrypt_and_armor;
 use age::secrecy::SecretString;
 use age::x25519::Recipient;
-use age::encrypt_and_armor;
 use rand::distributions::Alphanumeric;
 use rand::{Rng, thread_rng};
 use std::io::{Read, Write};

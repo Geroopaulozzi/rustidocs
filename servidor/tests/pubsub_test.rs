@@ -1,4 +1,3 @@
-
 use servidor::redis_commands::pubsub::{PubSubRegistry, matches_simple_pattern};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -8,7 +7,10 @@ fn test_matches_simple_pattern() {
     assert!(matches_simple_pattern("doc:*", "doc:123"));
     assert!(matches_simple_pattern("user:*:edit", "user:456:edit"));
     assert!(matches_simple_pattern("*", "anything"));
-    assert!(matches_simple_pattern("prefix*mid*suffix", "prefixXXmidYYsuffix"));
+    assert!(matches_simple_pattern(
+        "prefix*mid*suffix",
+        "prefixXXmidYYsuffix"
+    ));
     assert!(!matches_simple_pattern("doc:*", "user:123"));
     assert!(!matches_simple_pattern("prefix*suffix", "prefix_only"));
 }
@@ -25,7 +27,9 @@ fn test_subscribe_and_dispatch() {
     let dispatch_count = registry.dispatch(channel, "hello");
     assert_eq!(dispatch_count, 1);
 
-    let received = rx.recv_timeout(Duration::from_secs(1)).expect("No message received");
+    let received = rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("No message received");
     assert!(received.contains("hello"));
 }
 
@@ -50,7 +54,9 @@ fn test_psubscribe_and_pattern_match() {
     let dispatched = registry.dispatch("data:alpha", "payload");
     assert_eq!(dispatched, 1);
 
-    let received = rx.recv_timeout(Duration::from_secs(1)).expect("No message received");
+    let received = rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("No message received");
     assert!(received.contains("payload"));
 }
 
