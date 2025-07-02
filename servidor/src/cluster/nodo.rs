@@ -6,7 +6,7 @@ use crate::server_logger::Event;
 use crate::user_db::UserDatabase;
 use common::errors::Error::CouldntReadFile;
 use std::collections::{HashMap, HashSet};
-use std::fs::{File, create_dir_all};
+use std::fs::{create_dir_all, File};
 use std::net::IpAddr;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
@@ -22,8 +22,14 @@ pub struct Nodo {
     pub votos_recibidos: HashMap<String, HashSet<String>>,
     pub pfail_reportados: HashSet<String>,
     pub pubsub_registry: Arc<PubSubRegistry>,
-    logger_sender: Sender<Event>,
     pub user_db: UserDatabase,
+    logger_sender: Sender<Event>,
+
+    // Nuevos campos para failover y epoch
+    pub current_epoch: u64,
+    pub last_vote_epoch: u64,
+    pub election_in_progress: Option<u64>,
+    pub received_auth_acks: HashSet<String>,
 }
 
 impl Nodo {
@@ -38,25 +44,26 @@ impl Nodo {
         let data_path = format!("./data/{}", id);
         let _ = create_dir_all(&data_path);
 
-        let mut user_db =
-            if let Ok(mut readable_file) = File::open(format!("{}/dump_load_user_db", data_path)) {
-                match UserDatabase::load(&mut readable_file) {
-                    Ok(db) => db,
-                    Err(e) => {
-                        let _ = logger_sender.send(Event::ErrorEvent(format!(
-                            "user_db could not be loaded due to: {}",
-                            e
-                        )));
-                        UserDatabase::new()
-                    }
+        let mut user_db = if let Ok(mut readable_file) =
+            File::open(format!("{}/dump_load_user_db", data_path))
+        {
+            match UserDatabase::load(&mut readable_file) {
+                Ok(db) => db,
+                Err(e) => {
+                    let _ = logger_sender.send(Event::ErrorEvent(format!(
+                        "user_db could not be loaded due to: {}",
+                        e
+                    )));
+                    UserDatabase::new()
                 }
-            } else {
-                let _ = logger_sender.send(Event::ErrorEvent(format!(
-                    "user_db could not be loaded due to: {}",
-                    CouldntReadFile
-                )));
-                UserDatabase::new()
-            };
+            }
+        } else {
+            let _ = logger_sender.send(Event::ErrorEvent(format!(
+                "user_db could not be loaded due to: {}",
+                CouldntReadFile
+            )));
+            UserDatabase::new()
+        };
 
         let _ = user_db.register_user("camel_case", "camel_case");
 
@@ -80,37 +87,47 @@ impl Nodo {
             Err(_) => Infrastructure::new(),
         };
 
-        let (info, tabla_nodos) = match File::open(format!("{}/{}.metadata", data_path, id)) {
-            Ok(mut f) => match NodoMetadata::load(&mut f) {
-                Ok(meta) => {
+        let (info, tabla_nodos, current_epoch, last_vote_epoch) =
+            match File::open(format!("{}/{}.metadata", data_path, id)) {
+                Ok(mut f) => match NodoMetadata::load(&mut f) {
+                    Ok(meta) => {
+                        let _ = logger_sender.send(Event::Information(format!(
+                            "[{}] Metadata restaurada desde backup",
+                            id
+                        )));
+                        (
+                            meta.self_info,
+                            meta.tabla_nodos,
+                            meta.current_epoch,
+                            meta.last_vote_epoch,
+                        )
+                    }
+                    Err(e) => {
+                        let _ = logger_sender.send(Event::ErrorEvent(format!(
+                            "[{}] Error cargando metadata: {}",
+                            id, e
+                        )));
+                        (
+                            NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
+                            HashMap::new(),
+                            0,
+                            0,
+                        )
+                    }
+                },
+                Err(_) => {
                     let _ = logger_sender.send(Event::Information(format!(
-                        "[{}] Metadata restaurada desde backup",
+                        "[{}] No se encontró metadata, usando configuración nueva",
                         id
-                    )));
-                    (meta.self_info, meta.tabla_nodos)
-                }
-                Err(e) => {
-                    let _ = logger_sender.send(Event::ErrorEvent(format!(
-                        "[{}] Error cargando metadata: {}",
-                        id, e
                     )));
                     (
                         NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
                         HashMap::new(),
+                        0,
+                        0,
                     )
                 }
-            },
-            Err(_) => {
-                let _ = logger_sender.send(Event::Information(format!(
-                    "[{}] No se encontró metadata, usando configuración nueva",
-                    id
-                )));
-                (
-                    NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
-                    HashMap::new(),
-                )
-            }
-        };
+            };
 
         Nodo {
             info,
@@ -120,9 +137,14 @@ impl Nodo {
             votos_recibidos: HashMap::new(),
             pfail_reportados: HashSet::new(),
             pubsub_registry: Arc::new(PubSubRegistry::new()),
-            logger_sender,
             user_db,
+            logger_sender,
             tiempo_inicio: Instant::now(),
+
+            current_epoch,
+            last_vote_epoch,
+            election_in_progress: None,
+            received_auth_acks: HashSet::new(),
         }
     }
 
@@ -131,6 +153,8 @@ impl Nodo {
         let metadata = NodoMetadata {
             self_info: self.info.clone(),
             tabla_nodos: self.tabla_nodos.clone(),
+            current_epoch: self.current_epoch,
+            last_vote_epoch: self.last_vote_epoch,
         };
         if let Ok(mut f) = File::create(&path) {
             if let Err(e) = metadata.dump(&mut f) {
