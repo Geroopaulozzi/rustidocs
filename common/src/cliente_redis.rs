@@ -530,11 +530,11 @@ impl ClienteRedis {
         }
 
         // 🔄 3) Esperar a que el hilo de escucha finalice
-        if let Some(handle) = self.hilo_escucha.take() {
-            if let Err(e) = handle.join() {
-                self.log(&format!("[ERROR] Error al esperar el hilo de escucha: {:?}", e));
-            }
-        }
+        //if let Some(handle) = self.hilo_escucha.take() {
+          //  if let Err(e) = handle.join() {
+            //    self.log(&format!("[ERROR] Error al esperar el hilo de escucha: {:?}", e));
+            //}
+        //}
 
         // 🔓 4) Limpiar el documento localmente (lock corto solo para limpiar)
         if let Ok(mut doc_guard) = self.documento_actual.lock() {
