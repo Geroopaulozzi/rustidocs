@@ -1,10 +1,15 @@
-use crate::components::volver_al_menu::boton_volver_al_menu;
 use crate::state::AppState;
 use eframe::egui::{self, Context, Grid, ScrollArea, TextEdit};
+use common::element::Element;
+
 
 /// Muestra la vista del editor de planillas colaborativo.
 /// Sincroniza el contenido con el cliente Redis y publica ediciones.
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
+    if state.documento_activo {
+        sincronizar_planilla(ctx, state);
+    }
+
     egui::CentralPanel::default().show(ctx, |ui| {
         ui.heading(format!("📊 Editando planilla: {}", state.nombre_documento));
 
@@ -16,7 +21,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         ui.separator();
         ui.label("Contenido de la planilla (editable):");
 
-        // SACAR el buffer localmente para evitar el borrow de state
+        // Evitar borrow conflict usando copia local
         let mut buffer_local = state.buffer_planilla.clone();
 
         ScrollArea::vertical().show(ui, |ui| {
@@ -35,7 +40,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             });
         });
 
-        // VOLVER a guardar el buffer local en el AppState al final
+        // Actualizar buffer local en el estado
         state.buffer_planilla = buffer_local;
 
         ui.separator();
@@ -43,7 +48,38 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
     });
 }
 
+/// Sincroniza el buffer de planilla con el contenido del documento en el cliente Redis.
+fn sincronizar_planilla(ctx: &Context, state: &mut AppState) {
+    if !state.documento_activo {
+        return;
+    }
 
+    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+
+    if let Ok(cliente) = state.cliente.lock() {
+        if let Ok(doc_guard) = cliente.documento_actual.lock() {
+            if let Some(doc) = doc_guard.as_ref() {
+                if let Element::List(lista) = &doc.contenido {
+                    let nuevo_buffer: Vec<Vec<String>> = lista
+                        .iter()
+                        .map(|fila| {
+                            if let Element::List(celdas) = fila {
+                                celdas.iter().map(|e| e.to_string()).collect()
+                            } else {
+                                vec![]
+                            }
+                        })
+                        .collect();
+
+                    if nuevo_buffer != state.buffer_planilla {
+                        state.buffer_planilla = nuevo_buffer;
+                        ctx.request_repaint();
+                    }
+                }
+            }
+        }
+    }
+}
 /// Publica la edición de la celda editada por el usuario.
 fn procesar_edicion(state: &mut AppState, fila: usize, columna: usize, nuevo: &str) {
     if !state.documento_activo {
@@ -71,4 +107,3 @@ fn salir_del_documento(state: &mut AppState) {
 
     state.vista_actual = crate::state::Vista::Editor;
 }
-
