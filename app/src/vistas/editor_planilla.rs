@@ -1,6 +1,8 @@
 use crate::state::AppState;
 use eframe::egui::{self, Context, Grid, ScrollArea, TextEdit};
 use common::element::Element;
+use crate::components::calculadora::evaluar_formula;
+
 
 
 /// Muestra la vista del editor de planillas colaborativo.
@@ -21,26 +23,56 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         ui.separator();
         ui.label("Contenido de la planilla (editable):");
 
-        // Evitar borrow conflict usando copia local
         let mut buffer_local = state.buffer_planilla.clone();
 
+        let buffer_inmutable = buffer_local.clone();
+        let num_columnas = buffer_local.first().map_or(0, |fila| fila.len());
+
+        // ✅ Cabecera superior: letras de columna (fuera del scroll)
+        ui.horizontal(|ui| {
+            ui.label(""); // esquina superior izquierda vacía
+            for col in 0..num_columnas {
+                let letra_col = ((b'A' + (col as u8)) as char).to_string();
+                ui.label(letra_col);
+            }
+        });
+
+        ui.separator();
+
+        // ⬇ Planilla con Scroll, solo para el contenido editable
         ScrollArea::vertical().show(ui, |ui| {
             ScrollArea::horizontal().show(ui, |ui| {
                 Grid::new("planilla_grid").striped(true).show(ui, |ui| {
                     for (i, fila) in buffer_local.iter_mut().enumerate() {
-                        for (j, celda) in fila.iter_mut().enumerate() {
-                            let response = ui.add(TextEdit::singleline(celda).desired_width(60.0));
+                        ui.label(format!("{}", i + 1)); // número de fila al costado
+
+                        for (j, celda_original) in fila.iter_mut().enumerate() {
+                            let resultado = if celda_original.trim().starts_with('=') {
+                                evaluar_formula(celda_original, &buffer_inmutable)
+                                    .unwrap_or_else(|| "ERROR".to_string())
+                            } else {
+                                celda_original.clone()
+                            };
+
+                            let mut editable = celda_original.clone();
+
+                            let response = ui.add(TextEdit::singleline(&mut editable).desired_width(60.0));
+
                             if response.changed() {
-                                procesar_edicion(state, i, j, celda);
+                                *celda_original = editable.clone();
+                                procesar_edicion(state, i, j, &editable);
+                            } else {
+                                ui.label(resultado);
                             }
                         }
+
                         ui.end_row();
                     }
                 });
             });
         });
 
-        // Actualizar buffer local en el estado
+        // ✅ Actualizar buffer local en el estado
         state.buffer_planilla = buffer_local;
 
         ui.separator();
