@@ -451,18 +451,15 @@ impl Microservicio {
         }
     }
 
-    fn manejar_edit(
-        documentos: &Arc<Mutex<HashMap<String, Documento>>>,
-        canal: &str,
-        inicio: usize,
-        fin: usize,
-        nuevo: &str,
-    ) {
-        if let Ok(mut docs) = documentos.lock() {
-            let doc = docs
-                .entry(canal.to_string())
-                .or_insert_with(|| Documento::nuevo(canal, TipoDocumento::Texto)); // Ojo: acá deberías inicializar con el tipo correcto, ver nota abajo.
-
+fn manejar_edit(
+    documentos: &Arc<Mutex<HashMap<String, Documento>>>,
+    canal: &str,
+    inicio: usize,
+    fin: usize,
+    nuevo: &str,
+) {
+    if let Ok(mut docs) = documentos.lock() {
+        if let Some(doc) = docs.get_mut(canal) {
             if let Err(msg) = doc.actualizar_contenido_parcial(inicio, fin, nuevo) {
                 eprintln!(
                     "[Microservicio] Fallo al actualizar contenido en '{}': {}",
@@ -470,9 +467,15 @@ impl Microservicio {
                 );
             }
         } else {
-            eprintln!("[Microservicio] Error lockeando documentos al procesar EDIT");
+            eprintln!(
+                "[ADVERTENCIA] EDIT recibido para '{}' pero el documento no existe en el microservicio. Se espera que el mensaje NUEVO llegue antes.",
+                canal
+            );
         }
+    } else {
+        eprintln!("[Microservicio] Error lockeando documentos al procesar EDIT");
     }
+}
 
     pub fn enviar_elemento_estatico(stream: &mut TcpStream, elemento: &Element) -> Option<Element> {
         let data = serialize_element(elemento);
