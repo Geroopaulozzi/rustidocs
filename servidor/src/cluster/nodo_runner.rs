@@ -688,12 +688,10 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
 
     chequear_quorum_y_marcar_fail(&mut n, target, bus);
 
-    // No intento promoverme si soy master
     if n.info.es_master {
         return;
     }
 
-    // Solo replicas del nodo fallido pueden promoverse
     let soy_replica_de_fallido = match &n.info.master_id {
         Some(master_id) => master_id == target,
         None => false,
@@ -703,11 +701,19 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
         return;
     }
 
-    // Si aún no está oficialmente en FAIL, no me promuevo
     if let Some(master_info) = n.tabla_nodos.get(target) {
         if master_info.estado != Estado::Fail {
             return;
         }
+    }
+
+    // Evitar múltiples promociones en paralelo
+    if n.election_in_progress.is_some() {
+        n.log_info(&format!(
+            "[{}] Ya hay una elección en progreso, no intento otra",
+            n.info.id
+        ));
+        return;
     }
 
     // Candidatas a promoción
@@ -727,11 +733,10 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
         n.log_important(&format!("    - {} con offset {}", id, offset));
     }
 
-    // Elegir la candidata con mayor offset, y menor ID en caso de empate
     let (mayor_offset, ganador_id) = match candidatas.iter().max_by(|a, b| {
         let cmp_offset = a.0.cmp(&b.0);
         if cmp_offset == std::cmp::Ordering::Equal {
-            b.1.cmp(&a.1) // menor ID gana
+            b.1.cmp(&a.1)
         } else {
             cmp_offset
         }
@@ -748,21 +753,27 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
         return;
     }
 
-    // Me toca a mí iniciar promoción con delay por rank
+    // Marcar que se inicia una elección
+    n.current_epoch += 1;
+    n.election_in_progress = Some(n.current_epoch);
+    n.received_auth_acks.clear();
+
+    let epoch = n.current_epoch;
     n.log_important(&format!(
-        "[{}] Soy el nodo con offset más alto ({}) → iniciar proceso de promoción...",
-        n.info.id, my_offset
+        "[{}] Soy el nodo con offset más alto ({}) → iniciar proceso de promoción para epoch {}...",
+        n.info.id, my_offset, epoch
     ));
 
-    drop(n); // Soltamos el lock antes de dormir
+    drop(n);
 
     let nodo_clonado = Arc::clone(nodo);
     let bus_clonado = Arc::clone(bus);
     thread::spawn(move || {
         thread::sleep(calcular_delay_rank(&nodo_clonado));
-        intentar_promocion(&nodo_clonado, bus_clonado);
+        intentar_promocion(&nodo_clonado, bus_clonado, epoch);
     });
 }
+
 pub fn votar_fail(nodo: &mut Nodo, id_fallido: &str, votante: &str, bus: &ClusterBus) {
     if let Some(info) = nodo.tabla_nodos.get(id_fallido) {
         if info.estado == Estado::Fail || info.envio_fail {
@@ -840,67 +851,74 @@ fn puede_conectar_o_enviar(id: &str, tabla: &HashMap<String, NodoInfo>) -> bool 
 fn calcular_delay_rank(nodo: &Arc<Mutex<Nodo>>) -> Duration {
     use rand::Rng;
     let mut rank = 0;
-    let (mi_offset, master_id) = {
+    let (mi_offset, master_id, logger, nodo_id) = {
         let n = nodo.lock().unwrap();
-        (n.info.repl_offset, n.info.master_id.clone())
+        (
+            n.info.repl_offset,
+            n.info.master_id.clone(),
+            n.get_logger(),
+            n.info.id.clone(),
+        )
     };
 
-    if let Some(mid) = master_id {
-        let mut offsets: Vec<_> = nodo
-            .lock()
-            .unwrap()
+    let mut offsets = vec![];
+
+    if let Some(mid) = &master_id {
+        let n = nodo.lock().unwrap();
+        offsets = n
             .tabla_nodos
             .values()
-            .filter(|info| info.master_id.as_deref() == Some(&mid))
+            .filter(|info| info.master_id.as_deref() == Some(mid))
             .map(|info| info.repl_offset)
             .collect();
-        offsets.push(mi_offset);
-        offsets.sort_by(|a, b| b.cmp(a)); // Mayor primero
-        rank = offsets.iter().position(|&x| x == mi_offset).unwrap_or(0);
     }
+
+    offsets.push(mi_offset);
+    offsets.sort_by(|a, b| b.cmp(a));
+
+    rank = offsets.iter().position(|&x| x == mi_offset).unwrap_or(0);
 
     let base = 500;
     let rand_delay = rand::thread_rng().gen_range(0..500);
-    Duration::from_millis(base + rand_delay + (rank as u64 * 1000))
+    let total_delay = base + rand_delay + (rank as u64 * 1000);
+
+    let _ = logger.send(Event::Important(format!(
+        "[{}] calcular_delay_rank → offset={}, offsets={:?}, rank={}, delay={}ms",
+        nodo_id, mi_offset, offsets, rank, total_delay
+    )));
+
+    Duration::from_millis(total_delay)
 }
 
 
-fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
-    let (epoch, master_id, config_epoch, mi_id, offset, tabla, logger) = {
-        let mut n = match nodo.lock() {
-            Ok(n) => n,
-            Err(_) => return,
-        };
 
-        n.current_epoch += 1;
-        n.election_in_progress = Some(n.current_epoch);
-        n.received_auth_acks.clear();
+pub fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>, epoch: u64) {
+    let result = {
+        if let Ok(n) = nodo.lock() {
+            if n.election_in_progress != Some(epoch) {
+                return;
+            }
 
-        let logger = n.get_logger();
-        let msg = format!(
-            "[{}] Iniciando promoción con epoch {} (master fallido: {}, config_epoch: {}, offset: {})",
-            n.info.id, n.current_epoch, 
-            n.info.master_id.clone().unwrap_or_default(), 
-            n.tabla_nodos
-                .get(&n.info.master_id.clone().unwrap_or_default())
+            let master_id = n.info.master_id.clone().unwrap_or_default();
+            let config_epoch = n
+                .tabla_nodos
+                .get(&master_id)
                 .map(|m| m.config_epoch)
-                .unwrap_or(0),
-            n.info.repl_offset
-        );
-        let _ = logger.send(Event::Important(msg));
+                .unwrap_or(0);
+            let mi_id = n.info.id.clone();
+            let offset = n.info.repl_offset;
+            let tabla = n.tabla_nodos.clone();
+            let logger = n.get_logger();
 
-        (
-            n.current_epoch,
-            n.info.master_id.clone().unwrap_or_default(),
-            n.tabla_nodos
-                .get(&n.info.master_id.clone().unwrap_or_default())
-                .map(|m| m.config_epoch)
-                .unwrap_or(0),
-            n.info.id.clone(),
-            n.info.repl_offset,
-            n.tabla_nodos.clone(),
-            logger,
-        )
+            Some((master_id, config_epoch, mi_id, offset, tabla, logger))
+        } else {
+            return;
+        }
+    };
+
+    let (master_id, config_epoch, mi_id, offset, tabla, logger) = match result {
+        Some(t) => t,
+        None => return,
     };
 
     for (id, info) in &tabla {
@@ -927,7 +945,7 @@ fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
     let bus_clonado = Arc::clone(&bus);
 
     thread::spawn(move || {
-        thread::sleep(Duration::from_secs(3)); // 2 * NODE_TIMEOUT
+        thread::sleep(Duration::from_secs(3));
 
         let mut n = match nodo_clonado.lock() {
             Ok(n) => n,
@@ -946,9 +964,12 @@ fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
             && n.received_auth_acks.len() >= quorum
         {
             n.log_important(&format!(
-                "[{}] Promoción aprobada, me convierto en master",
-                n.info.id
+                "[{}] (PROMOCIÓN) Epoch actual: {}, Recibidos ACKs: {}",
+                n.info.id,
+                epoch,
+                n.received_auth_acks.len()
             ));
+
             n.info.es_master = true;
             n.info.master_id = None;
             n.replicas.clear();
@@ -975,8 +996,6 @@ fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
         }
     });
 }
-
-
 
 fn manejar_failover_auth_request(
     nodo: &Arc<Mutex<Nodo>>,
@@ -1015,8 +1034,12 @@ fn manejar_failover_auth_request(
                 },
             );
             n.log_important(&format!(
-                "[{}] Voté por {} en epoch {} (offset válido)",
-                n.info.id, from_id, epoch
+                "[{}] Quiero votar por {} con epoch={}, last_vote_epoch={}, offset={}",
+                n.info.id,
+                from_id,
+                epoch,
+                n.last_vote_epoch,
+                repl_offset
             ));
         } else {
             n.log_info(&format!(
