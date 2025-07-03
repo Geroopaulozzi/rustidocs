@@ -5,6 +5,7 @@ use crate::cluster::nodo_info::{Estado, NodoInfo};
 use crate::cluster::nodo_server::iniciar_tcp_server;
 use crate::server_logger::Event;
 use common::element::Element;
+use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -338,7 +339,7 @@ pub fn procesar_mensajes(
                     repl_offset,
                     bus,
                 );
-            }            
+            }
 
             Mensaje::FailoverAuthAck { from_id, epoch } => {
                 if let Ok(mut n) = nodo.lock() {
@@ -346,7 +347,10 @@ pub fn procesar_mensajes(
                         n.received_auth_acks.insert(from_id.clone());
                         n.log_important(&format!(
                             "[{}] Recibí ACK de {} para epoch {} (total: {})",
-                            n.info.id, from_id, epoch, n.received_auth_acks.len()
+                            n.info.id,
+                            from_id,
+                            epoch,
+                            n.received_auth_acks.len()
                         ));
                     }
                 }
@@ -846,37 +850,28 @@ fn puede_conectar_o_enviar(id: &str, tabla: &HashMap<String, NodoInfo>) -> bool 
     matches!(tabla.get(id), Some(info) if info.estado != Estado::Fail)
 }
 
-
-
 fn calcular_delay_rank(nodo: &Arc<Mutex<Nodo>>) -> Duration {
-    use rand::Rng;
-    let mut rank = 0;
-    let (mi_offset, master_id, logger, nodo_id) = {
+    let (mi_offset, master_id, logger, nodo_id, tabla) = {
         let n = nodo.lock().unwrap();
         (
             n.info.repl_offset,
             n.info.master_id.clone(),
             n.get_logger(),
             n.info.id.clone(),
+            n.tabla_nodos.clone(),
         )
     };
 
-    let mut offsets = vec![];
-
-    if let Some(mid) = &master_id {
-        let n = nodo.lock().unwrap();
-        offsets = n
-            .tabla_nodos
-            .values()
-            .filter(|info| info.master_id.as_deref() == Some(mid))
-            .map(|info| info.repl_offset)
-            .collect();
-    }
+    let mut offsets: Vec<u64> = tabla
+        .values()
+        .filter(|info| master_id.as_deref() == Some(&info.master_id.clone().unwrap_or_default()))
+        .map(|info| info.repl_offset)
+        .collect();
 
     offsets.push(mi_offset);
-    offsets.sort_by(|a, b| b.cmp(a));
+    offsets.sort_unstable_by(|a, b| b.cmp(a));
 
-    rank = offsets.iter().position(|&x| x == mi_offset).unwrap_or(0);
+    let rank = offsets.iter().position(|&x| x == mi_offset).unwrap_or(0);
 
     let base = 500;
     let rand_delay = rand::thread_rng().gen_range(0..500);
@@ -889,8 +884,6 @@ fn calcular_delay_rank(nodo: &Arc<Mutex<Nodo>>) -> Duration {
 
     Duration::from_millis(total_delay)
 }
-
-
 
 pub fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>, epoch: u64) {
     let result = {
@@ -960,9 +953,7 @@ pub fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>, epoch: 
             / 2
             + 1;
 
-        if n.election_in_progress == Some(epoch)
-            && n.received_auth_acks.len() >= quorum
-        {
+        if n.election_in_progress == Some(epoch) && n.received_auth_acks.len() >= quorum {
             n.log_important(&format!(
                 "[{}] (PROMOCIÓN) Epoch actual: {}, Recibidos ACKs: {}",
                 n.info.id,
@@ -1009,8 +1000,12 @@ fn manejar_failover_auth_request(
     if let Ok(mut n) = nodo.lock() {
         let master_info = n.tabla_nodos.get(&master_id);
         let puede_votar = epoch > n.last_vote_epoch
-            && master_info.map(|m| m.estado == Estado::Fail).unwrap_or(false)
-            && master_info.map(|m| config_epoch >= m.config_epoch).unwrap_or(true);
+            && master_info
+                .map(|m| m.estado == Estado::Fail)
+                .unwrap_or(false)
+            && master_info
+                .map(|m| config_epoch >= m.config_epoch)
+                .unwrap_or(true);
 
         let offset_aceptable = {
             let offsets: Vec<_> = n
@@ -1035,11 +1030,7 @@ fn manejar_failover_auth_request(
             );
             n.log_important(&format!(
                 "[{}] Quiero votar por {} con epoch={}, last_vote_epoch={}, offset={}",
-                n.info.id,
-                from_id,
-                epoch,
-                n.last_vote_epoch,
-                repl_offset
+                n.info.id, from_id, epoch, n.last_vote_epoch, repl_offset
             ));
         } else {
             n.log_info(&format!(

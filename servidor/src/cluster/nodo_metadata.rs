@@ -44,7 +44,8 @@ impl NodoMetadata {
         file.read_exact(&mut len_buf).map_err(|_| CouldntReadFile)?;
         let self_len = u32::from_le_bytes(len_buf) as usize;
         let mut self_bytes = vec![0u8; self_len];
-        file.read_exact(&mut self_bytes).map_err(|_| CouldntReadFile)?;
+        file.read_exact(&mut self_bytes)
+            .map_err(|_| CouldntReadFile)?;
         let (self_info, _) =
             NodoInfo::from_bytes(&self_bytes).map_err(|_| StringCouldntBeParsed)?;
 
@@ -56,7 +57,8 @@ impl NodoMetadata {
             file.read_exact(&mut len_buf).map_err(|_| CouldntReadFile)?;
             let node_len = u32::from_le_bytes(len_buf) as usize;
             let mut node_bytes = vec![0u8; node_len];
-            file.read_exact(&mut node_bytes).map_err(|_| CouldntReadFile)?;
+            file.read_exact(&mut node_bytes)
+                .map_err(|_| CouldntReadFile)?;
             let (info, _) = NodoInfo::from_bytes(&node_bytes).map_err(|_| StringCouldntBeParsed)?;
             tabla_nodos.insert(info.id.clone(), info);
         }

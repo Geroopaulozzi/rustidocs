@@ -6,7 +6,7 @@ use crate::server_logger::Event;
 use crate::user_db::UserDatabase;
 use common::errors::Error::CouldntReadFile;
 use std::collections::{HashMap, HashSet};
-use std::fs::{create_dir_all, File};
+use std::fs::{File, create_dir_all};
 use std::net::IpAddr;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, RwLock};
@@ -44,26 +44,25 @@ impl Nodo {
         let data_path = format!("./data/{}", id);
         let _ = create_dir_all(&data_path);
 
-        let mut user_db = if let Ok(mut readable_file) =
-            File::open(format!("{}/dump_load_user_db", data_path))
-        {
-            match UserDatabase::load(&mut readable_file) {
-                Ok(db) => db,
-                Err(e) => {
-                    let _ = logger_sender.send(Event::ErrorEvent(format!(
-                        "user_db could not be loaded due to: {}",
-                        e
-                    )));
-                    UserDatabase::new()
+        let mut user_db =
+            if let Ok(mut readable_file) = File::open(format!("{}/dump_load_user_db", data_path)) {
+                match UserDatabase::load(&mut readable_file) {
+                    Ok(db) => db,
+                    Err(e) => {
+                        let _ = logger_sender.send(Event::ErrorEvent(format!(
+                            "user_db could not be loaded due to: {}",
+                            e
+                        )));
+                        UserDatabase::new()
+                    }
                 }
-            }
-        } else {
-            let _ = logger_sender.send(Event::ErrorEvent(format!(
-                "user_db could not be loaded due to: {}",
-                CouldntReadFile
-            )));
-            UserDatabase::new()
-        };
+            } else {
+                let _ = logger_sender.send(Event::ErrorEvent(format!(
+                    "user_db could not be loaded due to: {}",
+                    CouldntReadFile
+                )));
+                UserDatabase::new()
+            };
 
         let _ = user_db.register_user("camel_case", "camel_case");
 

@@ -46,7 +46,7 @@ impl Documento {
         matches!(self.contenido, Element::List(_))
     }
 
-        /// Devuelve el contenido actual del documento como string legible.
+    /// Devuelve el contenido actual del documento como string legible.
     pub fn obtener_contenido_como_string(&self) -> String {
         match &self.contenido {
             Element::RedisString(s) => s.clone(),
@@ -70,7 +70,12 @@ impl Documento {
         usuarios
     }
 
-    pub fn actualizar_contenido_parcial(&mut self, inicio: usize, fin: usize, nuevo: &str) -> Result<(), String> {
+    pub fn actualizar_contenido_parcial(
+        &mut self,
+        inicio: usize,
+        fin: usize,
+        nuevo: &str,
+    ) -> Result<(), String> {
         match &mut self.contenido {
             Element::RedisString(actual) => {
                 actualizar_string(actual, &self.nombre, inicio, fin, nuevo);
@@ -95,13 +100,7 @@ impl Documento {
 }
 
 /// Actualiza una cadena de texto en un documento, reemplazando o agregando contenido.
-pub fn actualizar_string(
-    actual: &mut String,
-    canal: &str,
-    inicio: usize,
-    fin: usize,
-    nuevo: &str,
-) {
+pub fn actualizar_string(actual: &mut String, canal: &str, inicio: usize, fin: usize, nuevo: &str) {
     if inicio >= actual.len() {
         actual.push_str(nuevo);
         println!("[DEBUG] 📌 Append al final del RedisString");

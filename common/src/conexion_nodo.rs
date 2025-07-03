@@ -1,5 +1,5 @@
-use std::net::TcpStream;
 use crate::errors::Error;
+use std::net::TcpStream;
 
 /// Representa una conexión TCP a un nodo del cluster Redis.
 pub struct ConexionNodo {
@@ -17,12 +17,9 @@ pub struct ConexionNodo {
 }
 
 impl ConexionNodo {
-    
     pub fn nuevo(direccion: &str) -> Result<Self, Error> {
-        let stream_comandos = TcpStream::connect(direccion)
-            .map_err(|_e| Error::ConnectionLost)?;
-        let stream_pubsub = TcpStream::connect(direccion)
-            .map_err(|_e| Error::ConnectionLost)?;
+        let stream_comandos = TcpStream::connect(direccion).map_err(|_e| Error::ConnectionLost)?;
+        let stream_pubsub = TcpStream::connect(direccion).map_err(|_e| Error::ConnectionLost)?;
 
         Ok(Self {
             id: direccion.to_string(),

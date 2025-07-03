@@ -184,12 +184,17 @@ impl Mensaje {
                 Ok(Mensaje::ReplicaSet { clave, valor })
             }
             ASSIGN_SLOTS => {
-                let count_bytes = buf.get(offset..offset + 4).ok_or("Buffer corto en ASSIGN_SLOTS")?;
-                let cantidad = u32::from_le_bytes(count_bytes.try_into().map_err(|_| "Error slots")?) as usize;
+                let count_bytes = buf
+                    .get(offset..offset + 4)
+                    .ok_or("Buffer corto en ASSIGN_SLOTS")?;
+                let cantidad =
+                    u32::from_le_bytes(count_bytes.try_into().map_err(|_| "Error slots")?) as usize;
                 offset += 4;
                 let mut slots = Vec::with_capacity(cantidad);
                 for _ in 0..cantidad {
-                    let slot_bytes = buf.get(offset..offset + 2).ok_or("Faltan bytes para slot")?;
+                    let slot_bytes = buf
+                        .get(offset..offset + 2)
+                        .ok_or("Faltan bytes para slot")?;
                     let slot = u16::from_le_bytes(slot_bytes.try_into().map_err(|_| "Error slot")?);
                     slots.push(slot);
                     offset += 2;
@@ -215,9 +220,9 @@ impl Mensaje {
                 let (master_id, used2) = string_from_bytes(&buf[offset..])?;
                 offset += used2;
 
-                let epoch = read_u64(&buf, &mut offset)?;
-                let config_epoch = read_u64(&buf, &mut offset)?;
-                let repl_offset = read_u64(&buf, &mut offset)?;
+                let epoch = read_u64(buf, &mut offset)?;
+                let config_epoch = read_u64(buf, &mut offset)?;
+                let repl_offset = read_u64(buf, &mut offset)?;
 
                 Ok(Mensaje::FailoverAuthRequest {
                     from_id,
@@ -230,7 +235,7 @@ impl Mensaje {
             FAILOVER_AUTH_ACK => {
                 let (from_id, used1) = string_from_bytes(&buf[offset..])?;
                 offset += used1;
-                let epoch = read_u64(&buf, &mut offset)?;
+                let epoch = read_u64(buf, &mut offset)?;
                 Ok(Mensaje::FailoverAuthAck { from_id, epoch })
             }
             _ => Err(format!("Tipo de mensaje desconocido: {}", tipo)),

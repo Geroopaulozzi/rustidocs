@@ -1,20 +1,18 @@
-use common::parser::{parse_element, extraer_canal_y_mensaje_pubsub};
-use common::serializer::serialize_element;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 use common::conexion_nodo::ConexionNodo;
 use common::documento::Documento;
-use common::element::Element;
-use std::net::TcpStream;
-use common::errors::Error;
-use std::io::{Read, Write};
-use common::nodo_utils::cargar_nodos_master;
-use common::documento::actualizar_string;
 use common::documento::actualizar_lista;
+use common::documento::actualizar_string;
+use common::element::Element;
+use common::errors::Error;
 use common::mensaje::MensajeRecibido;
+use common::nodo_utils::cargar_nodos_master;
+use common::parser::{extraer_canal_y_mensaje_pubsub, parse_element};
+use common::serializer::serialize_element;
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-
-
 
 pub struct Microservicio {
     pub id: String,
@@ -61,7 +59,10 @@ impl Microservicio {
                     self.lanzar_hilo_escucha_pubsub(nodo.clone(), direccion.clone());
                 }
                 Err(e) => {
-                    eprintln!("[Microservicio] Error conectando nodo '{}': {:?}", direccion, e);
+                    eprintln!(
+                        "[Microservicio] Error conectando nodo '{}': {:?}",
+                        direccion, e
+                    );
                     // Podrías decidir si abortar el inicio o seguir con los demás nodos.
                 }
             }
@@ -73,7 +74,10 @@ impl Microservicio {
         Ok(())
     }
 
-    fn conectar_y_autenticar_nodo(&self, direccion: &str) -> Result<Arc<Mutex<ConexionNodo>>, Error> {
+    fn conectar_y_autenticar_nodo(
+        &self,
+        direccion: &str,
+    ) -> Result<Arc<Mutex<ConexionNodo>>, Error> {
         let mut nodo = ConexionNodo::nuevo(direccion)?;
 
         // Handshake en stream de comandos
@@ -94,7 +98,8 @@ impl Microservicio {
     }
 
     fn realizar_handshake(&self, stream: &mut TcpStream) -> Result<(), Error> {
-        let handshake_message = Element::RedisString(format!("HELLO AUTH {} {}", self.user, self.password));
+        let handshake_message =
+            Element::RedisString(format!("HELLO AUTH {} {}", self.user, self.password));
         match Self::enviar_elemento_estatico(stream, &handshake_message) {
             Some(Element::ErrorType(msg)) => {
                 eprintln!("[Microservicio] Error en handshake: {}", msg);
@@ -116,14 +121,20 @@ impl Microservicio {
             let mut nodo_guard = match nodo.lock() {
                 Ok(n) => n,
                 Err(_) => {
-                    eprintln!("[Microservicio] Error lockeando nodo '{}' en hilo escucha", direccion);
+                    eprintln!(
+                        "[Microservicio] Error lockeando nodo '{}' en hilo escucha",
+                        direccion
+                    );
                     return;
                 }
             };
             let stream = match nodo_guard.stream_pubsub.as_mut() {
                 Some(s) => s,
                 None => {
-                    eprintln!("[Microservicio] stream_pubsub no disponible en '{}'", direccion);
+                    eprintln!(
+                        "[Microservicio] stream_pubsub no disponible en '{}'",
+                        direccion
+                    );
                     return;
                 }
             };
@@ -133,7 +144,10 @@ impl Microservicio {
                 Element::RedisString("canal_control".into()),
             ]);
             if Self::enviar_elemento_estatico(stream, &comando).is_none() {
-                eprintln!("[Microservicio] Error suscribiendo a canal_control en '{}'", direccion);
+                eprintln!(
+                    "[Microservicio] Error suscribiendo a canal_control en '{}'",
+                    direccion
+                );
                 return;
             }
 
@@ -149,29 +163,48 @@ impl Microservicio {
                         buf.extend_from_slice(&temp_buf[..n]);
                         match parse_element(&mut buf) {
                             Ok(Some(msg)) => {
-                                if let Some((canal, payload)) = extraer_canal_y_mensaje_pubsub(&msg) {
+                                if let Some((canal, payload)) = extraer_canal_y_mensaje_pubsub(&msg)
+                                {
                                     // ✅ Ahora pasás el id_local capturado al interpretar_mensaje
-                                    Self::interpretar_mensaje(&documentos, &canal, &payload, stream, &id_local);
+                                    Self::interpretar_mensaje(
+                                        &documentos,
+                                        &canal,
+                                        &payload,
+                                        stream,
+                                        &id_local,
+                                    );
                                 } else {
-                                    eprintln!("[Microservicio] Mensaje PubSub inválido en '{}': {:?}", direccion, msg);
+                                    eprintln!(
+                                        "[Microservicio] Mensaje PubSub inválido en '{}': {:?}",
+                                        direccion, msg
+                                    );
                                 }
                             }
                             Ok(None) => {
                                 // Mensaje incompleto, continuar leyendo
                             }
                             Err(e) => {
-                                eprintln!("[Microservicio] Error parseando mensaje en '{}': {}", direccion, e);
+                                eprintln!(
+                                    "[Microservicio] Error parseando mensaje en '{}': {}",
+                                    direccion, e
+                                );
                                 break;
                             }
                         }
                     }
                     Err(e) => {
-                        eprintln!("[Microservicio] Error leyendo del stream en '{}': {}", direccion, e);
+                        eprintln!(
+                            "[Microservicio] Error leyendo del stream en '{}': {}",
+                            direccion, e
+                        );
                         break;
                     }
                 }
             }
-            eprintln!("[Microservicio] Hilo escucha terminado para '{}'", direccion);
+            eprintln!(
+                "[Microservicio] Hilo escucha terminado para '{}'",
+                direccion
+            );
         });
     }
 
@@ -179,31 +212,39 @@ impl Microservicio {
         let documentos = Arc::clone(&self.documentos);
         let nodos = self.nodos.clone();
 
-        std::thread::spawn(move || loop {
-            std::thread::sleep(std::time::Duration::from_secs(30));
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(30));
 
-            let docs = match documentos.lock() {
-                Ok(d) => d.clone(),
-                Err(_) => {
-                    eprintln!("[Microservicio] Error lockeando documentos en persistencia");
-                    continue;
-                }
-            };
+                let docs = match documentos.lock() {
+                    Ok(d) => d.clone(),
+                    Err(_) => {
+                        eprintln!("[Microservicio] Error lockeando documentos en persistencia");
+                        continue;
+                    }
+                };
 
-            for (canal, doc) in docs.iter() {
-                // Determinar a qué nodo enviar el SET (por ahora se puede elegir cualquiera)
-                for (_dir, nodo_arc) in nodos.iter() {
-                    if let Ok(mut nodo) = nodo_arc.lock() {
-                        if let Some(stream) = nodo.stream_comandos.as_mut() {
-                            let comando = Element::List(vec![
-                                Element::RedisString("SET".into()),
-                                Element::RedisString(canal.clone()),
-                                doc.contenido.clone(),
-                            ]);
-                            if Self::enviar_elemento_estatico(stream, &comando).is_none() {
-                                eprintln!("[Microservicio] Error persistiendo documento '{}'", canal);
-                            } else {
-                                println!("[Microservicio] Documento '{}' persistido en '{}'", canal, nodo.direccion);
+                for (canal, doc) in docs.iter() {
+                    // Determinar a qué nodo enviar el SET (por ahora se puede elegir cualquiera)
+                    for (_dir, nodo_arc) in nodos.iter() {
+                        if let Ok(mut nodo) = nodo_arc.lock() {
+                            if let Some(stream) = nodo.stream_comandos.as_mut() {
+                                let comando = Element::List(vec![
+                                    Element::RedisString("SET".into()),
+                                    Element::RedisString(canal.clone()),
+                                    doc.contenido.clone(),
+                                ]);
+                                if Self::enviar_elemento_estatico(stream, &comando).is_none() {
+                                    eprintln!(
+                                        "[Microservicio] Error persistiendo documento '{}'",
+                                        canal
+                                    );
+                                } else {
+                                    println!(
+                                        "[Microservicio] Documento '{}' persistido en '{}'",
+                                        canal, nodo.direccion
+                                    );
+                                }
                             }
                         }
                     }
@@ -226,7 +267,12 @@ impl Microservicio {
             Some(MensajeRecibido::Leave { usuario }) => {
                 Self::manejar_leave(documentos, canal, &usuario);
             }
-            Some(MensajeRecibido::Edit { inicio, fin, contenido, .. }) => {
+            Some(MensajeRecibido::Edit {
+                inicio,
+                fin,
+                contenido,
+                ..
+            }) => {
                 Self::manejar_edit(documentos, canal, inicio, fin, &contenido);
             }
             Some(MensajeRecibido::Nuevo { nombre }) => {
@@ -234,11 +280,14 @@ impl Microservicio {
             }
             Some(MensajeRecibido::State { .. }) => {}
             None => {
-                eprintln!("[Microservicio] Mensaje desconocido o inválido en canal '{}': '{}'", canal, payload);
+                eprintln!(
+                    "[Microservicio] Mensaje desconocido o inválido en canal '{}': '{}'",
+                    canal, payload
+                );
             }
         }
     }
-    
+
     fn manejar_join(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
         canal: &str,
@@ -246,16 +295,24 @@ impl Microservicio {
         stream: &mut TcpStream,
     ) {
         if usuario.is_empty() {
-            eprintln!("[Microservicio] JOIN con usuario vacío en canal '{}'", canal);
+            eprintln!(
+                "[Microservicio] JOIN con usuario vacío en canal '{}'",
+                canal
+            );
             return;
         }
 
         let (contenido_actual, usuarios_actuales) = {
             // Scope reducido para liberar el lock apenas sea posible
             if let Ok(mut docs) = documentos.lock() {
-                let doc = docs.entry(canal.to_string()).or_insert_with(|| Documento::nuevo(canal));
+                let doc = docs
+                    .entry(canal.to_string())
+                    .or_insert_with(|| Documento::nuevo(canal));
                 doc.agregar_usuario(usuario);
-                println!("[Microservicio] Cliente '{}' se unió al documento '{}'", usuario, canal);
+                println!(
+                    "[Microservicio] Cliente '{}' se unió al documento '{}'",
+                    usuario, canal
+                );
 
                 (
                     doc.obtener_contenido_como_string(),
@@ -282,11 +339,7 @@ impl Microservicio {
         }
     }
 
-    pub fn publicar_mensaje(
-        pubsub_stream: &mut TcpStream,
-        canal: &str,
-        mensaje: &str,
-    ) -> bool {
+    pub fn publicar_mensaje(pubsub_stream: &mut TcpStream, canal: &str, mensaje: &str) -> bool {
         let comando = Element::List(vec![
             Element::RedisString("PUBLISH".into()),
             Element::RedisString(canal.into()),
@@ -294,27 +347,43 @@ impl Microservicio {
         ]);
 
         if Self::enviar_elemento_estatico(pubsub_stream, &comando).is_none() {
-            eprintln!("[Microservicio] Error publicando mensaje en canal '{}'", canal);
+            eprintln!(
+                "[Microservicio] Error publicando mensaje en canal '{}'",
+                canal
+            );
             false
         } else {
             println!("[Microservicio] Mensaje publicado en canal '{}'", canal);
             true
         }
     }
-    
-    fn manejar_leave(documentos: &Arc<Mutex<HashMap<String, Documento>>>, canal: &str, usuario: &str) {
+
+    fn manejar_leave(
+        documentos: &Arc<Mutex<HashMap<String, Documento>>>,
+        canal: &str,
+        usuario: &str,
+    ) {
         if usuario.is_empty() {
-            eprintln!("[Microservicio] LEAVE con usuario vacío en canal '{}'", canal);
+            eprintln!(
+                "[Microservicio] LEAVE con usuario vacío en canal '{}'",
+                canal
+            );
             return;
         }
 
         if let Ok(mut docs) = documentos.lock() {
             if let Some(doc) = docs.get_mut(canal) {
                 doc.usuarios.remove(usuario);
-                println!("[Microservicio] Cliente '{}' salió del documento '{}'", usuario, canal);
+                println!(
+                    "[Microservicio] Cliente '{}' salió del documento '{}'",
+                    usuario, canal
+                );
 
                 if doc.usuarios.is_empty() {
-                    println!("[Microservicio] Documento '{}' sin usuarios activos, pero se mantiene en memoria.", canal);
+                    println!(
+                        "[Microservicio] Documento '{}' sin usuarios activos, pero se mantiene en memoria.",
+                        canal
+                    );
                 }
             }
         } else {
@@ -333,8 +402,12 @@ impl Microservicio {
         }
 
         if let Ok(mut docs) = documentos.lock() {
-            docs.entry(nombre_doc.to_string()).or_insert_with(|| Documento::nuevo(nombre_doc));
-            println!("[Microservicio] Documento '{}' registrado a partir de NUEVO", nombre_doc);
+            docs.entry(nombre_doc.to_string())
+                .or_insert_with(|| Documento::nuevo(nombre_doc));
+            println!(
+                "[Microservicio] Documento '{}' registrado a partir de NUEVO",
+                nombre_doc
+            );
         } else {
             eprintln!("[Microservicio] Error lockeando documentos al procesar NUEVO");
             return;
@@ -345,7 +418,10 @@ impl Microservicio {
             Element::RedisString(nombre_doc.into()),
         ]);
         if Self::enviar_elemento_estatico(stream, &comando).is_none() {
-            eprintln!("[Microservicio] Error suscribiendo al nuevo documento '{}'", nombre_doc);
+            eprintln!(
+                "[Microservicio] Error suscribiendo al nuevo documento '{}'",
+                nombre_doc
+            );
         } else {
             println!("[Microservicio] Suscrito al documento '{}'", nombre_doc);
         }
@@ -359,7 +435,9 @@ impl Microservicio {
         nuevo: &str,
     ) {
         if let Ok(mut docs) = documentos.lock() {
-            let doc = docs.entry(canal.to_string()).or_insert_with(|| Documento::nuevo(canal));
+            let doc = docs
+                .entry(canal.to_string())
+                .or_insert_with(|| Documento::nuevo(canal));
             match &mut doc.contenido {
                 Element::RedisString(actual) => {
                     actualizar_string(actual, canal, inicio, fin, nuevo);

@@ -1,11 +1,11 @@
 pub mod cliente_redis;
+pub mod conexion_nodo;
 mod crypto_encoder_client;
 mod crypto_encoder_server;
+pub mod documento;
 pub mod element;
 pub mod errors;
 pub mod mensaje;
 pub mod nodo_utils;
 pub mod parser;
 pub mod serializer;
-pub mod conexion_nodo;
-pub mod documento;

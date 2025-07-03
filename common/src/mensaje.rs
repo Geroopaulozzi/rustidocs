@@ -9,7 +9,9 @@
 #[derive(Debug, Clone)]
 pub enum MensajeRecibido {
     /// Indica que un usuario se unió a la edición de un documento.
-    Join { usuario: String },
+    Join {
+        usuario: String,
+    },
 
     /// Representa una edición parcial del contenido de un documento.
     /// Se modifica el rango `[inicio..fin]` con el nuevo `contenido`.
@@ -17,7 +19,7 @@ pub enum MensajeRecibido {
         inicio: usize,
         fin: usize,
         contenido: String,
-        usuario: String
+        usuario: String,
     },
 
     /// Representa el estado completo del documento, incluyendo contenido y usuarios conectados.
@@ -27,9 +29,13 @@ pub enum MensajeRecibido {
     },
 
     /// Indica que un usuario abandonó la sesión de edición del documento.
-    Leave { usuario: String },
+    Leave {
+        usuario: String,
+    },
 
-    Nuevo { nombre: String },
+    Nuevo {
+        nombre: String,
+    },
 }
 
 impl MensajeRecibido {

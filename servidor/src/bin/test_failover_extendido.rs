@@ -1,13 +1,16 @@
+use servidor::cluster::bus::Mensaje;
+use servidor::cluster::cluster_bus::ClusterBus;
 use servidor::cluster::nodo::Nodo;
 use servidor::cluster::nodo_info::{Estado, NodoInfo};
-use servidor::server_logger::{ServerLogger};
-use servidor::cluster::cluster_bus::ClusterBus;
-use servidor::cluster::nodo_runner::{registrar_voto, procesar_mensajes};
-use servidor::cluster::bus::Mensaje;
+use servidor::cluster::nodo_runner::{procesar_mensajes, registrar_voto};
+use servidor::server_logger::ServerLogger;
 
 use std::net::IpAddr;
 use std::str::FromStr;
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -19,17 +22,24 @@ fn main() {
 
     // --- Nodo y ClusterBus ---
     let ip = IpAddr::from_str("127.0.0.1").unwrap();
-    let nodo = Arc::new(Mutex::new(
-        Nodo::new("nodo_test", ip, 7000, 8000, false, logger_sender.clone())
+    let nodo = Arc::new(Mutex::new(Nodo::new(
+        "nodo_test",
+        ip,
+        7000,
+        8000,
+        false,
+        logger_sender.clone(),
+    )));
+    let bus = Arc::new(ClusterBus::nuevo(
+        "nodo_test".to_string(),
+        8000,
+        logger_sender.clone(),
     ));
-    let bus = Arc::new(
-        ClusterBus::nuevo("nodo_test".to_string(), 8000, logger_sender.clone())
-    );
 
     // --- Conectar el bus al propio nodo para que enviar_a funcione ---
     let mi_addr = format!("{}:{}", ip, 8000);
     bus.conectar_a("nodo_test", &mi_addr)
-       .expect("debería poder conectar al propio nodo_test");
+        .expect("debería poder conectar al propio nodo_test");
 
     // --- Cola de mensajes y flag de ACK recibido ---
     let mensajes: Arc<Mutex<Vec<Mensaje>>> = Arc::new(Mutex::new(Vec::new()));
@@ -42,14 +52,16 @@ fn main() {
         let mensajes_clone = Arc::clone(&mensajes);
         let flag = Arc::clone(&auth_request_enviado);
 
-        thread::spawn(move || loop {
-            procesar_mensajes(&nodo_clone, &mensajes_clone, &bus_clone);
-            let n = nodo_clone.lock().unwrap();
-            if n.election_in_progress.is_some() {
-                flag.store(true, Ordering::SeqCst);
+        thread::spawn(move || {
+            loop {
+                procesar_mensajes(&nodo_clone, &mensajes_clone, &bus_clone);
+                let n = nodo_clone.lock().unwrap();
+                if n.election_in_progress.is_some() {
+                    flag.store(true, Ordering::SeqCst);
+                }
+                drop(n);
+                thread::sleep(Duration::from_millis(20));
             }
-            drop(n);
-            thread::sleep(Duration::from_millis(20));
         });
     }
 
