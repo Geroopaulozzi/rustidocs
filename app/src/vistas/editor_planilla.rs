@@ -21,21 +21,13 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         }
 
         ui.separator();
-        ui.label("Contenido de la planilla (editable):");
+        ui.label("Contenido de la planilla:");
 
         let mut buffer_local = state.buffer_planilla.clone();
 
         let buffer_inmutable = buffer_local.clone();
         let num_columnas = buffer_local.first().map_or(0, |fila| fila.len());
-
-        // ✅ Cabecera superior: letras de columna (fuera del scroll)
-        ui.horizontal(|ui| {
-            ui.label(""); // esquina superior izquierda vacía
-            for col in 0..num_columnas {
-                let letra_col = ((b'A' + (col as u8)) as char).to_string();
-                ui.label(letra_col);
-            }
-        });
+        
 
         ui.separator();
 
@@ -44,7 +36,6 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             ScrollArea::horizontal().show(ui, |ui| {
                 Grid::new("planilla_grid").striped(true).show(ui, |ui| {
                     for (i, fila) in buffer_local.iter_mut().enumerate() {
-                        ui.label(format!("{}", i + 1)); // número de fila al costado
 
                         for (j, celda_original) in fila.iter_mut().enumerate() {
                             let resultado = if celda_original.trim().starts_with('=') {
@@ -76,7 +67,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         state.buffer_planilla = buffer_local;
 
         ui.separator();
-        ui.label("⚠ Cambios se sincronizan automáticamente.");
+        
     });
 }
 
