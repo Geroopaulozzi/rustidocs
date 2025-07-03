@@ -6,7 +6,7 @@
 //!
 //! También incluye el enum `Vista`, que representa la pantalla actual que se muestra
 //! en la interfaz de usuario.
-
+use common::documento::TipoDocumento;
 use common::cliente_redis::ClienteRedis;
 use common::nodo_utils::cargar_nodos_master;
 use std::sync::{Arc, Mutex};
@@ -55,6 +55,8 @@ pub struct AppState {
 
     /// Indica si el buffer local necesita ser sincronizado con Redis.
     pub documento_activo: bool,
+    pub tipo_documento_creacion: TipoDocumento,
+    pub buffer_planilla: Vec<Vec<String>>,
 }
 
 impl Default for AppState {
@@ -75,6 +77,8 @@ impl Default for AppState {
             password: String::new(),
             login_error: None,
             documento_activo: false,
+            tipo_documento_creacion: TipoDocumento::Texto,
+            buffer_planilla: vec![vec![String::new(); 10]; 10],
         }
     }
 }

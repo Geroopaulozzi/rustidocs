@@ -38,12 +38,30 @@ impl Documento {
         }
     }
 
-    /// Actualiza el contenido completo del documento.
+    /// Actualiza el contenido completo del documento, interpretándolo según el tipo_documento.
     pub fn actualizar_contenido(&mut self, nuevo: &str) {
-        self.contenido = Element::RedisString(nuevo.to_string());
+        match self.tipo_documento {
+            TipoDocumento::Texto => {
+                self.contenido = Element::RedisString(nuevo.to_string());
+            }
+            TipoDocumento::Planilla => {
+                // Interpretar el string como planilla: filas separadas por ';', columnas por ','.
+                // Ejemplo de input: "A1,B1;A2,B2"
+                let filas: Vec<Element> = nuevo
+                    .split(';')
+                    .map(|fila| {
+                        let celdas: Vec<Element> = fila
+                            .split(',')
+                            .map(|celda| Element::RedisString(celda.trim().to_string()))
+                            .collect();
+                        Element::List(celdas)
+                    })
+                    .collect();
+                self.contenido = Element::List(filas);
+            }
+        }
         self.ultima_actualizacion = SystemTime::now();
     }
-
     /// Agrega un usuario al conjunto de usuarios conectados.
     pub fn agregar_usuario(&mut self, usuario: &str) {
         self.usuarios.insert(usuario.to_string());

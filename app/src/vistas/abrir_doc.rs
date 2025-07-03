@@ -1,11 +1,10 @@
 use crate::components::mensajes::mostrar_mensaje_error;
 use crate::components::volver_al_menu::boton_volver_al_menu;
 use crate::state::{AppState, Vista};
-use common::element::Element;
+use common::{element::Element, documento::TipoDocumento};
 use egui::Context;
 
-/// Muestra la vista para abrir un documento de texto o acceder al editor de planillas.
-/// Muestra la vista para abrir un documento de texto o acceder al editor de planillas.
+/// Muestra la vista para abrir un documento de texto o planilla.
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
         boton_volver_al_menu(ui, state);
@@ -26,10 +25,8 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                 return;
             }
 
-            // Tomar lock solo para clonar la referencia al cliente, no para operaciones de red:
             let cliente_arc = state.cliente.clone();
 
-            // Realizar operaciones de red FUERA del lock de la vista principal:
             let resultado_abrir = {
                 let mut cliente = match cliente_arc.lock() {
                     Ok(c) => c,
@@ -45,16 +42,50 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                 Ok(Some(contenido)) => {
                     println!("[INFO] Documento '{}' cargado correctamente.", nombre);
                     state.documento_activo = true;
-                    // Actualizar el estado de la aplicación SIN lock sobre cliente
-                    state.buffer_edicion = match contenido {
-                        Element::RedisString(s) => s,
-                        _ => {
-                            mostrar_mensaje_error(ui, "El contenido del documento no es texto.");
-                            return;
+
+                    // Consultar tipo del documento activo en el cliente
+                    let tipo_doc = {
+                        let cliente_guard = match cliente_arc.lock() {
+                            Ok(c) => c,
+                            Err(_) => {
+                                mostrar_mensaje_error(ui, "No se pudo lockear el cliente para obtener el tipo.");
+                                return;
+                            }
+                        };
+                        let doc_guard = match cliente_guard.documento_actual.lock() {
+                            Ok(doc) => doc,
+                            Err(_) => {
+                                mostrar_mensaje_error(ui, "No se pudo lockear el documento activo.");
+                                return;
+                            }
+                        };
+                        match &*doc_guard {
+                            Some(doc) => doc.tipo_documento,
+                            None => {
+                                mostrar_mensaje_error(ui, "No hay documento activo después de abrir.");
+                                return;
+                            }
                         }
                     };
+
+                    // Elegir vista según el tipo del documento abierto
+                    match tipo_doc {
+                        TipoDocumento::Texto => {
+                            state.buffer_edicion = match contenido {
+                                Element::RedisString(s) => s,
+                                _ => {
+                                    mostrar_mensaje_error(ui, "El contenido del documento no es texto.");
+                                    return;
+                                }
+                            };
+                            state.vista_actual = Vista::EditorTxt;
+                        }
+                        TipoDocumento::Planilla => {
+                            state.vista_actual = Vista::EditorPlanilla;
+                        }
+                    }
+
                     state.nombre_documento = nombre.to_string();
-                    state.vista_actual = Vista::EditorTxt;
                 }
                 Ok(None) => {
                     mostrar_mensaje_error(ui, "El documento no existe o está vacío.");
