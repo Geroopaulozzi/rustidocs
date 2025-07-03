@@ -26,10 +26,8 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         ui.separator();
         ui.label("Contenido de la planilla (editable):");
 
-        // 🧠 Creamos un buffer de planilla solo para esta llamada
         let mut buffer_planilla: Vec<Vec<String>> = vec![vec![String::new(); 10]; 10];
 
-        // Scroll horizontal y vertical
         ScrollArea::vertical().show(ui, |ui| {
             ScrollArea::horizontal().show(ui, |ui| {
                 Grid::new("planilla_grid").striped(true).show(ui, |ui| {
