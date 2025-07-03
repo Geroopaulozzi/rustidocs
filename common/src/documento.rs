@@ -1,6 +1,14 @@
 use crate::element::Element;
+use crate::element::Element::{List, RedisString};
 use std::collections::HashSet;
 use std::time::SystemTime;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+
+pub enum TipoDocumento {
+    Texto,
+    Planilla,
+}
 
 /// Representa un documento colaborativo (texto o planilla) gestionado por el cliente.
 #[derive(Clone)]
@@ -16,22 +24,66 @@ pub struct Documento {
 
     /// Timestamp de la última modificación.
     pub ultima_actualizacion: SystemTime,
+
+    pub tipo_documento: TipoDocumento,
 }
 
 impl Documento {
     /// Crea un nuevo documento vacío.
-    pub fn nuevo(nombre: &str) -> Self {
+    pub fn nuevo(nombre: &str, tipo: TipoDocumento) -> Self {
+        let contenido = match tipo {
+            TipoDocumento::Texto => RedisString(String::new()),
+            TipoDocumento::Planilla => {
+                let filas = 10;
+                let columnas = 10;
+                let mut lista = vec![];
+                for _ in 0..filas {
+                    let fila = vec![Element::RedisString(String::new()); columnas];
+                    lista.push(Element::List(fila));
+                }
+                List(lista)
+            }
+        };
+
         Self {
             nombre: nombre.to_string(),
-            contenido: Element::RedisString(String::new()),
+            contenido,
             usuarios: HashSet::new(),
             ultima_actualizacion: SystemTime::UNIX_EPOCH,
+            tipo_documento: tipo,
         }
     }
 
-    /// Actualiza el contenido completo del documento.
+    /// Actualiza el contenido completo del documento, interpretándolo según el tipo_documento.
     pub fn actualizar_contenido(&mut self, nuevo: &str) {
-        self.contenido = Element::RedisString(nuevo.to_string());
+        match self.tipo_documento {
+            TipoDocumento::Texto => {
+                self.contenido = Element::RedisString(nuevo.to_string());
+            }
+            TipoDocumento::Planilla => {
+                if nuevo.trim().is_empty() {
+                    let mut filas = vec![];
+                    for _ in 0..10 {
+                        let fila = vec![Element::RedisString(String::new()); 10];
+                        filas.push(Element::List(fila));
+                    }
+                    self.contenido = Element::List(filas);
+                } else {
+                    // Interpretar el string como planilla: filas separadas por ';', columnas por ','.
+                    let filas: Vec<Element> = nuevo
+                        .split(';')
+                        .map(|fila| {
+                            let celdas: Vec<Element> = fila
+                                .split(',')
+                                .map(|celda| Element::RedisString(celda.trim().to_string()))
+                                .collect();
+                            Element::List(celdas)
+                        })
+                        .collect();
+                    self.contenido = Element::List(filas);
+                }
+            }
+        }
         self.ultima_actualizacion = SystemTime::now();
     }
 
@@ -57,8 +109,22 @@ impl Documento {
 
     pub fn esta_vacio(&self) -> bool {
         match &self.contenido {
-            Element::RedisString(s) => s.is_empty(),
-            Element::List(l) => l.is_empty(),
+            RedisString(s) => s.is_empty(),
+            List(l) => {
+                for element in l {
+                    if let List(fila) = element {
+                        for object in fila {
+                            if let RedisString(string) = object {
+                                if !string.trim().is_empty() {
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                true
+            }
             _ => true,
         }
     }

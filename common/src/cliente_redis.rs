@@ -1,5 +1,5 @@
 use crate::conexion_nodo::ConexionNodo;
-use crate::documento::Documento;
+use crate::documento::{Documento, TipoDocumento};
 use crate::element::Element;
 use crate::errors::Error;
 use crate::mensaje::MensajeRecibido;
@@ -680,7 +680,7 @@ impl ClienteRedis {
     }
 
     pub fn abrir_documento(&mut self, nombre: &str) -> Result<Option<Element>, String> {
-        self.log(&format!("Abriendo documento de texto '{}'", nombre));
+        self.log(&format!("Abriendo documento '{}'", nombre));
 
         let comando = Element::List(vec![
             Element::RedisString("GET".to_string()),
@@ -691,16 +691,44 @@ impl ClienteRedis {
 
         match respuesta {
             Some(Element::RedisString(contenido)) => {
+                // Analizar el contenido: debe tener el formato "TIPO|contenido..."
+                let (tipo_documento, contenido_limpio) =
+                    if let Some((tipo_str, datos)) = contenido.split_once('|') {
+                        let tipo_documento = match tipo_str.to_uppercase().as_str() {
+                            "TEXTO" => TipoDocumento::Texto,
+                            "PLANILLA" => TipoDocumento::Planilla,
+                            _ => {
+                                return Err(format!(
+                                    "Tipo de documento desconocido al abrir '{}': '{}'",
+                                    nombre, tipo_str
+                                ));
+                            }
+                        };
+                        (tipo_documento, datos)
+                    } else {
+                        return Err(format!(
+                            "Contenido mal formado al abrir '{}': '{}'",
+                            nombre, contenido
+                        ));
+                    };
+
+                // Crear documento localmente con el tipo correcto y el contenido limpio
                 {
                     let mut doc_guard = self
                         .documento_actual
                         .lock()
                         .map_err(|e| format!("No se pudo lockear documento_actual: {}", e))?;
-                    *doc_guard = Some(Documento::nuevo(nombre));
-                    println!("🔎 Documento '{}' registrado como documento activo", nombre);
+                    let mut doc = Documento::nuevo(nombre, tipo_documento);
+
+                    doc.actualizar_contenido(contenido_limpio);
+                    *doc_guard = Some(doc);
+                    println!(
+                        "🔎 Documento '{}' registrado como documento activo de tipo {:?}",
+                        nombre, tipo_documento
+                    );
                 }
 
-                // 3) Lanzar hilo de escucha para el documento
+                // Lanzar hilo de escucha para el documento
                 let nodo = self
                     .nodo_actual
                     .as_ref()
@@ -721,7 +749,7 @@ impl ClienteRedis {
                 self.tx_control = Some(tx);
                 self.hilo_escucha = Some(handle);
 
-                // 4) Publicar mensaje JOIN para notificar a otros
+                // Publicar mensaje JOIN para notificar a otros
                 let join_msg = format!("JOIN|{}", self.id);
                 let log_arc = Arc::clone(&self.log_consola);
                 if let Err(e) = self.publicar_mensaje(&log_arc, nombre, &join_msg) {
@@ -730,7 +758,7 @@ impl ClienteRedis {
                     }
                 }
 
-                // 5) Devolver el contenido recibido para actualizar el buffer local
+                // Devolver el contenido recibido original
                 Ok(Some(Element::RedisString(contenido)))
             }
             Some(Element::ErrorType(err)) => Err(format!("Error: {}", err)),
@@ -753,13 +781,31 @@ impl ClienteRedis {
     /// # Retorna
     /// - Ok(()) si todo sale bien.
     /// - Err(String) con un mensaje de error, si algo falla.
-    pub fn crear_documento_texto(&mut self, nombre: &str) -> Result<(), String> {
-        self.log(&format!("Creando documento de texto '{}'", nombre));
+    pub fn crear_documento(
+        &mut self,
+        nombre: &str,
+        tipo_documento: TipoDocumento, // ahora recibe el tipo
+    ) -> Result<(), String> {
+        self.log(&format!(
+            "Creando documento '{}' de tipo {:?}",
+            nombre, tipo_documento
+        ));
+
+        let tipo_str = match tipo_documento {
+            TipoDocumento::Texto => "TEXTO",
+            TipoDocumento::Planilla => "PLANILLA",
+        };
+
+        // El contenido inicial: prefijo de tipo + contenido vacío
+        let contenido_inicial = format!("{}|", tipo_str);
+
+        // SET con el contenido inicial etiquetado
         let comando = Element::List(vec![
             Element::RedisString("SET".into()),
             Element::RedisString(nombre.into()),
-            Element::RedisString("".into()),
+            Element::RedisString(contenido_inicial),
         ]);
+
         let respuesta = self
             .enviar_elemento(&comando)
             .ok_or_else(|| "No se recibió respuesta al comando SET".to_string())?;
@@ -769,20 +815,26 @@ impl ClienteRedis {
                 respuesta
             ));
         }
+
+        // Crear documento localmente con el tipo correcto
         {
             let mut doc_guard = self
                 .documento_actual
                 .lock()
                 .map_err(|e| format!("Lock documento falló: {}", e))?;
-            *doc_guard = Some(Documento::nuevo(nombre));
+            *doc_guard = Some(Documento::nuevo(nombre, tipo_documento));
         }
-        let nuevo_msg = format!("NUEVO|{}", nombre);
+
+        // Enviar mensaje NUEVO al canal de control, con tipo incluido
+        let nuevo_msg = format!("NUEVO|{}|{}", nombre, tipo_str);
         let log_arc = Arc::clone(&self.log_consola);
         if let Err(e) = self.publicar_mensaje(&log_arc, "canal_control", &nuevo_msg) {
             if let Ok(mut log_guard) = self.log_consola.lock() {
                 log_guard.push(format!("[ERROR] No se pudo publicar NUEVO: {:?}", e));
             }
         }
+
+        // Lanzar hilo de escucha y enviar JOIN como siempre
         let nodo = self
             .nodo_actual
             .as_ref()
@@ -834,18 +886,6 @@ impl ClienteRedis {
         }
     }
 
-    pub fn suscribirse_a_documento(&self, nombre: &str) {
-        if let Ok(mut doc_guard) = self.documento_actual.lock() {
-            *doc_guard = Some(Documento::nuevo(nombre));
-            println!("🔎 Documento '{}' registrado como documento activo", nombre);
-        } else {
-            eprintln!(
-                "❌ No se pudo lockear documento_actual para suscribirse al documento '{}'",
-                nombre
-            );
-        }
-    }
-
     pub fn interpretar_mensaje(
         documento: &Arc<Mutex<Option<Documento>>>,
         log: &Arc<Mutex<Vec<String>>>,
@@ -873,8 +913,17 @@ impl ClienteRedis {
                 MensajeRecibido::State {
                     contenido,
                     usuarios,
+                    tipo_documento,
                 } => {
-                    Self::manejar_state(documento, log, canal, &contenido, usuarios, direccion);
+                    Self::manejar_state(
+                        documento,
+                        log,
+                        canal,
+                        &contenido,
+                        usuarios,
+                        tipo_documento,
+                        direccion,
+                    );
                 }
                 MensajeRecibido::Leave { usuario } => {
                     Self::manejar_leave(log, documento, canal, &usuario, direccion);
@@ -927,6 +976,7 @@ impl ClienteRedis {
             eprintln!("[ERROR] No se pudo lockear documento en '{}'", direccion);
         }
     }
+
     #[allow(clippy::too_many_arguments)]
     fn manejar_edit(
         documento: &Arc<Mutex<Option<Documento>>>,
@@ -979,22 +1029,27 @@ impl ClienteRedis {
         canal: &str,
         contenido: &str,
         usuarios: Vec<String>,
+        tipo_documento: TipoDocumento,
         direccion: &str,
     ) {
         if let Ok(mut doc_guard) = documento.lock() {
             if let Some(doc) = doc_guard.as_mut() {
                 let es_vacio = doc.esta_vacio();
                 if es_vacio {
+                    doc.tipo_documento = tipo_documento;
                     doc.actualizar_contenido(contenido);
-
                     doc.usuarios = usuarios.into_iter().collect();
+
                     if let Ok(mut log_guard) = log.lock() {
                         log_guard.push(format!(
-                            "[STATE] [{}:{}] Documento sincronizado con nuevo contenido y usuarios",
+                            "[STATE] [{}:{}] Documento sincronizado con contenido y usuarios",
                             direccion, canal
                         ));
                     }
-                    println!("[DEBUG] STATE aplicado en documento vacío '{}'", canal);
+                    println!(
+                        "[DEBUG] STATE aplicado en documento '{}' como tipo {:?}",
+                        canal, tipo_documento
+                    );
                 } else {
                     println!(
                         "[DEBUG] STATE ignorado: documento '{}' ya tiene contenido",

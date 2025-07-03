@@ -1,3 +1,5 @@
+use crate::documento::TipoDocumento;
+
 /// Representa los distintos tipos de mensajes que pueden recibirse por Pub/Sub
 /// en el sistema colaborativo de edición de documentos.
 ///
@@ -9,9 +11,7 @@
 #[derive(Debug, Clone)]
 pub enum MensajeRecibido {
     /// Indica que un usuario se unió a la edición de un documento.
-    Join {
-        usuario: String,
-    },
+    Join { usuario: String },
 
     /// Representa una edición parcial del contenido de un documento.
     /// Se modifica el rango `[inicio..fin]` con el nuevo `contenido`.
@@ -26,15 +26,16 @@ pub enum MensajeRecibido {
     State {
         contenido: String,
         usuarios: Vec<String>,
+        tipo_documento: TipoDocumento, // agregado
     },
 
     /// Indica que un usuario abandonó la sesión de edición del documento.
-    Leave {
-        usuario: String,
-    },
+    Leave { usuario: String },
 
+    /// Mensaje que informa la creación de un nuevo documento colaborativo.
     Nuevo {
         nombre: String,
+        tipo_documento: TipoDocumento, // agregado
     },
 }
 
@@ -73,8 +74,15 @@ impl MensajeRecibido {
     }
 
     fn parsear_nuevo(resto: &str) -> Option<Self> {
+        let (nombre, tipo_str) = resto.split_once('|')?;
+        let tipo_documento = match tipo_str.trim().to_uppercase().as_str() {
+            "TEXTO" => TipoDocumento::Texto,
+            "PLANILLA" => TipoDocumento::Planilla,
+            _ => return None,
+        };
         Some(MensajeRecibido::Nuevo {
-            nombre: resto.trim().to_string(),
+            nombre: nombre.trim().to_string(),
+            tipo_documento,
         })
     }
 
@@ -105,18 +113,27 @@ impl MensajeRecibido {
         })
     }
 
-    /// Parsea un mensaje de tipo `STATE|contenido|[usuario1,usuario2]`.
     fn parsear_state(resto: &str) -> Option<Self> {
-        let (contenido, lista_usuarios) = resto.split_once('|')?;
+        let (contenido, resto) = resto.split_once('|')?;
+        let (lista_usuarios, tipo_str) = resto.split_once('|')?;
+
         let usuarios: Vec<String> = lista_usuarios
             .trim_matches(&['[', ']'][..])
             .split(',')
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
+
+        let tipo_documento = match tipo_str.trim().to_uppercase().as_str() {
+            "TEXTO" => TipoDocumento::Texto,
+            "PLANILLA" => TipoDocumento::Planilla,
+            _ => return None,
+        };
+
         Some(MensajeRecibido::State {
             contenido: contenido.to_string(),
             usuarios,
+            tipo_documento,
         })
     }
 }

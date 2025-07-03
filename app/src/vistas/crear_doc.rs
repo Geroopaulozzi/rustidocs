@@ -1,19 +1,12 @@
 use crate::components::volver_al_menu::boton_volver_al_menu;
 use crate::state::{AppState, Vista};
+use common::documento::TipoDocumento;
 use eframe::egui::{self, Context};
 
-/// Muestra la vista para crear un nuevo documento de texto o abrir el editor de planillas.
-///
-/// Esta pantalla permite al usuario ingresar un nombre para un nuevo documento de texto,
-/// y delega al ClienteRedis la creación del documento, suscripción y publicación de mensajes.
-/// Muestra la vista para crear un nuevo documento de texto o abrir el editor de planillas.
-///
-/// Esta pantalla permite al usuario ingresar un nombre para un nuevo documento de texto,
-/// y delega al ClienteRedis la creación del documento, suscripción y publicación de mensajes.
 pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
     egui::CentralPanel::default().show(ctx, |ui| {
         ui.vertical_centered(|ui| {
-            ui.heading("📝 Crear nuevo documento de texto");
+            ui.heading("📝 Crear nuevo documento");
             ui.add_space(10.0);
 
             ui.horizontal(|ui| {
@@ -23,7 +16,32 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
 
             ui.add_space(10.0);
 
-            if ui.button("📄 Crear y editar").clicked() {
+            // Selector de tipo de documento
+            ui.horizontal(|ui| {
+                ui.label("Tipo de documento:");
+                if ui
+                    .selectable_label(
+                        matches!(state.tipo_documento_creacion, TipoDocumento::Texto),
+                        "📝 Texto",
+                    )
+                    .clicked()
+                {
+                    state.tipo_documento_creacion = TipoDocumento::Texto;
+                }
+                if ui
+                    .selectable_label(
+                        matches!(state.tipo_documento_creacion, TipoDocumento::Planilla),
+                        "📊 Planilla",
+                    )
+                    .clicked()
+                {
+                    state.tipo_documento_creacion = TipoDocumento::Planilla;
+                }
+            });
+
+            ui.add_space(10.0);
+
+            if ui.button("🚀 Crear y editar").clicked() {
                 let nombre = state.nombre_documento.trim();
                 if nombre.is_empty() {
                     if let Ok(cliente) = state.cliente.lock() {
@@ -32,10 +50,8 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                     return;
                 }
 
-                // Tomar lock solo para clonar la referencia al cliente
                 let cliente_arc = state.cliente.clone();
 
-                // Realizar operación de red fuera del lock del estado principal
                 let resultado_crear = {
                     let mut cliente = match cliente_arc.lock() {
                         Ok(c) => c,
@@ -47,14 +63,18 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                             return;
                         }
                     };
-                    cliente.crear_documento_texto(nombre)
+                    cliente.crear_documento(nombre, state.tipo_documento_creacion)
                 };
 
                 match resultado_crear {
                     Ok(_) => {
                         state.documento_activo = true;
                         state.buffer_edicion.clear();
-                        state.vista_actual = Vista::EditorTxt;
+                        state.nombre_documento = nombre.to_string();
+                        state.vista_actual = match state.tipo_documento_creacion {
+                            TipoDocumento::Texto => Vista::EditorTxt,
+                            TipoDocumento::Planilla => Vista::EditorPlanilla,
+                        };
                     }
                     Err(err) => {
                         if let Ok(cliente) = cliente_arc.lock() {
@@ -62,12 +82,6 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                         }
                     }
                 }
-            }
-
-            ui.add_space(10.0);
-
-            if ui.button("📊 Crear y editar planilla").clicked() {
-                state.vista_actual = Vista::EditorPlanilla;
             }
 
             boton_volver_al_menu(ui, state);
