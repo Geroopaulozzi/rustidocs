@@ -1,5 +1,5 @@
 use common::conexion_nodo::ConexionNodo;
-use common::documento::{Documento,TipoDocumento};
+use common::documento::{Documento, TipoDocumento};
 use common::element::Element;
 use common::errors::Error;
 use common::mensaje::MensajeRecibido;
@@ -272,8 +272,10 @@ impl Microservicio {
         id_local: &str, // Necesitás pasar tu id local
     ) {
         match MensajeRecibido::parsear(payload, id_local) {
-            
-            Some(MensajeRecibido::Nuevo { nombre, tipo_documento }) => {
+            Some(MensajeRecibido::Nuevo {
+                nombre,
+                tipo_documento,
+            }) => {
                 Self::manejar_nuevo(documentos, &nombre, tipo_documento, stream);
             }
             Some(MensajeRecibido::Leave { usuario }) => {
@@ -335,7 +337,6 @@ impl Microservicio {
         }
     }
 
-
     fn manejar_join(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
         canal: &str,
@@ -395,7 +396,10 @@ impl Microservicio {
         if !Self::publicar_mensaje(stream, canal, &state_msg) {
             eprintln!("[Microservicio] Error enviando STATE al canal '{}'", canal);
         } else {
-            println!("[Microservicio] STATE enviado al canal '{}' tras JOIN", canal);
+            println!(
+                "[Microservicio] STATE enviado al canal '{}' tras JOIN",
+                canal
+            );
         }
     }
 
@@ -451,31 +455,31 @@ impl Microservicio {
         }
     }
 
-fn manejar_edit(
-    documentos: &Arc<Mutex<HashMap<String, Documento>>>,
-    canal: &str,
-    inicio: usize,
-    fin: usize,
-    nuevo: &str,
-) {
-    if let Ok(mut docs) = documentos.lock() {
-        if let Some(doc) = docs.get_mut(canal) {
-            if let Err(msg) = doc.actualizar_contenido_parcial(inicio, fin, nuevo) {
+    fn manejar_edit(
+        documentos: &Arc<Mutex<HashMap<String, Documento>>>,
+        canal: &str,
+        inicio: usize,
+        fin: usize,
+        nuevo: &str,
+    ) {
+        if let Ok(mut docs) = documentos.lock() {
+            if let Some(doc) = docs.get_mut(canal) {
+                if let Err(msg) = doc.actualizar_contenido_parcial(inicio, fin, nuevo) {
+                    eprintln!(
+                        "[Microservicio] Fallo al actualizar contenido en '{}': {}",
+                        canal, msg
+                    );
+                }
+            } else {
                 eprintln!(
-                    "[Microservicio] Fallo al actualizar contenido en '{}': {}",
-                    canal, msg
+                    "[ADVERTENCIA] EDIT recibido para '{}' pero el documento no existe en el microservicio. Se espera que el mensaje NUEVO llegue antes.",
+                    canal
                 );
             }
         } else {
-            eprintln!(
-                "[ADVERTENCIA] EDIT recibido para '{}' pero el documento no existe en el microservicio. Se espera que el mensaje NUEVO llegue antes.",
-                canal
-            );
+            eprintln!("[Microservicio] Error lockeando documentos al procesar EDIT");
         }
-    } else {
-        eprintln!("[Microservicio] Error lockeando documentos al procesar EDIT");
     }
-}
 
     pub fn enviar_elemento_estatico(stream: &mut TcpStream, elemento: &Element) -> Option<Element> {
         let data = serialize_element(elemento);

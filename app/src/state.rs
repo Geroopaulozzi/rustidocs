@@ -6,8 +6,8 @@
 //!
 //! También incluye el enum `Vista`, que representa la pantalla actual que se muestra
 //! en la interfaz de usuario.
-use common::documento::TipoDocumento;
 use common::cliente_redis::ClienteRedis;
+use common::documento::TipoDocumento;
 use common::nodo_utils::cargar_nodos_master;
 use std::sync::{Arc, Mutex};
 

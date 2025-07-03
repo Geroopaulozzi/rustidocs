@@ -11,9 +11,7 @@ use crate::documento::TipoDocumento;
 #[derive(Debug, Clone)]
 pub enum MensajeRecibido {
     /// Indica que un usuario se unió a la edición de un documento.
-    Join {
-        usuario: String,
-    },
+    Join { usuario: String },
 
     /// Representa una edición parcial del contenido de un documento.
     /// Se modifica el rango `[inicio..fin]` con el nuevo `contenido`.
@@ -32,9 +30,7 @@ pub enum MensajeRecibido {
     },
 
     /// Indica que un usuario abandonó la sesión de edición del documento.
-    Leave {
-        usuario: String,
-    },
+    Leave { usuario: String },
 
     /// Mensaje que informa la creación de un nuevo documento colaborativo.
     Nuevo {
@@ -77,18 +73,18 @@ impl MensajeRecibido {
         })
     }
 
-fn parsear_nuevo(resto: &str) -> Option<Self> {
-    let (nombre, tipo_str) = resto.split_once('|')?;
-    let tipo_documento = match tipo_str.trim().to_uppercase().as_str() {
-        "TEXTO" => TipoDocumento::Texto,
-        "PLANILLA" => TipoDocumento::Planilla,
-        _ => return None,
-    };
-    Some(MensajeRecibido::Nuevo {
-        nombre: nombre.trim().to_string(),
-        tipo_documento,
-    })
-}
+    fn parsear_nuevo(resto: &str) -> Option<Self> {
+        let (nombre, tipo_str) = resto.split_once('|')?;
+        let tipo_documento = match tipo_str.trim().to_uppercase().as_str() {
+            "TEXTO" => TipoDocumento::Texto,
+            "PLANILLA" => TipoDocumento::Planilla,
+            _ => return None,
+        };
+        Some(MensajeRecibido::Nuevo {
+            nombre: nombre.trim().to_string(),
+            tipo_documento,
+        })
+    }
 
     /// Parsea un mensaje de tipo `JOIN|usuario`.
     fn parsear_join(resto: &str) -> Option<Self> {

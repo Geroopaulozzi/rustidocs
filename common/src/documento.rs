@@ -1,9 +1,9 @@
 use crate::element::Element;
+use crate::element::Element::{List, RedisString};
 use std::collections::HashSet;
 use std::time::SystemTime;
-use crate::element::Element::{List, RedisString};
 
-#[derive(Debug, Clone, Copy,PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 
 pub enum TipoDocumento {
     Texto,
@@ -26,14 +26,13 @@ pub struct Documento {
     pub ultima_actualizacion: SystemTime,
 
     pub tipo_documento: TipoDocumento,
-    
 }
 
 impl Documento {
     /// Crea un nuevo documento vacío.
     pub fn nuevo(nombre: &str, tipo: TipoDocumento) -> Self {
         let contenido = match tipo {
-            TipoDocumento::Texto => { RedisString(String::new())}
+            TipoDocumento::Texto => RedisString(String::new()),
             TipoDocumento::Planilla => {
                 let filas = 10;
                 let columnas = 10;
@@ -45,7 +44,7 @@ impl Documento {
                 List(lista)
             }
         };
-        
+
         Self {
             nombre: nombre.to_string(),
             contenido,
@@ -63,7 +62,6 @@ impl Documento {
             }
             TipoDocumento::Planilla => {
                 if nuevo.trim().is_empty() {
-                    
                     let mut filas = vec![];
                     for _ in 0..10 {
                         let fila = vec![Element::RedisString(String::new()); 10];
@@ -113,10 +111,10 @@ impl Documento {
         match &self.contenido {
             RedisString(s) => s.is_empty(),
             List(l) => {
-                for element in l{
+                for element in l {
                     if let List(fila) = element {
-                        for object in fila{
-                            if let RedisString(string) = object{
+                        for object in fila {
+                            if let RedisString(string) = object {
                                 if !string.trim().is_empty() {
                                     return false;
                                 }
@@ -126,7 +124,7 @@ impl Documento {
                 }
 
                 true
-            },
+            }
             _ => true,
         }
     }

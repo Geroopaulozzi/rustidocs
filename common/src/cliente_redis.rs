@@ -692,24 +692,25 @@ impl ClienteRedis {
         match respuesta {
             Some(Element::RedisString(contenido)) => {
                 // Analizar el contenido: debe tener el formato "TIPO|contenido..."
-                let (tipo_documento, contenido_limpio) = if let Some((tipo_str, datos)) = contenido.split_once('|') {
-                    let tipo_documento = match tipo_str.to_uppercase().as_str() {
-                        "TEXTO" => TipoDocumento::Texto,
-                        "PLANILLA" => TipoDocumento::Planilla,
-                        _ => {
-                            return Err(format!(
-                                "Tipo de documento desconocido al abrir '{}': '{}'",
-                                nombre, tipo_str
-                            ));
-                        }
+                let (tipo_documento, contenido_limpio) =
+                    if let Some((tipo_str, datos)) = contenido.split_once('|') {
+                        let tipo_documento = match tipo_str.to_uppercase().as_str() {
+                            "TEXTO" => TipoDocumento::Texto,
+                            "PLANILLA" => TipoDocumento::Planilla,
+                            _ => {
+                                return Err(format!(
+                                    "Tipo de documento desconocido al abrir '{}': '{}'",
+                                    nombre, tipo_str
+                                ));
+                            }
+                        };
+                        (tipo_documento, datos)
+                    } else {
+                        return Err(format!(
+                            "Contenido mal formado al abrir '{}': '{}'",
+                            nombre, contenido
+                        ));
                     };
-                    (tipo_documento, datos)
-                } else {
-                    return Err(format!(
-                        "Contenido mal formado al abrir '{}': '{}'",
-                        nombre, contenido
-                    ));
-                };
 
                 // Crear documento localmente con el tipo correcto y el contenido limpio
                 {
@@ -718,7 +719,7 @@ impl ClienteRedis {
                         .lock()
                         .map_err(|e| format!("No se pudo lockear documento_actual: {}", e))?;
                     let mut doc = Documento::nuevo(nombre, tipo_documento);
-                    
+
                     doc.actualizar_contenido(contenido_limpio);
                     *doc_guard = Some(doc);
                     println!(
@@ -765,7 +766,6 @@ impl ClienteRedis {
             None => Err("No se recibió respuesta del nodo".to_string()),
         }
     }
-
 
     pub fn obtener_contenido_documento(&self) -> String {
         if let Ok(doc_guard) = self.documento_actual.lock() {
@@ -869,7 +869,6 @@ impl ClienteRedis {
         Ok(())
     }
 
-
     pub fn actualizar_contenido_parcial(
         &mut self,
         inicio: usize,
@@ -886,7 +885,6 @@ impl ClienteRedis {
             Err("No hay documento abierto para actualizar contenido parcial.".into())
         }
     }
-
 
     pub fn interpretar_mensaje(
         documento: &Arc<Mutex<Option<Documento>>>,
@@ -923,7 +921,7 @@ impl ClienteRedis {
                         canal,
                         &contenido,
                         usuarios,
-                        tipo_documento, 
+                        tipo_documento,
                         direccion,
                     );
                 }
@@ -1038,7 +1036,7 @@ impl ClienteRedis {
             if let Some(doc) = doc_guard.as_mut() {
                 let es_vacio = doc.esta_vacio();
                 if es_vacio {
-                    doc.tipo_documento = tipo_documento; 
+                    doc.tipo_documento = tipo_documento;
                     doc.actualizar_contenido(contenido);
                     doc.usuarios = usuarios.into_iter().collect();
 

@@ -1,7 +1,7 @@
 use crate::components::mensajes::mostrar_mensaje_error;
 use crate::components::volver_al_menu::boton_volver_al_menu;
 use crate::state::{AppState, Vista};
-use common::{element::Element, documento::TipoDocumento};
+use common::{documento::TipoDocumento, element::Element};
 use egui::Context;
 
 /// Muestra la vista para abrir un documento de texto o planilla.
@@ -48,21 +48,30 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                         let cliente_guard = match cliente_arc.lock() {
                             Ok(c) => c,
                             Err(_) => {
-                                mostrar_mensaje_error(ui, "No se pudo lockear el cliente para obtener el tipo.");
+                                mostrar_mensaje_error(
+                                    ui,
+                                    "No se pudo lockear el cliente para obtener el tipo.",
+                                );
                                 return;
                             }
                         };
                         let doc_guard = match cliente_guard.documento_actual.lock() {
                             Ok(doc) => doc,
                             Err(_) => {
-                                mostrar_mensaje_error(ui, "No se pudo lockear el documento activo.");
+                                mostrar_mensaje_error(
+                                    ui,
+                                    "No se pudo lockear el documento activo.",
+                                );
                                 return;
                             }
                         };
                         match &*doc_guard {
                             Some(doc) => doc.tipo_documento,
                             None => {
-                                mostrar_mensaje_error(ui, "No hay documento activo después de abrir.");
+                                mostrar_mensaje_error(
+                                    ui,
+                                    "No hay documento activo después de abrir.",
+                                );
                                 return;
                             }
                         }
@@ -74,7 +83,10 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                             state.buffer_edicion = match contenido {
                                 Element::RedisString(s) => s,
                                 _ => {
-                                    mostrar_mensaje_error(ui, "El contenido del documento no es texto.");
+                                    mostrar_mensaje_error(
+                                        ui,
+                                        "El contenido del documento no es texto.",
+                                    );
                                     return;
                                 }
                             };

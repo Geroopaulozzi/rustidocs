@@ -1,29 +1,5 @@
-/// Convierte coordenadas como "A1" a índices (fila, columna)
-/// Convierte coordenadas como "A1" a índices (fila, columna)
-pub fn convertir_a_indices(coord: &str) -> Option<(usize, usize)> {
-    if coord.len() < 2 {
-        return None;
-    }
-
-    let mut chars = coord.chars();
-
-    // Primera letra: columna
-    let col_char = chars.next()?.to_ascii_uppercase();
-    if !col_char.is_ascii_alphabetic() {
-        return None;
-    }
-    let col = (col_char as u8).checked_sub(b'A')? as usize;
-
-    // Resto: número de fila
-    let fila_str: String = chars.collect();
-    let fila = fila_str.parse::<usize>().ok()?.checked_sub(1)?;
-
-    Some((fila, col))
-}
-
-
 /// Evalúa una fórmula básica como "=A1+B2" usando el contenido actual del buffer
-pub fn evaluar_formula(expr: &str, buffer: &Vec<Vec<String>>) -> Option<String> {
+pub fn evaluar_formula(expr: &str, buffer: &[Vec<String>]) -> Option<String> {
     if !expr.starts_with('=') {
         return Some(expr.to_string());
     }
@@ -38,8 +14,11 @@ pub fn evaluar_formula(expr: &str, buffer: &Vec<Vec<String>>) -> Option<String> 
     let evaluado = evaluar_expresion(&tokens_con_valores)?;
     Some(evaluado.to_string())
 }
-fn reemplazar_referencia(token: String, buffer: &Vec<Vec<String>>) -> Option<String> {
-    if token.len() >= 2 && token.chars().all(|c| c.is_alphanumeric()) && token.chars().next()?.is_ascii_uppercase() {
+fn reemplazar_referencia(token: String, buffer: &[Vec<String>]) -> Option<String> {
+    if token.len() >= 2
+        && token.chars().all(|c| c.is_alphanumeric())
+        && token.chars().next()?.is_ascii_uppercase()
+    {
         let col = (token.chars().next()? as u8 - b'A') as usize;
         let fila = token[1..].parse::<usize>().ok()?.checked_sub(1)?;
 
@@ -95,4 +74,3 @@ fn evaluar_expresion(tokens: &[String]) -> Option<f64> {
 
     Some(total)
 }
-

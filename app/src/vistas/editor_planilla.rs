@@ -1,9 +1,7 @@
-use crate::state::AppState;
-use eframe::egui::{self, Context, Grid, ScrollArea, TextEdit};
-use common::element::Element;
 use crate::components::calculadora::evaluar_formula;
-
-
+use crate::state::AppState;
+use common::element::Element;
+use eframe::egui::{self, Context, Grid, ScrollArea, TextEdit};
 
 /// Muestra la vista del editor de planillas colaborativo.
 /// Sincroniza el contenido con el cliente Redis y publica ediciones.
@@ -26,8 +24,6 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         let mut buffer_local = state.buffer_planilla.clone();
 
         let buffer_inmutable = buffer_local.clone();
-        let num_columnas = buffer_local.first().map_or(0, |fila| fila.len());
-        
 
         ui.separator();
 
@@ -36,7 +32,6 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             ScrollArea::horizontal().show(ui, |ui| {
                 Grid::new("planilla_grid").striped(true).show(ui, |ui| {
                     for (i, fila) in buffer_local.iter_mut().enumerate() {
-
                         for (j, celda_original) in fila.iter_mut().enumerate() {
                             let resultado = if celda_original.trim().starts_with('=') {
                                 evaluar_formula(celda_original, &buffer_inmutable)
@@ -47,7 +42,8 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
 
                             let mut editable = celda_original.clone();
 
-                            let response = ui.add(TextEdit::singleline(&mut editable).desired_width(60.0));
+                            let response =
+                                ui.add(TextEdit::singleline(&mut editable).desired_width(60.0));
 
                             if response.changed() {
                                 *celda_original = editable.clone();
@@ -67,7 +63,6 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         state.buffer_planilla = buffer_local;
 
         ui.separator();
-        
     });
 }
 
