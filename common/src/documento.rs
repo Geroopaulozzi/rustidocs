@@ -1,6 +1,7 @@
 use crate::element::Element;
 use std::collections::HashSet;
 use std::time::SystemTime;
+use crate::element::Element::{List, RedisString};
 
 #[derive(Debug, Clone, Copy,PartialEq)]
 
@@ -25,14 +26,29 @@ pub struct Documento {
     pub ultima_actualizacion: SystemTime,
 
     pub tipo_documento: TipoDocumento,
+    
 }
 
 impl Documento {
     /// Crea un nuevo documento vacío.
     pub fn nuevo(nombre: &str, tipo: TipoDocumento) -> Self {
+        let contenido = match tipo {
+            TipoDocumento::Texto => { RedisString(String::new())}
+            TipoDocumento::Planilla => {
+                let filas = 10;
+                let columnas = 10;
+                let mut lista = vec![];
+                for _ in 0..filas {
+                    let fila = vec![Element::RedisString(String::new()); columnas];
+                    lista.push(Element::List(fila));
+                }
+                List(lista)
+            }
+        };
+        
         Self {
             nombre: nombre.to_string(),
-            contenido: Element::RedisString(String::new()),
+            contenido,
             usuarios: HashSet::new(),
             ultima_actualizacion: SystemTime::UNIX_EPOCH,
             tipo_documento: tipo,
@@ -95,8 +111,22 @@ impl Documento {
 
     pub fn esta_vacio(&self) -> bool {
         match &self.contenido {
-            Element::RedisString(s) => s.is_empty(),
-            Element::List(l) => l.is_empty(),
+            RedisString(s) => s.is_empty(),
+            List(l) => {
+                for element in l{
+                    if let List(fila) = element {
+                        for object in fila{
+                            if let RedisString(string) = object{
+                                if !string.trim().is_empty() {
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                true
+            },
             _ => true,
         }
     }
