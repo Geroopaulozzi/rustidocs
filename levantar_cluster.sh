@@ -4,10 +4,17 @@
 BASE_DIR="$(pwd)"
 CONFIG_DIR="$BASE_DIR/nodos"
 BIN_DIR="$BASE_DIR/target/debug"
+DATA_DIR="$BASE_DIR/data"
 
 echo base_dir"$BASE_DIR"
 echo config_dir"$CONFIG_DIR"
 echo bin_dir"$BIN_DIR"
+
+# Si se pasó --manager y existe la carpeta data, eliminarla
+if [[ "$1" == "--manager" && -d "$DATA_DIR" ]]; then
+    echo "[INFO] Se detectó la carpeta 'data' y se pasó --manager. Eliminando '$DATA_DIR'..."
+    rm -rf "$DATA_DIR"
+fi
 
 # Ejecutar nodo en una terminal nueva
 levantar_nodo() {
@@ -21,7 +28,7 @@ for conf in "$CONFIG_DIR"/*.conf; do
     sleep 0.3
 done
 
-# 2. Esperar unos segundos a que todos levanten
+# 2. Esperar unos segundos a que se inicien los nodos
 echo "[INFO] Esperando 5 segundos a que se inicien los nodos..."
 sleep 5
 

@@ -21,6 +21,7 @@ pub struct NodoInfo {
     pub repl_offset: u64,
     pub slots: Vec<u16>,
     pub envio_fail: bool,
+    pub config_epoch: u64, // NUEVO CAMPO
 }
 
 impl NodoInfo {
@@ -43,6 +44,7 @@ impl NodoInfo {
             repl_offset: 0,
             slots: Vec::new(),
             envio_fail: false,
+            config_epoch: 0,
         }
     }
 
@@ -75,11 +77,12 @@ impl NodoInfo {
             }
         }
 
-        //  Serializar slots
         buf.extend((self.slots.len() as u32).to_le_bytes());
         for slot in &self.slots {
             buf.extend(slot.to_le_bytes());
         }
+
+        buf.extend(self.config_epoch.to_le_bytes()); // serializar config_epoch
 
         buf
     }
@@ -127,6 +130,8 @@ impl NodoInfo {
             slots.push(slot);
         }
 
+        let config_epoch = read_u64(buf, &mut offset)?; // leer config_epoch
+
         Ok((
             NodoInfo {
                 id,
@@ -140,11 +145,13 @@ impl NodoInfo {
                 repl_offset: 0,
                 slots,
                 envio_fail: false,
+                config_epoch,
             },
             offset,
         ))
     }
 }
+
 fn read_u16(buf: &[u8], offset: &mut usize) -> Result<u16, String> {
     let bytes = buf
         .get(*offset..*offset + 2)
@@ -160,6 +167,15 @@ fn read_u32(buf: &[u8], offset: &mut usize) -> Result<u32, String> {
         .ok_or("Buffer muy corto para u32")?;
     let val = u32::from_le_bytes(bytes.try_into().map_err(|_| "Error en conversión u32")?);
     *offset += 4;
+    Ok(val)
+}
+
+fn read_u64(buf: &[u8], offset: &mut usize) -> Result<u64, String> {
+    let bytes = buf
+        .get(*offset..*offset + 8)
+        .ok_or("Buffer muy corto para u64")?;
+    let val = u64::from_le_bytes(bytes.try_into().map_err(|_| "Error en conversión u64")?);
+    *offset += 8;
     Ok(val)
 }
 

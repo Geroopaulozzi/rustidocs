@@ -5,6 +5,7 @@ use crate::cluster::nodo_info::{Estado, NodoInfo};
 use crate::cluster::nodo_server::iniciar_tcp_server;
 use crate::server_logger::Event;
 use common::element::Element;
+use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -228,10 +229,10 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
     }
 }
 
-fn procesar_mensajes(
+pub fn procesar_mensajes(
     nodo: &Arc<Mutex<Nodo>>,
     mensajes: &Arc<Mutex<Vec<Mensaje>>>,
-    bus: &ClusterBus,
+    bus: &Arc<ClusterBus>,
 ) {
     let mut queue = match mensajes.lock() {
         Ok(q) => q,
@@ -321,10 +322,42 @@ fn procesar_mensajes(
             Mensaje::Fail { id_nodo_fallido } => {
                 manejar_mensaje_fail(nodo, &id_nodo_fallido);
             }
+
+            Mensaje::FailoverAuthRequest {
+                from_id,
+                master_id,
+                epoch,
+                config_epoch,
+                repl_offset,
+            } => {
+                manejar_failover_auth_request(
+                    nodo,
+                    from_id,
+                    master_id,
+                    epoch,
+                    config_epoch,
+                    repl_offset,
+                    bus,
+                );
+            }
+
+            Mensaje::FailoverAuthAck { from_id, epoch } => {
+                if let Ok(mut n) = nodo.lock() {
+                    if n.election_in_progress == Some(epoch) {
+                        n.received_auth_acks.insert(from_id.clone());
+                        n.log_important(&format!(
+                            "[{}] Recibí ACK de {} para epoch {} (total: {})",
+                            n.info.id,
+                            from_id,
+                            epoch,
+                            n.received_auth_acks.len()
+                        ));
+                    }
+                }
+            }
         }
     }
 }
-
 fn manejar_meet(nodo: &Arc<Mutex<Nodo>>, info: NodoInfo, bus: &ClusterBus) {
     if let Ok(mut n) = nodo.lock() {
         if !n.tabla_nodos.contains_key(&info.id) {
@@ -633,16 +666,14 @@ fn ejecutar_gossip(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus, ultimo_gossip: &mu
     }
 }
 
-pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &ClusterBus) {
-    let from_id;
-    {
-        match nodo.lock() {
-            Ok(n) => {
-                from_id = n.info.id.clone();
-            }
+pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &Arc<ClusterBus>) {
+    let from_id = {
+        let n = match nodo.lock() {
+            Ok(n) => n,
             Err(_) => return,
-        }
-    }
+        };
+        n.info.id.clone()
+    };
 
     let mut n = match nodo.lock() {
         Ok(n) => n,
@@ -680,6 +711,16 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
         }
     }
 
+    // Evitar múltiples promociones en paralelo
+    if n.election_in_progress.is_some() {
+        n.log_info(&format!(
+            "[{}] Ya hay una elección en progreso, no intento otra",
+            n.info.id
+        ));
+        return;
+    }
+
+    // Candidatas a promoción
     let my_id = n.info.id.clone();
     let my_offset = n.info.repl_offset;
 
@@ -699,7 +740,7 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
     let (mayor_offset, ganador_id) = match candidatas.iter().max_by(|a, b| {
         let cmp_offset = a.0.cmp(&b.0);
         if cmp_offset == std::cmp::Ordering::Equal {
-            b.1.cmp(&a.1) // menor ID gana
+            b.1.cmp(&a.1)
         } else {
             cmp_offset
         }
@@ -707,11 +748,6 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
         Some((o, id)) => (*o, id.clone()),
         None => return,
     };
-
-    n.log_important(&format!(
-        "[{}] Ganador desempate: {} con offset {}",
-        n.info.id, ganador_id, mayor_offset
-    ));
 
     if n.info.id != ganador_id {
         n.log_important(&format!(
@@ -721,27 +757,25 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
         return;
     }
 
+    // Marcar que se inicia una elección
+    n.current_epoch += 1;
+    n.election_in_progress = Some(n.current_epoch);
+    n.received_auth_acks.clear();
+
+    let epoch = n.current_epoch;
     n.log_important(&format!(
-        "[{}] PROMOVIÉNDOME A MASTER. Offset local: {}, offset más alto: {}",
-        n.info.id, my_offset, mayor_offset
+        "[{}] Soy el nodo con offset más alto ({}) → iniciar proceso de promoción para epoch {}...",
+        n.info.id, my_offset, epoch
     ));
 
-    n.info.es_master = true;
-    n.info.master_id = None;
-    n.replicas.clear();
+    drop(n);
 
-    n.log_important(&format!("[{}] Broadcast FAILOVER_PROMOTE", n.info.id));
-
-    let tabla_origen = n.tabla_nodos.clone();
-
-    bus.broadcast(
-        &n.info.id,
-        &tabla_origen,
-        &Mensaje::FailoverPromote {
-            from: n.info.clone(),
-            reemplaza_a: target.to_string(),
-        },
-    );
+    let nodo_clonado = Arc::clone(nodo);
+    let bus_clonado = Arc::clone(bus);
+    thread::spawn(move || {
+        thread::sleep(calcular_delay_rank(&nodo_clonado));
+        intentar_promocion(&nodo_clonado, bus_clonado, epoch);
+    });
 }
 
 pub fn votar_fail(nodo: &mut Nodo, id_fallido: &str, votante: &str, bus: &ClusterBus) {
@@ -814,4 +848,195 @@ fn aplicar_replicacion(nodo: &Arc<Mutex<Nodo>>, clave: String, valor: String) {
 
 fn puede_conectar_o_enviar(id: &str, tabla: &HashMap<String, NodoInfo>) -> bool {
     matches!(tabla.get(id), Some(info) if info.estado != Estado::Fail)
+}
+
+fn calcular_delay_rank(nodo: &Arc<Mutex<Nodo>>) -> Duration {
+    let (mi_offset, master_id, logger, nodo_id, tabla) = {
+        let n = nodo.lock().unwrap();
+        (
+            n.info.repl_offset,
+            n.info.master_id.clone(),
+            n.get_logger(),
+            n.info.id.clone(),
+            n.tabla_nodos.clone(),
+        )
+    };
+
+    let mut offsets: Vec<u64> = tabla
+        .values()
+        .filter(|info| master_id.as_deref() == Some(&info.master_id.clone().unwrap_or_default()))
+        .map(|info| info.repl_offset)
+        .collect();
+
+    offsets.push(mi_offset);
+    offsets.sort_unstable_by(|a, b| b.cmp(a));
+
+    let rank = offsets.iter().position(|&x| x == mi_offset).unwrap_or(0);
+
+    let base = 500;
+    let rand_delay = rand::thread_rng().gen_range(0..500);
+    let total_delay = base + rand_delay + (rank as u64 * 1000);
+
+    let _ = logger.send(Event::Important(format!(
+        "[{}] calcular_delay_rank → offset={}, offsets={:?}, rank={}, delay={}ms",
+        nodo_id, mi_offset, offsets, rank, total_delay
+    )));
+
+    Duration::from_millis(total_delay)
+}
+
+pub fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>, epoch: u64) {
+    let result = {
+        if let Ok(n) = nodo.lock() {
+            if n.election_in_progress != Some(epoch) {
+                return;
+            }
+
+            let master_id = n.info.master_id.clone().unwrap_or_default();
+            let config_epoch = n
+                .tabla_nodos
+                .get(&master_id)
+                .map(|m| m.config_epoch)
+                .unwrap_or(0);
+            let mi_id = n.info.id.clone();
+            let offset = n.info.repl_offset;
+            let tabla = n.tabla_nodos.clone();
+            let logger = n.get_logger();
+
+            Some((master_id, config_epoch, mi_id, offset, tabla, logger))
+        } else {
+            return;
+        }
+    };
+
+    let (master_id, config_epoch, mi_id, offset, tabla, logger) = match result {
+        Some(t) => t,
+        None => return,
+    };
+
+    for (id, info) in &tabla {
+        if info.es_master && info.estado == Estado::Active {
+            let _ = logger.send(Event::Information(format!(
+                "[{}] Enviando FailoverAuthRequest a {} para epoch {}",
+                mi_id, id, epoch
+            )));
+
+            let _ = bus.enviar_a(
+                id,
+                &Mensaje::FailoverAuthRequest {
+                    from_id: mi_id.clone(),
+                    master_id: master_id.clone(),
+                    epoch,
+                    config_epoch,
+                    repl_offset: offset,
+                },
+            );
+        }
+    }
+
+    let nodo_clonado = Arc::clone(nodo);
+    let bus_clonado = Arc::clone(&bus);
+
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(3));
+
+        let mut n = match nodo_clonado.lock() {
+            Ok(n) => n,
+            Err(_) => return,
+        };
+
+        let quorum = n
+            .tabla_nodos
+            .values()
+            .filter(|i| i.es_master && i.estado == Estado::Active)
+            .count()
+            / 2
+            + 1;
+
+        if n.election_in_progress == Some(epoch) && n.received_auth_acks.len() >= quorum {
+            n.log_important(&format!(
+                "[{}] (PROMOCIÓN) Epoch actual: {}, Recibidos ACKs: {}",
+                n.info.id,
+                epoch,
+                n.received_auth_acks.len()
+            ));
+
+            n.info.es_master = true;
+            n.info.master_id = None;
+            n.replicas.clear();
+            n.info.config_epoch += 1;
+            n.election_in_progress = None;
+
+            let tabla = n.tabla_nodos.clone();
+            bus_clonado.broadcast(
+                &n.info.id,
+                &tabla,
+                &Mensaje::FailoverPromote {
+                    from: n.info.clone(),
+                    reemplaza_a: master_id,
+                },
+            );
+        } else {
+            n.log_important(&format!(
+                "[{}] Falló la elección, ACKs: {} (necesarios: {})",
+                n.info.id,
+                n.received_auth_acks.len(),
+                quorum
+            ));
+            n.election_in_progress = None;
+        }
+    });
+}
+
+fn manejar_failover_auth_request(
+    nodo: &Arc<Mutex<Nodo>>,
+    from_id: String,
+    master_id: String,
+    epoch: u64,
+    config_epoch: u64,
+    repl_offset: u64,
+    bus: &ClusterBus,
+) {
+    if let Ok(mut n) = nodo.lock() {
+        let master_info = n.tabla_nodos.get(&master_id);
+        let puede_votar = epoch > n.last_vote_epoch
+            && master_info
+                .map(|m| m.estado == Estado::Fail)
+                .unwrap_or(false)
+            && master_info
+                .map(|m| config_epoch >= m.config_epoch)
+                .unwrap_or(true);
+
+        let offset_aceptable = {
+            let offsets: Vec<_> = n
+                .tabla_nodos
+                .values()
+                .filter(|i| i.master_id.as_deref() == Some(&master_id))
+                .map(|i| i.repl_offset)
+                .collect();
+            offsets
+                .iter()
+                .all(|&o| repl_offset >= o.saturating_sub(1000))
+        };
+
+        if puede_votar && offset_aceptable {
+            n.last_vote_epoch = epoch;
+            let _ = bus.enviar_a(
+                &from_id,
+                &Mensaje::FailoverAuthAck {
+                    from_id: n.info.id.clone(),
+                    epoch,
+                },
+            );
+            n.log_important(&format!(
+                "[{}] Quiero votar por {} con epoch={}, last_vote_epoch={}, offset={}",
+                n.info.id, from_id, epoch, n.last_vote_epoch, repl_offset
+            ));
+        } else {
+            n.log_info(&format!(
+                "[{}] Rechacé voto por {} en epoch {} (puede_votar={}, offset_aceptable={})",
+                n.info.id, from_id, epoch, puede_votar, offset_aceptable
+            ));
+        }
+    }
 }

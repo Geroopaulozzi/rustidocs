@@ -31,6 +31,17 @@ pub enum Mensaje {
     Fail {
         id_nodo_fallido: String,
     },
+    FailoverAuthRequest {
+        from_id: String,
+        master_id: String,
+        epoch: u64,
+        config_epoch: u64,
+        repl_offset: u64,
+    },
+    FailoverAuthAck {
+        from_id: String,
+        epoch: u64,
+    },
 }
 
 impl Mensaje {
@@ -90,6 +101,25 @@ impl Mensaje {
                 buf.push(FAIL);
                 buf.extend(string_to_bytes(id_nodo_fallido));
             }
+            Mensaje::FailoverAuthRequest {
+                from_id,
+                master_id,
+                epoch,
+                config_epoch,
+                repl_offset,
+            } => {
+                buf.push(FAILOVER_AUTH_REQUEST);
+                buf.extend(string_to_bytes(from_id));
+                buf.extend(string_to_bytes(master_id));
+                buf.extend(epoch.to_le_bytes());
+                buf.extend(config_epoch.to_le_bytes());
+                buf.extend(repl_offset.to_le_bytes());
+            }
+            Mensaje::FailoverAuthAck { from_id, epoch } => {
+                buf.push(FAILOVER_AUTH_ACK);
+                buf.extend(string_to_bytes(from_id));
+                buf.extend(epoch.to_le_bytes());
+            }
         }
         buf
     }
@@ -108,15 +138,14 @@ impl Mensaje {
             PING => {
                 let (from, used) = NodoInfo::from_bytes(&buf[offset..])?;
                 offset += used;
-
                 if offset + 4 > buf.len() {
                     return Err("Buffer muy corto para leer cantidad de nodos".into());
                 }
-
                 let cantidad = u32::from_le_bytes(
-                    buf[offset..offset + 4]
+                    buf.get(offset..offset + 4)
+                        .ok_or("Faltan bytes para cantidad")?
                         .try_into()
-                        .map_err(|_| "No se pudo convertir cantidad".to_string())?,
+                        .map_err(|_| "Error de conversión en cantidad")?,
                 ) as usize;
                 offset += 4;
 
@@ -155,26 +184,18 @@ impl Mensaje {
                 Ok(Mensaje::ReplicaSet { clave, valor })
             }
             ASSIGN_SLOTS => {
-                if offset + 4 > buf.len() {
-                    return Err("Buffer muy corto para leer cantidad de slots".to_string());
-                }
-                let cantidad = u32::from_le_bytes(
-                    buf[offset..offset + 4]
-                        .try_into()
-                        .map_err(|_| "No se pudo convertir cantidad".to_string())?,
-                ) as usize;
+                let count_bytes = buf
+                    .get(offset..offset + 4)
+                    .ok_or("Buffer corto en ASSIGN_SLOTS")?;
+                let cantidad =
+                    u32::from_le_bytes(count_bytes.try_into().map_err(|_| "Error slots")?) as usize;
                 offset += 4;
-
                 let mut slots = Vec::with_capacity(cantidad);
                 for _ in 0..cantidad {
-                    if offset + 2 > buf.len() {
-                        return Err("Buffer muy corto para leer slot".to_string());
-                    }
-                    let slot = u16::from_le_bytes(
-                        buf[offset..offset + 2]
-                            .try_into()
-                            .map_err(|_| "No se pudo convertir slot".to_string())?,
-                    );
+                    let slot_bytes = buf
+                        .get(offset..offset + 2)
+                        .ok_or("Faltan bytes para slot")?;
+                    let slot = u16::from_le_bytes(slot_bytes.try_into().map_err(|_| "Error slot")?);
                     slots.push(slot);
                     offset += 2;
                 }
@@ -192,6 +213,30 @@ impl Mensaje {
             FAIL => {
                 let (id_nodo_fallido, _) = string_from_bytes(&buf[offset..])?;
                 Ok(Mensaje::Fail { id_nodo_fallido })
+            }
+            FAILOVER_AUTH_REQUEST => {
+                let (from_id, used1) = string_from_bytes(&buf[offset..])?;
+                offset += used1;
+                let (master_id, used2) = string_from_bytes(&buf[offset..])?;
+                offset += used2;
+
+                let epoch = read_u64(buf, &mut offset)?;
+                let config_epoch = read_u64(buf, &mut offset)?;
+                let repl_offset = read_u64(buf, &mut offset)?;
+
+                Ok(Mensaje::FailoverAuthRequest {
+                    from_id,
+                    master_id,
+                    epoch,
+                    config_epoch,
+                    repl_offset,
+                })
+            }
+            FAILOVER_AUTH_ACK => {
+                let (from_id, used1) = string_from_bytes(&buf[offset..])?;
+                offset += used1;
+                let epoch = read_u64(buf, &mut offset)?;
+                Ok(Mensaje::FailoverAuthAck { from_id, epoch })
             }
             _ => Err(format!("Tipo de mensaje desconocido: {}", tipo)),
         }
@@ -211,14 +256,15 @@ fn string_from_bytes(buf: &[u8]) -> Result<(String, usize), String> {
         return Err("Buffer muy corto para leer longitud".into());
     }
     let len = u32::from_le_bytes(
-        buf[0..4]
+        buf.get(0..4)
+            .ok_or("No hay bytes suficientes para longitud")?
             .try_into()
-            .map_err(|_| "No se pudo convertir la longitud".to_string())?,
+            .map_err(|_| "Error al convertir longitud")?,
     ) as usize;
 
     if buf.len() < 4 + len {
         return Err(format!(
-            "Buffer muy corto: se esperaba string de {} bytes pero hay {}",
+            "Se esperaban {} bytes para string, pero hay {}",
             len,
             buf.len() - 4
         ));
@@ -227,4 +273,13 @@ fn string_from_bytes(buf: &[u8]) -> Result<(String, usize), String> {
     let s = String::from_utf8(buf[4..4 + len].to_vec())
         .map_err(|e| format!("No es UTF-8 válido: {e}"))?;
     Ok((s, 4 + len))
+}
+
+fn read_u64(buf: &[u8], offset: &mut usize) -> Result<u64, String> {
+    let bytes = buf
+        .get(*offset..*offset + 8)
+        .ok_or("Buffer muy corto para leer u64")?;
+    let val = u64::from_le_bytes(bytes.try_into().map_err(|_| "Error u64")?);
+    *offset += 8;
+    Ok(val)
 }

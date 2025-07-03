@@ -1,4 +1,3 @@
-// src/cluster/nodo_metadata.rs
 use crate::cluster::nodo_info::NodoInfo;
 use common::errors::Error;
 use common::errors::Error::{CouldntReadFile, CouldntWriteFile, StringCouldntBeParsed};
@@ -10,6 +9,8 @@ use std::io::{Read, Write};
 pub struct NodoMetadata {
     pub self_info: NodoInfo,
     pub tabla_nodos: HashMap<String, NodoInfo>,
+    pub current_epoch: u64,
+    pub last_vote_epoch: u64,
 }
 
 impl NodoMetadata {
@@ -29,6 +30,12 @@ impl NodoMetadata {
                 .map_err(|_| CouldntWriteFile)?;
             file.write(&info_bytes).map_err(|_| CouldntWriteFile)?;
         }
+
+        file.write(&self.current_epoch.to_le_bytes())
+            .map_err(|_| CouldntWriteFile)?;
+        file.write(&self.last_vote_epoch.to_le_bytes())
+            .map_err(|_| CouldntWriteFile)?;
+
         Ok(())
     }
 
@@ -56,9 +63,18 @@ impl NodoMetadata {
             tabla_nodos.insert(info.id.clone(), info);
         }
 
+        let mut buf64 = [0u8; 8];
+        file.read_exact(&mut buf64).map_err(|_| CouldntReadFile)?;
+        let current_epoch = u64::from_le_bytes(buf64);
+
+        file.read_exact(&mut buf64).map_err(|_| CouldntReadFile)?;
+        let last_vote_epoch = u64::from_le_bytes(buf64);
+
         Ok(NodoMetadata {
             self_info,
             tabla_nodos,
+            current_epoch,
+            last_vote_epoch,
         })
     }
 }
