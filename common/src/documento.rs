@@ -2,7 +2,8 @@ use crate::element::Element;
 use std::collections::HashSet;
 use std::time::SystemTime;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy,PartialEq)]
+
 pub enum TipoDocumento {
     Texto,
     Planilla,
@@ -45,23 +46,33 @@ impl Documento {
                 self.contenido = Element::RedisString(nuevo.to_string());
             }
             TipoDocumento::Planilla => {
-                // Interpretar el string como planilla: filas separadas por ';', columnas por ','.
-                // Ejemplo de input: "A1,B1;A2,B2"
-                let filas: Vec<Element> = nuevo
-                    .split(';')
-                    .map(|fila| {
-                        let celdas: Vec<Element> = fila
-                            .split(',')
-                            .map(|celda| Element::RedisString(celda.trim().to_string()))
-                            .collect();
-                        Element::List(celdas)
-                    })
-                    .collect();
-                self.contenido = Element::List(filas);
+                if nuevo.trim().is_empty() {
+                    
+                    let mut filas = vec![];
+                    for _ in 0..10 {
+                        let fila = vec![Element::RedisString(String::new()); 10];
+                        filas.push(Element::List(fila));
+                    }
+                    self.contenido = Element::List(filas);
+                } else {
+                    // Interpretar el string como planilla: filas separadas por ';', columnas por ','.
+                    let filas: Vec<Element> = nuevo
+                        .split(';')
+                        .map(|fila| {
+                            let celdas: Vec<Element> = fila
+                                .split(',')
+                                .map(|celda| Element::RedisString(celda.trim().to_string()))
+                                .collect();
+                            Element::List(celdas)
+                        })
+                        .collect();
+                    self.contenido = Element::List(filas);
+                }
             }
         }
         self.ultima_actualizacion = SystemTime::now();
     }
+
     /// Agrega un usuario al conjunto de usuarios conectados.
     pub fn agregar_usuario(&mut self, usuario: &str) {
         self.usuarios.insert(usuario.to_string());

@@ -718,6 +718,22 @@ impl ClienteRedis {
                         .lock()
                         .map_err(|e| format!("No se pudo lockear documento_actual: {}", e))?;
                     let mut doc = Documento::nuevo(nombre, tipo_documento);
+                    
+    
+                    if tipo_documento == TipoDocumento::Planilla && contenido_limpio.trim().is_empty() {
+                        let filas = 10;
+                        let columnas = 10;
+                        let mut lista = vec![];
+                        for _ in 0..filas {
+                            let fila = vec![Element::RedisString(String::new()); columnas];
+                            lista.push(Element::List(fila));
+                        }
+                        doc.contenido = Element::List(lista);
+                    } else {
+                        doc.actualizar_contenido(contenido_limpio);
+                    }
+                    
+                    
                     doc.actualizar_contenido(contenido_limpio);
                     *doc_guard = Some(doc);
                     println!(
