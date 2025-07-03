@@ -228,7 +228,7 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
     }
 }
 
-fn procesar_mensajes(
+pub fn procesar_mensajes(
     nodo: &Arc<Mutex<Nodo>>,
     mensajes: &Arc<Mutex<Vec<Mensaje>>>,
     bus: &Arc<ClusterBus>,
