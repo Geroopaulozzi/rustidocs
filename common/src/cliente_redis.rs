@@ -240,7 +240,7 @@ impl ClienteRedis {
                     }
                 }
 
-                // 🔄 Paso 5: leer mensajes del stream (bloqueante)
+                // 🔄 Leer mensajes del stream (bloqueante)
                 let mut temp_buf = [0u8; 1024];
                 match pubsub.read(&mut temp_buf) {
                     Ok(0) => {
@@ -255,6 +255,30 @@ impl ClienteRedis {
                                     "[DEBUG] 📥 Mensaje recibido en hilo escucha '{}': {:?}",
                                     direccion, msg
                                 );
+
+                                // Detectar confirmación SUBSCRIBE para publicar JOIN
+                                if let Element::List(elements) = &msg {
+                                    if !elements.is_empty() {
+                                        if let Element::RedisString(cmd) = &elements[0] {
+                                            if cmd.to_lowercase() == "subscribe" {
+                                                println!(
+                                                    "[THREAD] 🟢 Confirmación SUBSCRIBE recibida en canal '{}' de '{}', enviando JOIN...",
+                                                    canal, direccion
+                                                );
+                                                let join_msg = format!("JOIN|{}", propio_id);
+                                                if let Err(e) = Self::publicar_mensaje_estatico(
+                                                    &nodo, &log, &canal, &join_msg,
+                                                ) {
+                                                    eprintln!(
+                                                        "[ERROR] No se pudo publicar JOIN tras SUBSCRIBE en '{}': {}",
+                                                        direccion, e
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 Self::procesar_mensaje_pubsub(
                                     &documento, &log, &direccion, &msg, &propio_id,
                                 );
@@ -514,6 +538,48 @@ impl ClienteRedis {
         }
     }
 
+    pub fn publicar_mensaje_estatico(
+        nodo: &Arc<Mutex<ConexionNodo>>,
+        log: &Arc<Mutex<Vec<String>>>,
+        canal: &str,
+        mensaje: &str,
+    ) -> Result<(), Error> {
+        let comando = Element::List(vec![
+            Element::RedisString("PUBLISH".into()),
+            Element::RedisString(canal.into()),
+            Element::RedisString(mensaje.into()),
+        ]);
+
+        // Enviar el comando usando el nodo proporcionado
+        let respuesta = {
+            let mut nodo_guard = nodo.lock().map_err(|_| Error::ConnectionLost)?;
+
+            let stream = nodo_guard
+                .stream_comandos
+                .as_mut()
+                .ok_or(Error::ConnectionLost)?;
+
+            let data = serialize_element(&comando);
+            stream
+                .write_all(data.as_bytes())
+                .map_err(|_| Error::ConnectionLost)?;
+
+            let mut buffer = [0u8; 1024];
+            let n = stream
+                .read(&mut buffer)
+                .map_err(|_| Error::ConnectionLost)?;
+            let mut datos = buffer[..n].to_vec();
+
+            parse_element(&mut datos).map_err(|_| Error::ConnectionLost)?
+        };
+
+        if let Ok(mut log_guard) = log.lock() {
+            log_guard.push(format!("[TRACE] Respuesta al PUBLISH: {:?}", respuesta));
+        }
+
+        Ok(())
+    }
+
     /// Envia SUBSCRIBE usando el nodo_actual del cliente.
     /// Devuelve Ok si se pudo enviar correctamente, o un Error si falla.
     pub fn suscribirse_a_canal(&mut self, canal: &str) -> Result<(), Error> {
@@ -749,15 +815,6 @@ impl ClienteRedis {
                 self.tx_control = Some(tx);
                 self.hilo_escucha = Some(handle);
 
-                // Publicar mensaje JOIN para notificar a otros
-                let join_msg = format!("JOIN|{}", self.id);
-                let log_arc = Arc::clone(&self.log_consola);
-                if let Err(e) = self.publicar_mensaje(&log_arc, nombre, &join_msg) {
-                    if let Ok(mut log_guard) = self.log_consola.lock() {
-                        log_guard.push(format!("[ERROR] No se pudo publicar JOIN: {:?}", e));
-                    }
-                }
-
                 // Devolver el contenido recibido original
                 Ok(Some(Element::RedisString(contenido)))
             }
@@ -854,12 +911,6 @@ impl ClienteRedis {
         self.tx_control = Some(tx);
         self.hilo_escucha = Some(handle);
 
-        let join_msg = format!("JOIN|{}", self.id);
-        if let Err(e) = self.publicar_mensaje(&log_arc, nombre, &join_msg) {
-            if let Ok(mut log_guard) = self.log_consola.lock() {
-                log_guard.push(format!("[ERROR] No se pudo publicar JOIN: {:?}", e));
-            }
-        }
         if let Ok(mut log_guard) = self.log_consola.lock() {
             log_guard.push(format!(
                 "[INFO] Documento '{}' creado, suscrito y JOIN enviado",
