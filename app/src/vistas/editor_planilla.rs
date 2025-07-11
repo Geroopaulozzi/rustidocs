@@ -37,35 +37,39 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                         let esta_activa = state.celda_activa == Some((i, j));
 
                         if esta_activa {
-                            let mut editable = celda_original.clone();
-                            let mut response = None;
+                            // Inicializar el contenido si no está cargado aún
+                            if state.buffer_edicion_celda.is_none() {
+                                state.buffer_edicion_celda = Some(celda_original.clone());
+                            }
 
-                            egui::Frame::none()
-                                .stroke(egui::Stroke::new(1.0, Color32::LIGHT_GRAY))
-                                .show(ui, |ui| {
-                                    let r = ui.add_sized([60.0, 22.0], TextEdit::singleline(&mut editable));
-                                    r.request_focus();
-                                    response = Some(r);
-                                });
+                            let response = if let Some(editable) = state.buffer_edicion_celda.as_mut() {
+                                egui::Frame::none()
+                                    .stroke(egui::Stroke::new(1.0, Color32::LIGHT_GRAY))
+                                    .show(ui, |ui| {
+                                        ui.add_sized([60.0, 22.0], TextEdit::singleline(editable).id_source("celda_editable"))
+                                    })
+                                    .inner
+                            } else {
+                                continue;
+                            };
 
-                            if let Some(r) = response {
-                                if r.changed() {
-                                    let nuevo_valor = if editable.trim().starts_with('=') {
-                                        evaluar_formula(&editable, &buffer_inmutable)
+                            // Cuando se pierde el foco (focus_lost), se guarda
+                            if response.lost_focus() {
+                                if let Some(contenido_final) = state.buffer_edicion_celda.take() {
+                                    let nuevo_valor = if contenido_final.trim().starts_with('=') {
+                                        evaluar_formula(&contenido_final, &buffer_inmutable)
                                             .unwrap_or_else(|| "ERROR".to_string())
                                     } else {
-                                        editable.clone()
+                                        contenido_final.clone()
                                     };
 
                                     *celda_original = nuevo_valor.clone();
+                                    state.celda_activa = None;
                                     procesar_edicion(state, i, j, &nuevo_valor);
                                 }
-
-                                if !r.has_focus() {
-                                    state.celda_activa = None;
-                                }
                             }
-                        } else {
+                        }
+                        else {
                             let valor = celda_original.clone();
                             let mut texto = RichText::new(valor);
 
@@ -84,21 +88,45 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
 
                             if let Some(r) = response {
                                 if r.clicked() {
+                                    // Si había otra celda activa, guardar su contenido
+                                    if let Some((prev_i, prev_j)) = state.celda_activa {
+                                        if let Some(buffer) = state.buffer_edicion_celda.take() {
+                                            let nuevo_valor = if buffer.trim().starts_with('=') {
+                                                evaluar_formula(&buffer, &buffer_inmutable)
+                                                    .unwrap_or_else(|| "ERROR".to_string())
+                                            } else {
+                                                buffer
+                                            };
+
+                                            pendiente_de_guardado = Some((prev_i, prev_j, nuevo_valor.clone()));
+                                            procesar_edicion(state, prev_i, prev_j, &nuevo_valor);
+
+                                            procesar_edicion(state, prev_i, prev_j, &nuevo_valor);
+                                        }
+                                    }
+
+                                    // Activar nueva celda y precargar su valor editable
                                     state.celda_activa = Some((i, j));
+                                    state.buffer_edicion_celda = Some(celda_original.clone());
                                     ctx.request_repaint();
                                 }
                             }
+
                         }
                     }
 
                     ui.end_row();
                 }
             });
+            if let Some((i, j, nuevo)) = pendiente_de_guardado {
+                buffer_local[i][j] = nuevo;
+            }
 
             // ✅ Actualizar el buffer local en el estado
             state.buffer_planilla = buffer_local;
         });
-        
+
+
         ui.separator();
     });
 }
