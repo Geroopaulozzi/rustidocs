@@ -4,6 +4,7 @@ use common::element::Element;
 use eframe::egui::{self, Context, Grid, ScrollArea, TextEdit};
 use egui::{Color32, RichText};
 
+
 /// Muestra la vista del editor de planillas colaborativo.
 /// Sincroniza el contenido con el cliente Redis y publica ediciones.
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
@@ -29,125 +30,75 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         let mut pendiente_de_guardado: Option<(usize, usize, String)> = None;
 
         // ⬇ Planilla con Scroll horizontal y vertical
-        ScrollArea::both()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                Grid::new("planilla_grid").striped(true).show(ui, |ui| {
-                    ui.label(""); // esquina superior izquierda vacía
-                    if let Some(num_columnas) = buffer_local.first().map(|fila| fila.len()) {
-                        for j in 0..num_columnas {
-                            let letra = ((b'A' + (j % 26) as u8) as char).to_string();
-                            ui.label(RichText::new(letra).strong());
-                        }
-                        ui.end_row();
-                    }
+        ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+            Grid::new("planilla_grid").striped(true).show(ui, |ui| {
+                for (i, fila) in buffer_local.iter_mut().enumerate() {
+                    for (j, celda_original) in fila.iter_mut().enumerate() {
+                        let esta_activa = state.celda_activa == Some((i, j));
 
-                    for (i, fila) in buffer_local.iter_mut().enumerate() {
-                        ui.label(RichText::new((i + 1).to_string()).strong());
+                        if esta_activa {
+                            let mut editable = celda_original.clone();
+                            let mut response = None;
 
-                        for (j, celda_original) in fila.iter_mut().enumerate() {
-                            let esta_activa = state.celda_activa == Some((i, j));
+                            egui::Frame::none()
+                                .stroke(egui::Stroke::new(1.0, Color32::LIGHT_GRAY))
+                                .show(ui, |ui| {
+                                    let r = ui.add_sized([60.0, 22.0], TextEdit::singleline(&mut editable));
+                                    r.request_focus();
+                                    response = Some(r);
+                                });
 
-                            if esta_activa {
-                                if state.buffer_edicion_celda.is_none() {
-                                    state.buffer_edicion_celda = Some(celda_original.clone());
-                                }
-
-                                let response =
-                                    if let Some(editable) = state.buffer_edicion_celda.as_mut() {
-                                        egui::Frame::none()
-                                            .stroke(egui::Stroke::new(1.0, Color32::LIGHT_GRAY))
-                                            .show(ui, |ui| {
-                                                ui.add_sized(
-                                                    [60.0, 22.0],
-                                                    TextEdit::singleline(editable)
-                                                        .id_source("celda_editable"),
-                                                )
-                                            })
-                                            .inner
+                            if let Some(r) = response {
+                                if r.changed() {
+                                    let nuevo_valor = if editable.trim().starts_with('=') {
+                                        evaluar_formula(&editable, &buffer_inmutable)
+                                            .unwrap_or_else(|| "ERROR".to_string())
                                     } else {
-                                        continue;
+                                        editable.clone()
                                     };
 
-                                if response.lost_focus() {
-                                    if let Some(contenido_final) = state.buffer_edicion_celda.take()
-                                    {
-                                        let nuevo_valor = if contenido_final.trim().starts_with('=')
-                                        {
-                                            evaluar_formula(&contenido_final, &buffer_inmutable)
-                                                .unwrap_or_else(|| "ERROR".to_string())
-                                        } else {
-                                            contenido_final.clone()
-                                        };
-
-                                        *celda_original = nuevo_valor.clone();
-                                        state.celda_activa = None;
-                                        procesar_edicion(state, i, j, &nuevo_valor);
-                                    }
-                                }
-                            } else {
-                                let valor = celda_original.clone();
-                                let mut texto = RichText::new(valor);
-
-                                if state.celda_activa == Some((i, j)) {
-                                    texto = texto.background_color(Color32::DARK_GRAY);
+                                    *celda_original = nuevo_valor.clone();
+                                    procesar_edicion(state, i, j, &nuevo_valor);
                                 }
 
-                                let mut response = None;
+                                if !r.has_focus() {
+                                    state.celda_activa = None;
+                                }
+                            }
+                        } else {
+                            let valor = celda_original.clone();
+                            let mut texto = RichText::new(valor);
 
-                                egui::Frame::none()
-                                    .stroke(egui::Stroke::new(1.0, Color32::GRAY))
-                                    .show(ui, |ui| {
-                                        let r = ui.add_sized(
-                                            [60.0, 22.0],
-                                            egui::Button::new(texto).frame(false),
-                                        );
-                                        response = Some(r);
-                                    });
+                            if state.celda_activa == Some((i, j)) {
+                                texto = texto.background_color(Color32::DARK_GRAY);
+                            }
 
-                                if let Some(r) = response {
-                                    if r.clicked() {
-                                        if let Some((prev_i, prev_j)) = state.celda_activa {
-                                            if let Some(buffer) = state.buffer_edicion_celda.take()
-                                            {
-                                                let nuevo_valor = if buffer.trim().starts_with('=')
-                                                {
-                                                    evaluar_formula(&buffer, &buffer_inmutable)
-                                                        .unwrap_or_else(|| "ERROR".to_string())
-                                                } else {
-                                                    buffer
-                                                };
+                            let mut response = None;
 
-                                                pendiente_de_guardado =
-                                                    Some((prev_i, prev_j, nuevo_valor.clone()));
-                                                procesar_edicion(
-                                                    state,
-                                                    prev_i,
-                                                    prev_j,
-                                                    &nuevo_valor,
-                                                );
-                                            }
-                                        }
+                            egui::Frame::none()
+                                .stroke(egui::Stroke::new(1.0, Color32::GRAY))
+                                .show(ui, |ui| {
+                                    let r = ui.add_sized([60.0, 22.0], egui::Button::new(texto).frame(false));
+                                    response = Some(r);
+                                });
 
-                                        state.celda_activa = Some((i, j));
-                                        state.buffer_edicion_celda = Some(celda_original.clone());
-                                        ctx.request_repaint();
-                                    }
+                            if let Some(r) = response {
+                                if r.clicked() {
+                                    state.celda_activa = Some((i, j));
+                                    ctx.request_repaint();
                                 }
                             }
                         }
-
-                        ui.end_row();
                     }
-                });
 
-                if let Some((i, j, nuevo)) = pendiente_de_guardado {
-                    buffer_local[i][j] = nuevo;
+                    ui.end_row();
                 }
-
-                state.buffer_planilla = buffer_local;
             });
 
+            // ✅ Actualizar el buffer local en el estado
+            state.buffer_planilla = buffer_local;
+        });
+        
         ui.separator();
     });
 }
