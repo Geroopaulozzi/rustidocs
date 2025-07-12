@@ -145,8 +145,9 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                     buffer_local[i][j] = nuevo;
                 }
 
-                state.buffer_planilla = buffer_local;
-            });
+            // ✅ Actualizar el buffer local en el estado
+            state.buffer_planilla = buffer_local;
+        });
 
         ui.separator();
     });
