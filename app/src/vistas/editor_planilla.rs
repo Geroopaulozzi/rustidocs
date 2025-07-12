@@ -30,97 +30,117 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         let mut pendiente_de_guardado: Option<(usize, usize, String)> = None;
 
         // ⬇ Planilla con Scroll horizontal y vertical
-        ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-            Grid::new("planilla_grid").striped(true).show(ui, |ui| {
-                ui.label(""); // esquina superior izquierda vacía
-                if let Some(num_columnas) = buffer_local.get(0).map(|fila| fila.len()) {
-                    for j in 0..num_columnas {
-                        let letra = ((b'A' + (j % 26) as u8) as char).to_string(); 
-                        ui.label(RichText::new(letra).strong());
+        ScrollArea::both()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                Grid::new("planilla_grid").striped(true).show(ui, |ui| {
+                    ui.label(""); // esquina superior izquierda vacía
+                    if let Some(num_columnas) = buffer_local.first().map(|fila| fila.len()) {
+                        for j in 0..num_columnas {
+                            let letra = ((b'A' + (j % 26) as u8) as char).to_string();
+                            ui.label(RichText::new(letra).strong());
+                        }
+                        ui.end_row();
                     }
-                    ui.end_row();
-                }
 
-                for (i, fila) in buffer_local.iter_mut().enumerate() {
-                    ui.label(RichText::new((i + 1).to_string()).strong()); 
+                    for (i, fila) in buffer_local.iter_mut().enumerate() {
+                        ui.label(RichText::new((i + 1).to_string()).strong());
 
-                    for (j, celda_original) in fila.iter_mut().enumerate() {
-                        let esta_activa = state.celda_activa == Some((i, j));
+                        for (j, celda_original) in fila.iter_mut().enumerate() {
+                            let esta_activa = state.celda_activa == Some((i, j));
 
-                        if esta_activa {
-                            if state.buffer_edicion_celda.is_none() {
-                                state.buffer_edicion_celda = Some(celda_original.clone());
-                            }
+                            if esta_activa {
+                                if state.buffer_edicion_celda.is_none() {
+                                    state.buffer_edicion_celda = Some(celda_original.clone());
+                                }
 
-                            let response = if let Some(editable) = state.buffer_edicion_celda.as_mut() {
-                                egui::Frame::none()
-                                    .stroke(egui::Stroke::new(1.0, Color32::LIGHT_GRAY))
-                                    .show(ui, |ui| {
-                                        ui.add_sized([60.0, 22.0], TextEdit::singleline(editable).id_source("celda_editable"))
-                                    })
-                                    .inner
-                            } else {
-                                continue;
-                            };
-
-                            if response.lost_focus() {
-                                if let Some(contenido_final) = state.buffer_edicion_celda.take() {
-                                    let nuevo_valor = if contenido_final.trim().starts_with('=') {
-                                        evaluar_formula(&contenido_final, &buffer_inmutable)
-                                            .unwrap_or_else(|| "ERROR".to_string())
+                                let response =
+                                    if let Some(editable) = state.buffer_edicion_celda.as_mut() {
+                                        egui::Frame::none()
+                                            .stroke(egui::Stroke::new(1.0, Color32::LIGHT_GRAY))
+                                            .show(ui, |ui| {
+                                                ui.add_sized(
+                                                    [60.0, 22.0],
+                                                    TextEdit::singleline(editable)
+                                                        .id_source("celda_editable"),
+                                                )
+                                            })
+                                            .inner
                                     } else {
-                                        contenido_final.clone()
+                                        continue;
                                     };
 
-                                    *celda_original = nuevo_valor.clone();
-                                    state.celda_activa = None;
-                                    procesar_edicion(state, i, j, &nuevo_valor);
-                                }
-                            }
-                        } else {
-                            let valor = celda_original.clone();
-                            let mut texto = RichText::new(valor);
+                                if response.lost_focus() {
+                                    if let Some(contenido_final) = state.buffer_edicion_celda.take()
+                                    {
+                                        let nuevo_valor = if contenido_final.trim().starts_with('=')
+                                        {
+                                            evaluar_formula(&contenido_final, &buffer_inmutable)
+                                                .unwrap_or_else(|| "ERROR".to_string())
+                                        } else {
+                                            contenido_final.clone()
+                                        };
 
-                            if state.celda_activa == Some((i, j)) {
-                                texto = texto.background_color(Color32::DARK_GRAY);
-                            }
-
-                            let mut response = None;
-
-                            egui::Frame::none()
-                                .stroke(egui::Stroke::new(1.0, Color32::GRAY))
-                                .show(ui, |ui| {
-                                    let r = ui.add_sized([60.0, 22.0], egui::Button::new(texto).frame(false));
-                                    response = Some(r);
-                                });
-
-                            if let Some(r) = response {
-                                if r.clicked() {
-                                    if let Some((prev_i, prev_j)) = state.celda_activa {
-                                        if let Some(buffer) = state.buffer_edicion_celda.take() {
-                                            let nuevo_valor = if buffer.trim().starts_with('=') {
-                                                evaluar_formula(&buffer, &buffer_inmutable)
-                                                    .unwrap_or_else(|| "ERROR".to_string())
-                                            } else {
-                                                buffer
-                                            };
-
-                                            pendiente_de_guardado = Some((prev_i, prev_j, nuevo_valor.clone()));
-                                            procesar_edicion(state, prev_i, prev_j, &nuevo_valor);
-                                        }
+                                        *celda_original = nuevo_valor.clone();
+                                        state.celda_activa = None;
+                                        procesar_edicion(state, i, j, &nuevo_valor);
                                     }
+                                }
+                            } else {
+                                let valor = celda_original.clone();
+                                let mut texto = RichText::new(valor);
 
-                                    state.celda_activa = Some((i, j));
-                                    state.buffer_edicion_celda = Some(celda_original.clone());
-                                    ctx.request_repaint();
+                                if state.celda_activa == Some((i, j)) {
+                                    texto = texto.background_color(Color32::DARK_GRAY);
+                                }
+
+                                let mut response = None;
+
+                                egui::Frame::none()
+                                    .stroke(egui::Stroke::new(1.0, Color32::GRAY))
+                                    .show(ui, |ui| {
+                                        let r = ui.add_sized(
+                                            [60.0, 22.0],
+                                            egui::Button::new(texto).frame(false),
+                                        );
+                                        response = Some(r);
+                                    });
+
+                                if let Some(r) = response {
+                                    if r.clicked() {
+                                        if let Some((prev_i, prev_j)) = state.celda_activa {
+                                            if let Some(buffer) = state.buffer_edicion_celda.take()
+                                            {
+                                                let nuevo_valor = if buffer.trim().starts_with('=')
+                                                {
+                                                    evaluar_formula(&buffer, &buffer_inmutable)
+                                                        .unwrap_or_else(|| "ERROR".to_string())
+                                                } else {
+                                                    buffer
+                                                };
+
+                                                pendiente_de_guardado =
+                                                    Some((prev_i, prev_j, nuevo_valor.clone()));
+                                                procesar_edicion(
+                                                    state,
+                                                    prev_i,
+                                                    prev_j,
+                                                    &nuevo_valor,
+                                                );
+                                            }
+                                        }
+
+                                        state.celda_activa = Some((i, j));
+                                        state.buffer_edicion_celda = Some(celda_original.clone());
+                                        ctx.request_repaint();
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    ui.end_row();
-                }
-            });
+                        ui.end_row();
+                    }
+                });
 
                 if let Some((i, j, nuevo)) = pendiente_de_guardado {
                     buffer_local[i][j] = nuevo;
