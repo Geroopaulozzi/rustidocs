@@ -63,7 +63,6 @@ pub struct AppState {
     pub buffer_planilla: Vec<Vec<String>>,
     pub celda_activa: Option<(usize, usize)>,
     pub buffer_edicion_celda: Option<String>,
-
 }
 
 impl Default for AppState {
