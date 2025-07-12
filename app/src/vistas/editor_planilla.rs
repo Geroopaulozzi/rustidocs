@@ -32,12 +32,22 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         // ⬇ Planilla con Scroll horizontal y vertical
         ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
             Grid::new("planilla_grid").striped(true).show(ui, |ui| {
+                ui.label(""); // esquina superior izquierda vacía
+                if let Some(num_columnas) = buffer_local.get(0).map(|fila| fila.len()) {
+                    for j in 0..num_columnas {
+                        let letra = ((b'A' + (j % 26) as u8) as char).to_string(); 
+                        ui.label(RichText::new(letra).strong());
+                    }
+                    ui.end_row();
+                }
+
                 for (i, fila) in buffer_local.iter_mut().enumerate() {
+                    ui.label(RichText::new((i + 1).to_string()).strong()); 
+
                     for (j, celda_original) in fila.iter_mut().enumerate() {
                         let esta_activa = state.celda_activa == Some((i, j));
 
                         if esta_activa {
-                            // Inicializar el contenido si no está cargado aún
                             if state.buffer_edicion_celda.is_none() {
                                 state.buffer_edicion_celda = Some(celda_original.clone());
                             }
@@ -53,7 +63,6 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                                 continue;
                             };
 
-                            // Cuando se pierde el foco (focus_lost), se guarda
                             if response.lost_focus() {
                                 if let Some(contenido_final) = state.buffer_edicion_celda.take() {
                                     let nuevo_valor = if contenido_final.trim().starts_with('=') {
@@ -68,8 +77,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                                     procesar_edicion(state, i, j, &nuevo_valor);
                                 }
                             }
-                        }
-                        else {
+                        } else {
                             let valor = celda_original.clone();
                             let mut texto = RichText::new(valor);
 
@@ -88,7 +96,6 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
 
                             if let Some(r) = response {
                                 if r.clicked() {
-                                    // Si había otra celda activa, guardar su contenido
                                     if let Some((prev_i, prev_j)) = state.celda_activa {
                                         if let Some(buffer) = state.buffer_edicion_celda.take() {
                                             let nuevo_valor = if buffer.trim().starts_with('=') {
@@ -100,29 +107,25 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
 
                                             pendiente_de_guardado = Some((prev_i, prev_j, nuevo_valor.clone()));
                                             procesar_edicion(state, prev_i, prev_j, &nuevo_valor);
-
-                                            procesar_edicion(state, prev_i, prev_j, &nuevo_valor);
                                         }
                                     }
 
-                                    // Activar nueva celda y precargar su valor editable
                                     state.celda_activa = Some((i, j));
                                     state.buffer_edicion_celda = Some(celda_original.clone());
                                     ctx.request_repaint();
                                 }
                             }
-
                         }
                     }
 
                     ui.end_row();
                 }
             });
+
             if let Some((i, j, nuevo)) = pendiente_de_guardado {
                 buffer_local[i][j] = nuevo;
             }
 
-            // ✅ Actualizar el buffer local en el estado
             state.buffer_planilla = buffer_local;
         });
 
