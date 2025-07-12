@@ -2,6 +2,7 @@ use crate::components::calculadora::evaluar_formula;
 use crate::state::AppState;
 use common::element::Element;
 use eframe::egui::{self, Context, Grid, ScrollArea, TextEdit};
+use egui::{Color32, RichText};
 
 /// Muestra la vista del editor de planillas colaborativo.
 /// Sincroniza el contenido con el cliente Redis y publica ediciones.
@@ -22,45 +23,130 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         ui.label("Contenido de la planilla:");
 
         let mut buffer_local = state.buffer_planilla.clone();
-
         let buffer_inmutable = buffer_local.clone();
 
         ui.separator();
+        let mut pendiente_de_guardado: Option<(usize, usize, String)> = None;
 
-        // ⬇ Planilla con Scroll, solo para el contenido editable
-        ScrollArea::vertical().show(ui, |ui| {
-            ScrollArea::horizontal().show(ui, |ui| {
+        // ⬇ Planilla con Scroll horizontal y vertical
+        ScrollArea::both()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
                 Grid::new("planilla_grid").striped(true).show(ui, |ui| {
+                    ui.label(""); // esquina superior izquierda vacía
+                    if let Some(num_columnas) = buffer_local.first().map(|fila| fila.len()) {
+                        for j in 0..num_columnas {
+                            let letra = ((b'A' + (j % 26) as u8) as char).to_string();
+                            ui.label(RichText::new(letra).strong());
+                        }
+                        ui.end_row();
+                    }
+
                     for (i, fila) in buffer_local.iter_mut().enumerate() {
+                        ui.label(RichText::new((i + 1).to_string()).strong());
+
                         for (j, celda_original) in fila.iter_mut().enumerate() {
-                            let resultado = if celda_original.trim().starts_with('=') {
-                                evaluar_formula(celda_original, &buffer_inmutable)
-                                    .unwrap_or_else(|| "ERROR".to_string())
+                            let esta_activa = state.celda_activa == Some((i, j));
+
+                            if esta_activa {
+                                if state.buffer_edicion_celda.is_none() {
+                                    state.buffer_edicion_celda = Some(celda_original.clone());
+                                }
+
+                                let response =
+                                    if let Some(editable) = state.buffer_edicion_celda.as_mut() {
+                                        egui::Frame::none()
+                                            .stroke(egui::Stroke::new(1.0, Color32::LIGHT_GRAY))
+                                            .show(ui, |ui| {
+                                                ui.add_sized(
+                                                    [60.0, 22.0],
+                                                    TextEdit::singleline(editable)
+                                                        .id_source("celda_editable"),
+                                                )
+                                            })
+                                            .inner
+                                    } else {
+                                        continue;
+                                    };
+
+                                if response.lost_focus() {
+                                    if let Some(contenido_final) = state.buffer_edicion_celda.take()
+                                    {
+                                        let nuevo_valor = if contenido_final.trim().starts_with('=')
+                                        {
+                                            evaluar_formula(&contenido_final, &buffer_inmutable)
+                                                .unwrap_or_else(|| "ERROR".to_string())
+                                        } else {
+                                            contenido_final.clone()
+                                        };
+
+                                        *celda_original = nuevo_valor.clone();
+                                        state.celda_activa = None;
+                                        procesar_edicion(state, i, j, &nuevo_valor);
+                                    }
+                                }
                             } else {
-                                celda_original.clone()
-                            };
+                                let valor = celda_original.clone();
+                                let mut texto = RichText::new(valor);
 
-                            let mut editable = celda_original.clone();
+                                if state.celda_activa == Some((i, j)) {
+                                    texto = texto.background_color(Color32::DARK_GRAY);
+                                }
 
-                            let response =
-                                ui.add(TextEdit::singleline(&mut editable).desired_width(60.0));
+                                let mut response = None;
 
-                            if response.changed() {
-                                *celda_original = editable.clone();
-                                procesar_edicion(state, i, j, &editable);
-                            } else {
-                                ui.label(resultado);
+                                egui::Frame::none()
+                                    .stroke(egui::Stroke::new(1.0, Color32::GRAY))
+                                    .show(ui, |ui| {
+                                        let r = ui.add_sized(
+                                            [60.0, 22.0],
+                                            egui::Button::new(texto).frame(false),
+                                        );
+                                        response = Some(r);
+                                    });
+
+                                if let Some(r) = response {
+                                    if r.clicked() {
+                                        if let Some((prev_i, prev_j)) = state.celda_activa {
+                                            if let Some(buffer) = state.buffer_edicion_celda.take()
+                                            {
+                                                let nuevo_valor = if buffer.trim().starts_with('=')
+                                                {
+                                                    evaluar_formula(&buffer, &buffer_inmutable)
+                                                        .unwrap_or_else(|| "ERROR".to_string())
+                                                } else {
+                                                    buffer
+                                                };
+
+                                                pendiente_de_guardado =
+                                                    Some((prev_i, prev_j, nuevo_valor.clone()));
+                                                procesar_edicion(
+                                                    state,
+                                                    prev_i,
+                                                    prev_j,
+                                                    &nuevo_valor,
+                                                );
+                                            }
+                                        }
+
+                                        state.celda_activa = Some((i, j));
+                                        state.buffer_edicion_celda = Some(celda_original.clone());
+                                        ctx.request_repaint();
+                                    }
+                                }
                             }
                         }
 
                         ui.end_row();
                     }
                 });
-            });
-        });
 
-        // ✅ Actualizar buffer local en el estado
-        state.buffer_planilla = buffer_local;
+                if let Some((i, j, nuevo)) = pendiente_de_guardado {
+                    buffer_local[i][j] = nuevo;
+                }
+
+                state.buffer_planilla = buffer_local;
+            });
 
         ui.separator();
     });

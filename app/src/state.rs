@@ -57,6 +57,8 @@ pub struct AppState {
     pub documento_activo: bool,
     pub tipo_documento_creacion: TipoDocumento,
     pub buffer_planilla: Vec<Vec<String>>,
+    pub celda_activa: Option<(usize, usize)>,
+    pub buffer_edicion_celda: Option<String>,
 }
 
 impl Default for AppState {
@@ -79,6 +81,8 @@ impl Default for AppState {
             documento_activo: false,
             tipo_documento_creacion: TipoDocumento::Texto,
             buffer_planilla: vec![vec![String::new(); 10]; 10],
+            celda_activa: None,
+            buffer_edicion_celda: None,
         }
     }
 }
