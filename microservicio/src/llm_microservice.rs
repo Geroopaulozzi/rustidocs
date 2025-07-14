@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
@@ -9,13 +10,15 @@ use common::conexion_nodo::ConexionNodo;
 use common::element::Element;
 use common::errors::Error;
 use common::nodo_utils::cargar_nodos_master;
-use common::parser::parse_element;
+use common::parser::{extraer_canal_y_mensaje_pubsub, parse_element};
 use common::serializer::serialize_element;
 
 struct llm_microservice{
     user: String,
     password: String,
     api_key: String,
+    pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,
+    client: Client,
     threadpool: ThreadPool,
 }
 
@@ -23,15 +26,20 @@ impl llm_microservice {
     pub fn new(api_key: String, threads: Option<usize>) -> llm_microservice {
         let user = "camel_case".to_string();
         let password = "camel_case".to_string();
+        let nodos = HashMap::new();
+        let client = Client::new();
         let threadpool = ThreadPool::new(threads.unwrap_or(10));
         llm_microservice{
             user,
             password,
             api_key: api_key,
+            nodos,
+            client,
             threadpool
         }
+        
     }
-    
+
 
     pub fn send_request(&self, request: String, original_text: String) -> Result<String, Box<dyn std::error::Error>> {
         let client = Client::new();
@@ -56,13 +64,13 @@ impl llm_microservice {
             .headers(headers)
             .json(&body)
             .send()?;
-        
 
-        let v: Value = response.json()?;  
+
+        let v: Value = response.json()?;
         let answer = v["candidates"][0]["content"]["parts"][0]["text"]
-            .as_str()                 
+            .as_str()
             .ok_or("formato inesperado de la respuesta")?
-            .to_owned();              
+            .to_owned();
 
         Ok(answer)
     }
@@ -72,7 +80,7 @@ impl llm_microservice {
         let nodos = cargar_nodos_master();
 
         if nodos.is_empty() {
-            eprintln!("[Microservicio] No se encontraron nodos master en la configuración");
+            eprintln!("[LLM] No se encontraron nodos master en la configuración");
             return Err(Error::ConnectionLost);
         }
 
@@ -81,20 +89,17 @@ impl llm_microservice {
             match self.conectar_y_autenticar_nodo(&direccion) {
                 Ok(nodo) => {
                     self.nodos.insert(direccion.clone(), nodo.clone());
-                    self.lanzar_hilo_escucha_pubsub(nodo.clone(), direccion.clone());
+                    self.subscribe_to_llm_channel()?;
                 }
                 Err(e) => {
                     eprintln!(
-                        "[Microservicio] Error conectando nodo '{}': {:?}",
+                        "[LLM] Error conectando nodo '{}': {:?}",
                         direccion, e
                     );
-                    // Podrías decidir si abortar el inicio o seguir con los demás nodos.
                 }
             }
         }
-
-        // 3) Lanzar hilo global de persistencia periódica.
-        self.lanzar_hilo_persistencia();
+        
 
         Ok(())
     }
@@ -150,51 +155,82 @@ impl llm_microservice {
         parse_element(&mut datos).ok()?
     }
 
-    fn lanzar_hilo_escucha_ai(&self, nodo: Arc<Mutex<ConexionNodo>>) {
+    fn split_arguments(payload: &str) -> Option<(&str, &str, &str)> {
+        let mut iterator = payload.split('|');
+        Some((iterator.next()?, iterator.next()?, iterator.next()?))
+    }
+
+    fn subscribe_to_llm_channel(&self) -> Result<(), Error> {
+        for nodo_arc in self.nodos.values() {
+            let mut nodo = nodo_arc.lock().map_err(|_| Error::LockPoisoned)?;
+            if let Some(stream) = nodo.stream_pubsub.as_mut() {
+                let cmd = Element::List(vec![
+                    Element::RedisString("SUBSCRIBE".into()),
+                    Element::RedisString("LLM".into()),
+                ]);
+                Self::enviar_elemento_estatico(stream, &cmd);
+                self.throw_llm_thread(Arc::clone(nodo_arc));
+            }
+        }
+        Ok(())
+    }
+
+    fn throw_llm_thread(&self, nodo: Arc<Mutex<ConexionNodo>>) {
         std::thread::spawn(move || {
-            let mut nodo_guard = nodo.lock().unwrap();
-            let stream = nodo_guard.stream_pubsub.as_mut().unwrap();
+            let mut guard = match nodo.lock() {
+                Ok(g) => g,
+                Err(_) => {
+                    eprintln!("[LLM] {}", Error::LockPoisoned);
+                    return;
+                }
+            };
+            let stream = match guard.stream_pubsub.as_mut() {
+                Some(s) => s,
+                None => {
+                    eprintln!("[LLM] stream_pubsub: {}", Error::LockPoisoned);
+                    return;
+                }
+            };
 
-            // Suscribirse al canal "canal_ai"
-            let comando = Element::List(vec![
-                Element::RedisString("SUBSCRIBE".into()),
-                Element::RedisString("LLM".into()),
-            ]);
-            llm_microservice::enviar_elemento_estatico(stream, &comando);
-
-            let mut buf = Vec::new();
+            let mut buf = Vec::<u8>::new();
             loop {
-                let mut temp_buf = [0u8; 1024];
-                match stream.read(&mut temp_buf) {
-                    Ok(n) if n > 0 => {
-                        buf.extend_from_slice(&temp_buf[..n]);
+                let mut tmp = [0u8; 1024];
+                match stream.read(&mut tmp) {
+                    Ok(0) => {
+                        eprintln!("[LLM] Conexión cerrada en listener");
+                        break;
+                    }
+                    Ok(n) => {
+                        buf.extend_from_slice(&tmp[..n]);
                         if let Ok(Some(msg)) = parse_element(&mut buf) {
                             if let Some((_canal, payload)) = extraer_canal_y_mensaje_pubsub(&msg) {
-                                // Separar por '|'
-                                let partes: Vec<&str> = payload.split('|').collect();
-                                if partes.len() == 3 {
-                                    let canal_origen = partes[0].trim();
-                                    let prompt = partes[1].trim();
-                                    let texto_original = partes[2].trim();
-                                    // Aquí llamas a la función de IA:
-                                    let resultado = self.send_request(prompt, texto_original).unwrap();
-                                    // Envías el resultado al canal_origen
-                                    Microservicio::publicar_mensaje(stream, canal_origen, &resultado);
-                                } else {
-                                    eprintln!("Formato incorrecto: {}", payload);
+                                if let Some((dest, prompt, original)) = Self::split_arguments(&payload) {
+                                    let destination = dest.to_owned();
+                                    let prompt = prompt.to_owned();
+                                    let original = original.to_owned();
+                                    let nodo_clon = Arc::clone(&nodo);
+
+                                    
+                                    self.threadpool.execute(move || {
+                                        match self.send_request(prompt.to_string(), original.to_string()) {
+                                            Ok(response) => Self::publicar(&nodo_clon, &destination, &response),
+                                            Err(error) => eprintln!("[LLM] Error proveedor IA: {}", error),
+                                        }
+                                    });
                                 }
                             }
                         }
                     }
-                    Ok(_) => break,
                     Err(e) => {
-                        eprintln!("Error leyendo del stream: {}", e);
+                        eprintln!("[LLM] Error de lectura en listener: {}", e);
                         break;
                     }
                 }
             }
         });
     }
+
+    
 }
 
 
@@ -204,14 +240,14 @@ mod tests {
     use super::*;
     #[test]
     fn test_request() {
-        
+
         let llm_microservice = llm_microservice::new("set_key_here".to_string(), None);
-        
+
         let response = llm_microservice.send_request("responde al texto original brevemente".to_string(),"hola".to_string()).unwrap();
-        
+
         println!("{}", response);
         assert_ne!(response.len(), 0);
     }
 
-    
+
 }
