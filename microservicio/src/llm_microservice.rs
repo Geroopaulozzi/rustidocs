@@ -2,13 +2,16 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 use reqwest::blocking::Client;
 use reqwest::header::{HeaderMap, HeaderValue};
 use common::threadpool::ThreadPool;
 use serde_json::{json,Value};
 use common::conexion_nodo::ConexionNodo;
+use common::documento::{Documento, TipoDocumento};
 use common::element::Element;
 use common::errors::Error;
+use common::mensaje::MensajeRecibido;
 use common::nodo_utils::cargar_nodos_master;
 use common::parser::{extraer_canal_y_mensaje_pubsub, parse_element};
 use common::serializer::serialize_element;
@@ -38,6 +41,14 @@ impl llm_microservice {
             threadpool
         }
         
+    }
+
+    fn generar_id() -> String {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        format!("cliente-{}", nanos)
     }
 
 
@@ -174,6 +185,219 @@ impl llm_microservice {
         }
         Ok(())
     }
+    
+    fn get_state(&self, channel: String) -> (Result<String, Error>, Option<&mut TcpStream>) {
+        for node_address in self.nodos.keys() {
+            if let Ok(mut node) = ConexionNodo::nuevo(node_address){
+                
+                // Handshake en stream de pubsub
+                if let Some(stream) = node.stream_pubsub.as_mut() {
+                    self.realizar_handshake(stream)?;
+                    let cmd = Element::List(vec![
+                        Element::RedisString("SUBSCRIBE".into()),
+                        Element::RedisString(channel.clone()),
+                    ]);
+                    Self::enviar_elemento_estatico(stream, &cmd);
+
+
+                    let cmd_join = Element::List(vec![
+                        Element::RedisString("PUBLISH".into()),
+                        Element::RedisString(channel.clone()),
+                        Element::RedisString(format!("JOIN|{}", self.user)),
+                    ]);
+                    
+                    Self::enviar_elemento_estatico(stream, &cmd_join);
+                    let mut buf = Vec::new();
+                    loop {
+                        // 🔄 Leer mensajes del stream (bloqueante)
+                        let mut temp_buf = [0u8; 1024];
+                        match stream.read(&mut temp_buf) {
+                            Ok(0) => {
+                                eprintln!("[INFO] Conexión cerrada en ");
+                                break;
+                            }
+                            Ok(n) => {
+                                buf.extend_from_slice(&temp_buf[..n]);
+                                match parse_element(&mut buf) {
+                                    Ok(Some(msg)) => {
+                                        
+
+                                        if let Some(content) = Self::procesar_mensaje_pubsub(
+                                             &msg
+                                        ){
+                                            return (Ok(content),Some(stream));
+                                        }
+                                    }
+                                    Ok(None) => { /* mensaje incompleto, seguir leyendo */ }
+                                    Err(e) => {
+                                        eprintln!(
+                                            "[ERROR] Error parseando mensaje {}",
+                                            e
+                                        );
+                                        break;
+                                    }
+                                }
+                            }
+                            Err(e) => {
+                                eprintln!("[ERROR] Error leyendo del stream {}", e);
+                                break;
+                            }
+                        }
+                    }
+                    
+                } else {
+                    return (Err(Error::ConnectionLost),None);
+                }
+                
+            }
+        }
+        (Err(Error::ConnectionLost), None)
+        
+        
+    }
+
+    pub fn publicar_mensaje_estatico(
+        nodo: &mut ConexionNodo,
+        canal: &str,
+        mensaje: &str,
+    ) -> Result<(), Error> {
+        let comando = Element::List(vec![
+            Element::RedisString("PUBLISH".into()),
+            Element::RedisString(canal.into()),
+            Element::RedisString(mensaje.into()),
+        ]);
+
+        // Enviar el comando usando el nodo proporcionado
+        let respuesta = {
+            
+
+            let stream = nodo
+                .stream_comandos
+                .as_mut()
+                .ok_or(Error::ConnectionLost)?;
+
+            let data = serialize_element(&comando);
+            stream
+                .write_all(data.as_bytes())
+                .map_err(|_| Error::ConnectionLost)?;
+
+            let mut buffer = [0u8; 1024];
+            let n = stream
+                .read(&mut buffer)
+                .map_err(|_| Error::ConnectionLost)?;
+            let mut datos = buffer[..n].to_vec();
+
+            parse_element(&mut datos).map_err(|_| Error::ConnectionLost)?
+        };
+
+        
+
+        Ok(())
+    }
+    
+
+    pub fn procesar_mensaje_pubsub(
+        mensaje: &Element,
+    ) -> Option<String> {
+        // Desempaquetar listas anidadas: [ [ "unsubscribe", canal, count ] ] → [ "unsubscribe", canal, count ]
+        let mensaje = match mensaje {
+            Element::List(elems) if elems.len() == 1 => {
+                if let Element::List(inner) = &elems[0] {
+                    Element::List(inner.clone())
+                } else {
+                    mensaje.clone()
+                }
+            }
+            _ => mensaje.clone(),
+        };
+
+        if let Element::List(elems) = &mensaje {
+            if let Some(Element::RedisString(tipo)) = elems.first() {
+                match tipo.as_str() {
+                    "message" => {
+                        if let Some((canal, payload)) = extraer_canal_y_mensaje_pubsub(&mensaje) {
+                            return Self::interpretar_mensaje(
+                                &canal, &payload
+                            );
+                        } else {
+                            eprintln!(
+                                "[WARN] ❗ No se pudo parsear mensaje: {:?}",
+                                mensaje
+                            );
+                        }
+                        return None;
+                    }
+                    _ => {
+                        eprintln!(
+                            "[WARN] ❗ Tipo de mensaje PubSub desconocido: {:?}",
+                           mensaje
+                        );
+                        return None;
+                    }
+                }
+            }
+        }
+
+        eprintln!(
+            "[WARN] ❗ Mensaje PubSub con formato inesperado: {:?}",
+             mensaje
+        );
+        None
+    }
+
+    pub fn interpretar_mensaje(
+        mensaje: &str,
+        direccion: &str,
+    ) -> Option<String> {
+        if let Some(msg) = MensajeRecibido::parsear(mensaje, "TODO_ID") {
+            match msg {
+                
+                MensajeRecibido::State {
+                    contenido,
+                    usuarios,
+                    tipo_documento,
+                } => {
+                    match tipo_documento{
+                        TipoDocumento::Texto => {
+                            Some(contenido)
+                        },
+                        TipoDocumento::Planilla =>{
+                            eprintln!(
+                                "[DEBUG] Se envio una planilla en '{}': '{}'",
+                                direccion, mensaje
+                            );
+                            None  
+                        } 
+                    }},
+                
+                _ => None
+            }
+        } else {
+            eprintln!(
+                "[DEBUG] Mensaje no reconocido o ignorado en '{}': '{}'",
+                direccion, mensaje
+            );
+            None
+        }
+    }
+    
+    fn publish(&self, stream: &mut TcpStream,channel: String, coordinates: String, content: String){
+        let cmd = Element::List(vec![
+            Element::RedisString("PUBLISH".into()),
+            Element::RedisString(channel.clone()),
+            Element::RedisString(format!("EDIT|{}|{}|{}", coordinates,content,self.user)),
+        ]);
+
+        let data = serialize_element(&cmd);
+        match stream
+            .write_all(data.as_bytes())
+            .map_err(|_| Error::ConnectionLost){
+            Ok(_) => (),
+            Err(_) => eprintln!("[WARN] could not send publish"),
+        }
+
+
+    }
 
     fn throw_llm_thread(&self, nodo: Arc<Mutex<ConexionNodo>>) {
         std::thread::spawn(move || {
@@ -207,15 +431,25 @@ impl llm_microservice {
                                 if let Some((dest, prompt, original)) = Self::split_arguments(&payload) {
                                     let destination = dest.to_owned();
                                     let prompt = prompt.to_owned();
-                                    let original = original.to_owned();
+                                    let coordinates = original.to_owned();
                                     let nodo_clon = Arc::clone(&nodo);
 
                                     
                                     self.threadpool.execute(move || {
-                                        match self.send_request(prompt.to_string(), original.to_string()) {
-                                            Ok(response) => Self::publicar(&nodo_clon, &destination, &response),
-                                            Err(error) => eprintln!("[LLM] Error proveedor IA: {}", error),
+                                        match llm_microservice::get_state(self, destination.clone()){
+                                            (Ok(state), Some(stream)) => {
+                                                match self.send_request(prompt.to_string(), state) {
+                                                    Ok(response) => Self::publish(self, stream,destination,coordinates, response),
+                                                    Err(error) => eprintln!("[LLM] Error proveedor IA: {}", error),
+                                                }    
+                                            },
+                                            (Err(e),_) => eprintln!("[LLM] Error reconocido: {}", e),
+                                            (Ok(_), None) => todo!(),
+                                            
+                                            
                                         }
+                                        
+                                        
                                     });
                                 }
                             }
