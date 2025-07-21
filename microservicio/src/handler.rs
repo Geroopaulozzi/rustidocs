@@ -345,6 +345,7 @@ impl Microservicio {
         }
     }
 
+
     fn manejar_nuevo(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
         nodos: &HashMap<String, Arc<Mutex<ConexionNodo>>>,

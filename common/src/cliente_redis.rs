@@ -158,6 +158,7 @@ impl ClienteRedis {
                     }
                 }
             };
+
             let mut pubsub = match pubsub {
                 Some(s) => s,
                 None => {
@@ -179,6 +180,7 @@ impl ClienteRedis {
             }
 
             let mut buf = Vec::new();
+
             loop {
                 // Check de señal de control
                 match rx_control.try_recv() {
@@ -246,6 +248,7 @@ impl ClienteRedis {
             println!("[INFO] Hilo de escucha global finalizado para '{canal}'");
         })
     }
+
 
     pub fn escribir_subscribe(stream: &mut TcpStream, canal: &str) -> std::io::Result<()> {
         let comando = Element::List(vec![
@@ -945,6 +948,7 @@ impl ClienteRedis {
             .map_err(|_| "Timeout esperando respuesta del microservicio".to_string())
     }
 
+
     pub fn actualizar_contenido_parcial(
         &mut self,
         inicio: usize,
@@ -1137,6 +1141,7 @@ impl ClienteRedis {
             }
         }
     }
+
 
     fn manejar_leave(
         log: &Arc<Mutex<Vec<String>>>,
