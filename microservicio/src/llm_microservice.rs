@@ -8,7 +8,7 @@ use reqwest::header::{HeaderMap, HeaderValue};
 use common::threadpool::ThreadPool;
 use serde_json::{json,Value};
 use common::conexion_nodo::ConexionNodo;
-use common::documento::{Documento, TipoDocumento};
+use common::documento::{TipoDocumento};
 use common::element::Element;
 use common::errors::Error;
 use common::mensaje::MensajeRecibido;
@@ -16,7 +16,7 @@ use common::nodo_utils::cargar_nodos_master;
 use common::parser::{extraer_canal_y_mensaje_pubsub, parse_element};
 use common::serializer::serialize_element;
 
-struct llm_microservice{
+struct LlmMicroservice {
     user: String,
     password: String,
     api_key: String,
@@ -25,17 +25,17 @@ struct llm_microservice{
     threadpool: ThreadPool,
 }
 
-impl llm_microservice {
-    pub fn new(api_key: String, threads: Option<usize>) -> llm_microservice {
+impl LlmMicroservice {
+    pub fn new(api_key: String, threads: Option<usize>) -> LlmMicroservice {
         let user = "camel_case".to_string();
         let password = "camel_case".to_string();
         let nodos = HashMap::new();
         let client = Client::new();
         let threadpool = ThreadPool::new(threads.unwrap_or(10));
-        llm_microservice{
+        LlmMicroservice {
             user,
             password,
-            api_key: api_key,
+            api_key,
             nodos,
             client,
             threadpool
@@ -52,7 +52,7 @@ impl llm_microservice {
     }
 
 
-    pub fn send_request(&self, request: String, original_text: String) -> Result<String, Box<dyn std::error::Error>> {
+    pub fn send_request(request: String, original_text: String, api_key: String) -> Result<String, Box<dyn std::error::Error>> {
         let client = Client::new();
         let url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
 
@@ -67,7 +67,7 @@ impl llm_microservice {
     });
 
         let mut headers = HeaderMap::new();
-        headers.insert("x-goog-api-key", HeaderValue::from_str(&self.api_key)?);
+        headers.insert("x-goog-api-key", HeaderValue::from_str(api_key.as_str())?);
         headers.insert("Content_Type", HeaderValue::from_static("application/json"));
 
         let response = client
@@ -114,33 +114,9 @@ impl llm_microservice {
 
         Ok(())
     }
-
-    fn conectar_y_autenticar_nodo(
-        &self,
-        direccion: &str,
-    ) -> Result<Arc<Mutex<ConexionNodo>>, Error> {
-        let mut nodo = ConexionNodo::nuevo(direccion)?;
-
-        // Handshake en stream de comandos
-        if let Some(stream) = nodo.stream_comandos.as_mut() {
-            self.realizar_handshake(stream)?;
-        } else {
-            return Err(Error::ConnectionLost);
-        }
-
-        // Handshake en stream de pubsub
-        if let Some(stream) = nodo.stream_pubsub.as_mut() {
-            self.realizar_handshake(stream)?;
-        } else {
-            return Err(Error::ConnectionLost);
-        }
-
-        Ok(Arc::new(Mutex::new(nodo)))
-    }
-
-    fn realizar_handshake(&self, stream: &mut TcpStream) -> Result<(), Error> {
+    fn realizar_handshake(stream: &mut TcpStream, user: String, password: String) -> Result<(), Error> {
         let handshake_message =
-            Element::RedisString(format!("HELLO AUTH {} {}", self.user, self.password));
+            Element::RedisString(format!("HELLO AUTH {} {}", user, password));
         match Self::enviar_elemento_estatico(stream, &handshake_message) {
             Some(Element::ErrorType(msg)) => {
                 eprintln!("[Microservicio] Error en handshake: {}", msg);
@@ -153,6 +129,31 @@ impl llm_microservice {
             }
         }
     }
+
+    fn conectar_y_autenticar_nodo(
+        &self,
+        direccion: &str,
+    ) -> Result<Arc<Mutex<ConexionNodo>>, Error> {
+        let mut nodo = ConexionNodo::nuevo(direccion)?;
+
+        // Handshake en stream de comandos
+        if let Some(stream) = nodo.stream_comandos.as_mut() {
+            LlmMicroservice::realizar_handshake(stream, self.user.clone(), self.password.clone())?;
+        } else {
+            return Err(Error::ConnectionLost);
+        }
+
+        // Handshake en stream de pubsub
+        if let Some(stream) = nodo.stream_pubsub.as_mut() {
+            LlmMicroservice::realizar_handshake(stream, self.user.clone(), self.password.clone())?;
+        } else {
+            return Err(Error::ConnectionLost);
+        }
+
+        Ok(Arc::new(Mutex::new(nodo)))
+    }
+
+
 
     pub fn enviar_elemento_estatico(stream: &mut TcpStream, elemento: &Element) -> Option<Element> {
         let data = serialize_element(elemento);
@@ -186,13 +187,16 @@ impl llm_microservice {
         Ok(())
     }
     
-    fn get_state(&self, channel: String) -> (Result<String, Error>, Option<&mut TcpStream>) {
-        for node_address in self.nodos.keys() {
-            if let Ok(mut node) = ConexionNodo::nuevo(node_address){
+    fn get_state(channel: String, node_addresses: Vec<String>, user: String, password: String) -> (Result<String, Error>, Option<ConexionNodo>) {
+        for node_address in node_addresses {
+            if let Ok(mut node) = ConexionNodo::nuevo(node_address.as_str()){
                 
                 // Handshake en stream de pubsub
                 if let Some(stream) = node.stream_pubsub.as_mut() {
-                    self.realizar_handshake(stream)?;
+                    let result_handshake = LlmMicroservice::realizar_handshake(stream, user.clone(), password.clone());
+                    if result_handshake.is_err() {
+                        return (Err(result_handshake.unwrap_err()), None);
+                    }
                     let cmd = Element::List(vec![
                         Element::RedisString("SUBSCRIBE".into()),
                         Element::RedisString(channel.clone()),
@@ -203,13 +207,13 @@ impl llm_microservice {
                     let cmd_join = Element::List(vec![
                         Element::RedisString("PUBLISH".into()),
                         Element::RedisString(channel.clone()),
-                        Element::RedisString(format!("JOIN|{}", self.user)),
+                        Element::RedisString(format!("JOIN|{}", user)),
                     ]);
                     
                     Self::enviar_elemento_estatico(stream, &cmd_join);
                     let mut buf = Vec::new();
                     loop {
-                        // 🔄 Leer mensajes del stream (bloqueante)
+
                         let mut temp_buf = [0u8; 1024];
                         match stream.read(&mut temp_buf) {
                             Ok(0) => {
@@ -225,7 +229,7 @@ impl llm_microservice {
                                         if let Some(content) = Self::procesar_mensaje_pubsub(
                                              &msg
                                         ){
-                                            return (Ok(content),Some(stream));
+                                            return (Ok(content),Some(node));
                                         }
                                     }
                                     Ok(None) => { /* mensaje incompleto, seguir leyendo */ }
@@ -289,7 +293,10 @@ impl llm_microservice {
 
             parse_element(&mut datos).map_err(|_| Error::ConnectionLost)?
         };
-
+        
+        if respuesta.is_none(){
+            return Err(Error::ConnectionLost);
+        }
         
 
         Ok(())
@@ -354,7 +361,7 @@ impl llm_microservice {
                 
                 MensajeRecibido::State {
                     contenido,
-                    usuarios,
+                    usuarios: _usuarios,
                     tipo_documento,
                 } => {
                     match tipo_documento{
@@ -381,26 +388,30 @@ impl llm_microservice {
         }
     }
     
-    fn publish(&self, stream: &mut TcpStream,channel: String, coordinates: String, content: String){
+    fn publish( connection: ConexionNodo,channel: String, coordinates: String, content: String, user: String){
         let cmd = Element::List(vec![
             Element::RedisString("PUBLISH".into()),
             Element::RedisString(channel.clone()),
-            Element::RedisString(format!("EDIT|{}|{}|{}", coordinates,content,self.user)),
+            Element::RedisString(format!("EDIT|{}|{}|{}", coordinates,content,user)),
         ]);
-
-        let data = serialize_element(&cmd);
-        match stream
-            .write_all(data.as_bytes())
-            .map_err(|_| Error::ConnectionLost){
-            Ok(_) => (),
-            Err(_) => eprintln!("[WARN] could not send publish"),
+        if let Some(mut stream) = connection.stream_pubsub{
+            let data = serialize_element(&cmd);
+            match stream
+                .write_all(data.as_bytes())
+                .map_err(|_| Error::ConnectionLost){
+                Ok(_) => (),
+                Err(_) => eprintln!("[WARN] could not send publish"),
+            }
         }
+
+
+
 
 
     }
 
     fn throw_llm_thread(&self, nodo: Arc<Mutex<ConexionNodo>>) {
-        std::thread::spawn(move || {
+        
             let mut guard = match nodo.lock() {
                 Ok(g) => g,
                 Err(_) => {
@@ -432,14 +443,18 @@ impl llm_microservice {
                                     let destination = dest.to_owned();
                                     let prompt = prompt.to_owned();
                                     let coordinates = original.to_owned();
-                                    let nodo_clon = Arc::clone(&nodo);
+                                    let node_addresses = self.nodos.keys().cloned().collect::<Vec<String>>();
+                                    let user = self.user.clone();
+                                    let password = self.password.clone();
+                                    let api_key = self.api_key.clone();
+
 
                                     
                                     self.threadpool.execute(move || {
-                                        match llm_microservice::get_state(self, destination.clone()){
-                                            (Ok(state), Some(stream)) => {
-                                                match self.send_request(prompt.to_string(), state) {
-                                                    Ok(response) => Self::publish(self, stream,destination,coordinates, response),
+                                        match LlmMicroservice::get_state(destination.clone(), node_addresses, user.clone(), password){
+                                            (Ok(state), Some(connection)) => {
+                                                match LlmMicroservice::send_request(prompt.to_string(), state, api_key) {
+                                                    Ok(response) => LlmMicroservice::publish(connection, destination, coordinates, response, user),
                                                     Err(error) => eprintln!("[LLM] Error proveedor IA: {}", error),
                                                 }    
                                             },
@@ -461,10 +476,7 @@ impl llm_microservice {
                     }
                 }
             }
-        });
     }
-
-    
 }
 
 
@@ -475,9 +487,9 @@ mod tests {
     #[test]
     fn test_request() {
 
-        let llm_microservice = llm_microservice::new("set_key_here".to_string(), None);
-
-        let response = llm_microservice.send_request("responde al texto original brevemente".to_string(),"hola".to_string()).unwrap();
+        let llm_microservice = LlmMicroservice::new("set_key_here".to_string(), None);
+        let api_key = llm_microservice.api_key.clone();
+        let response = LlmMicroservice::send_request("responde al texto original brevemente".to_string(), "hola".to_string(), api_key).unwrap();
 
         println!("{}", response);
         assert_ne!(response.len(), 0);
