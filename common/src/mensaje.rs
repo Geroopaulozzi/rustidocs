@@ -26,7 +26,8 @@ pub enum MensajeRecibido {
     State {
         contenido: String,
         usuarios: Vec<String>,
-        tipo_documento: TipoDocumento, // agregado
+        tipo_documento: TipoDocumento,
+        request_id: Option<String>, // 🔄 nuevo campo opcional
     },
 
     /// Indica que un usuario abandonó la sesión de edición del documento.
@@ -35,7 +36,27 @@ pub enum MensajeRecibido {
     /// Mensaje que informa la creación de un nuevo documento colaborativo.
     Nuevo {
         nombre: String,
-        tipo_documento: TipoDocumento, // agregado
+        tipo_documento: TipoDocumento,
+        request_id: Option<String>, // ✅ opcional por compatibilidad
+    },
+    /// Solicita al microservicio la apertura de un documento.
+    /// Incluye el nombre, el ID del cliente solicitante y un ID de request para correlación.
+    Abrir {
+        nombre: String,
+        cliente_id: String,
+        request_id: String,
+    },
+
+    /// El microservicio respondió exitosamente con el canal asignado para un documento.
+    CanalAsignado {
+        canal: String,
+        request_id: String,
+    },
+
+    /// El microservicio respondió con un error (por ejemplo, documento ya existente o inexistente).
+    Error {
+        motivo: String,
+        request_id: String,
     },
 }
 
@@ -62,6 +83,9 @@ impl MensajeRecibido {
             "STATE" => Self::parsear_state(resto),
             "LEAVE" => Self::parsear_leave(resto),
             "NUEVO" => Self::parsear_nuevo(resto),
+            "ABRIR" => Self::parsear_abrir(resto),
+            "CANAL" => Self::parsear_canal_asignado(resto),
+            "ERROR" => Self::parsear_error(resto),
             _ => None,
         }
     }
@@ -73,16 +97,60 @@ impl MensajeRecibido {
         })
     }
 
+    fn parsear_canal_asignado(resto: &str) -> Option<Self> {
+        let (canal, request_id) = resto.split_once('|')?;
+        Some(MensajeRecibido::CanalAsignado {
+            canal: canal.to_string(),
+            request_id: request_id.to_string(),
+        })
+    }
+
+    fn parsear_error(resto: &str) -> Option<Self> {
+        let (motivo, request_id) = resto.split_once('|')?;
+        Some(MensajeRecibido::Error {
+            motivo: motivo.to_string(),
+            request_id: request_id.to_string(),
+        })
+    }
+
+
+    fn parsear_abrir(resto: &str) -> Option<Self> {
+        let mut partes = resto.splitn(3, '|');
+        let nombre = partes.next()?.trim().to_string();
+        let cliente_id = partes.next()?.trim().to_string();
+        let request_id = partes.next()?.trim().to_string();
+
+        Some(MensajeRecibido::Abrir {
+            nombre,
+            cliente_id,
+            request_id,
+        })
+    }
+
     fn parsear_nuevo(resto: &str) -> Option<Self> {
-        let (nombre, tipo_str) = resto.split_once('|')?;
-        let tipo_documento = match tipo_str.trim().to_uppercase().as_str() {
+        let partes: Vec<&str> = resto.split('|').collect();
+        if partes.len() < 2 {
+            return None;
+        }
+
+        let nombre = partes[0].trim().to_string();
+        let tipo_documento = match partes[1].trim().to_uppercase().as_str() {
             "TEXTO" => TipoDocumento::Texto,
             "PLANILLA" => TipoDocumento::Planilla,
             _ => return None,
         };
+
+        // request_id es opcional, útil si lo necesitás para confirmar creaciones
+        let request_id = if partes.len() >= 3 {
+            Some(partes[2].trim().to_string())
+        } else {
+            None
+        };
+
         Some(MensajeRecibido::Nuevo {
-            nombre: nombre.trim().to_string(),
+            nombre,
             tipo_documento,
+            request_id,
         })
     }
 
@@ -114,8 +182,19 @@ impl MensajeRecibido {
     }
 
     fn parsear_state(resto: &str) -> Option<Self> {
-        let (contenido, resto) = resto.split_once('|')?;
-        let (lista_usuarios, tipo_str) = resto.split_once('|')?;
+        let partes: Vec<&str> = resto.split('|').collect();
+        if partes.len() < 4 {
+            return None;
+        }
+
+        let contenido = partes[0].to_string();
+        let lista_usuarios = partes[1];
+        let tipo_str = partes[2];
+        let tipo_documento = match tipo_str.trim().to_uppercase().as_str() {
+            "TEXTO" => TipoDocumento::Texto,
+            "PLANILLA" => TipoDocumento::Planilla,
+            _ => return None,
+        };
 
         let usuarios: Vec<String> = lista_usuarios
             .trim_matches(&['[', ']'][..])
@@ -124,16 +203,17 @@ impl MensajeRecibido {
             .filter(|s| !s.is_empty())
             .collect();
 
-        let tipo_documento = match tipo_str.trim().to_uppercase().as_str() {
-            "TEXTO" => TipoDocumento::Texto,
-            "PLANILLA" => TipoDocumento::Planilla,
-            _ => return None,
+        let request_id = if partes.len() >= 5 {
+            Some(partes[4].trim().to_string())
+        } else {
+            None
         };
 
         Some(MensajeRecibido::State {
-            contenido: contenido.to_string(),
+            contenido,
             usuarios,
             tipo_documento,
+            request_id,
         })
     }
 }
