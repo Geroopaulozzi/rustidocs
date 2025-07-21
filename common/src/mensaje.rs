@@ -28,7 +28,7 @@ pub enum MensajeRecibido {
         contenido: Element,
         usuarios: Vec<String>,
         tipo_documento: TipoDocumento,
-        request_id: Option<String>,
+        request_id: Option<String>, // 🔄 nuevo campo opcional
     },
 
     /// Indica que un usuario abandonó la sesión de edición del documento.
@@ -51,12 +51,14 @@ pub enum MensajeRecibido {
     /// El microservicio respondió exitosamente con el canal asignado para un documento.
     CanalAsignado {
         canal: String,
-        tipo_documento: TipoDocumento,
         request_id: String,
     },
 
     /// El microservicio respondió con un error (por ejemplo, documento ya existente o inexistente).
-    Error { motivo: String, request_id: String },
+    Error {
+        motivo: String,
+        request_id: String,
+    },
 }
 
 impl MensajeRecibido {
@@ -98,25 +100,10 @@ impl MensajeRecibido {
     }
 
     fn parsear_canal_asignado(resto: &str) -> Option<Self> {
-        let partes: Vec<&str> = resto.split('|').collect();
-        if partes.len() != 3 {
-            return None;
-        }
-
-        let canal = partes[0].to_string();
-        let tipo_str = partes[1];
-        let request_id = partes[2].to_string();
-
-        let tipo_documento = match tipo_str.to_uppercase().as_str() {
-            "TEXTO" => TipoDocumento::Texto,
-            "PLANILLA" => TipoDocumento::Planilla,
-            _ => return None,
-        };
-
+        let (canal, request_id) = resto.split_once('|')?;
         Some(MensajeRecibido::CanalAsignado {
-            canal,
-            tipo_documento,
-            request_id,
+            canal: canal.to_string(),
+            request_id: request_id.to_string(),
         })
     }
 
@@ -127,6 +114,7 @@ impl MensajeRecibido {
             request_id: request_id.to_string(),
         })
     }
+
 
     fn parsear_abrir(resto: &str) -> Option<Self> {
         let mut partes = resto.splitn(3, '|');
@@ -220,25 +208,17 @@ impl MensajeRecibido {
 
     fn parsear_state(resto: &str) -> Option<Self> {
         let partes: Vec<&str> = resto.split('|').collect();
-
         if partes.len() < 4 {
             return None;
         }
 
-        let contenido_str = partes[0];
+        let contenido = partes[0].to_string();
         let lista_usuarios = partes[1];
         let tipo_str = partes[2];
-        let request_id = partes.get(3)?.trim().to_string();
-
         let tipo_documento = match tipo_str.trim().to_uppercase().as_str() {
             "TEXTO" => TipoDocumento::Texto,
             "PLANILLA" => TipoDocumento::Planilla,
             _ => return None,
-        };
-
-        let contenido = match tipo_documento {
-            TipoDocumento::Planilla => Self::parsear_estado_compacto(contenido_str, 10, 10),
-            TipoDocumento::Texto => Element::RedisString(contenido_str.to_string()),
         };
 
         let usuarios: Vec<String> = lista_usuarios
@@ -248,11 +228,17 @@ impl MensajeRecibido {
             .filter(|s| !s.is_empty())
             .collect();
 
+        let request_id = if partes.len() >= 5 {
+            Some(partes[4].trim().to_string())
+        } else {
+            None
+        };
+
         Some(MensajeRecibido::State {
             contenido,
             usuarios,
             tipo_documento,
-            request_id: Some(request_id),
+            request_id,
         })
     }
 }
