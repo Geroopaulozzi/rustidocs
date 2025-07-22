@@ -531,6 +531,7 @@ impl Microservicio {
         }
     }
 
+
     fn manejar_abrir(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
         nombre_doc: &str,

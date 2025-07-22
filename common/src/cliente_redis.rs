@@ -13,6 +13,7 @@ use std::sync::mpsc::Sender;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::mpsc::Sender;
 
 #[derive(Debug)]
 pub enum MensajeControl {
@@ -948,7 +949,6 @@ impl ClienteRedis {
             .map_err(|_| "Timeout esperando respuesta del microservicio".to_string())
     }
 
-
     pub fn actualizar_contenido_parcial(
         &mut self,
         inicio: usize,
@@ -1141,7 +1141,6 @@ impl ClienteRedis {
             }
         }
     }
-
 
     fn manejar_leave(
         log: &Arc<Mutex<Vec<String>>>,
