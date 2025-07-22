@@ -276,6 +276,11 @@ impl Microservicio {
     ) {
         match MensajeRecibido::parsear(payload, id_local) {
             Some(MensajeRecibido::Nuevo {
+                     request_id: None,
+                     ..
+                 }) => { /* ignorar */
+            }
+            Some(MensajeRecibido::Nuevo {
                      nombre,
                      tipo_documento,
                      request_id: Some(request_id),
@@ -406,6 +411,7 @@ impl Microservicio {
         canal: &str,
         usuario: &str,
         stream: &mut TcpStream,
+        request_id: &str,
     ) {
         if usuario.is_empty() {
             eprintln!(
@@ -451,10 +457,11 @@ impl Microservicio {
         };
 
         let state_msg = format!(
-            "STATE|{}|[{}]|{}",
+            "STATE|{}|[{}]|{}|{}",
             contenido_actual,
             usuarios_actuales.join(","),
-            tipo_doc_str
+            tipo_doc_str,
+            request_id,
         );
 
         if !Self::publicar_mensaje(stream, canal, &state_msg) {
@@ -466,6 +473,7 @@ impl Microservicio {
             );
         }
     }
+
 
     fn manejar_abrir(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
