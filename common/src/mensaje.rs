@@ -1,4 +1,6 @@
 use crate::documento::TipoDocumento;
+use crate::parser::parse_element;
+use crate::element::Element;
 
 /// Representa los distintos tipos de mensajes que pueden recibirse por Pub/Sub
 /// en el sistema colaborativo de edición de documentos.
@@ -24,7 +26,7 @@ pub enum MensajeRecibido {
 
     /// Representa el estado completo del documento, incluyendo contenido y usuarios conectados.
     State {
-        contenido: String,
+        contenido: Element,
         usuarios: Vec<String>,
         tipo_documento: TipoDocumento,
         request_id: Option<String>, // 🔄 nuevo campo opcional
@@ -187,9 +189,15 @@ impl MensajeRecibido {
             return None;
         }
 
-        let contenido = partes[0].to_string();
+        let contenido_str = partes[0];
         let lista_usuarios = partes[1];
         let tipo_str = partes[2];
+        let request_id = partes.get(4)?.trim().to_string(); // posición 4 es obligatoria ahora
+
+        // Parsear contenido RESP a Element
+        let mut buf = contenido_str.as_bytes().to_vec();
+        let contenido = parse_element(&mut buf).ok()??;
+
         let tipo_documento = match tipo_str.trim().to_uppercase().as_str() {
             "TEXTO" => TipoDocumento::Texto,
             "PLANILLA" => TipoDocumento::Planilla,
@@ -203,17 +211,12 @@ impl MensajeRecibido {
             .filter(|s| !s.is_empty())
             .collect();
 
-        let request_id = if partes.len() >= 5 {
-            Some(partes[4].trim().to_string())
-        } else {
-            None
-        };
-
         Some(MensajeRecibido::State {
             contenido,
             usuarios,
             tipo_documento,
-            request_id,
+            request_id: Some(request_id),
         })
     }
+
 }
