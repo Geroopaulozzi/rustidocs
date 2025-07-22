@@ -14,7 +14,11 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
+use std::sync::mpsc::Sender;
+use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
+use servidor::server_logger::{Event, ServerLogger};
+use servidor::server_logger::Event::ErrorEvent;
 
 struct LlmMicroservice {
     user: String,
@@ -23,10 +27,14 @@ struct LlmMicroservice {
     pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,
     client: Client,
     threadpool: ThreadPool,
+    logger: Sender<Event>
 }
 
 impl LlmMicroservice {
-    pub fn new(api_key: String, threads: Option<usize>) -> LlmMicroservice {
+    pub fn new(api_key: String, threads: Option<usize>, log_path: String, log_verbose_mode: bool) -> LlmMicroservice {
+        let mut server_logger = ServerLogger::new(log_path, log_verbose_mode);
+        let logger = server_logger.get_sender();
+        thread::spawn(move || server_logger.listen());
         let user = "camel_case".to_string();
         let password = "camel_case".to_string();
         let nodos = HashMap::new();
@@ -39,6 +47,7 @@ impl LlmMicroservice {
             nodos,
             client,
             threadpool,
+            logger
         }
     }
 
@@ -88,7 +97,7 @@ impl LlmMicroservice {
         let nodos = cargar_nodos_master();
 
         if nodos.is_empty() {
-            eprintln!("[LLM] No se encontraron nodos master en la configuración");
+            _ = self.logger.send(ErrorEvent("No se encontraron nodos master en la configuración".to_string()));
             return Err(Error::ConnectionLost);
         }
 
@@ -100,7 +109,8 @@ impl LlmMicroservice {
                     self.subscribe_to_llm_channel()?;
                 }
                 Err(e) => {
-                    eprintln!("[LLM] Error conectando nodo '{direccion}': {e:?}");
+                    _ = self.logger.send(ErrorEvent(format!("Error conectando nodo '{direccion}': {e:?}")));
+                    
                 }
             }
         }
@@ -111,16 +121,17 @@ impl LlmMicroservice {
         stream: &mut TcpStream,
         user: String,
         password: String,
+        logger: Sender<Event>
     ) -> Result<(), Error> {
         let handshake_message = Element::RedisString(format!("HELLO AUTH {user} {password}"));
         match Self::enviar_elemento_estatico(stream, &handshake_message) {
             Some(Element::ErrorType(msg)) => {
-                eprintln!("[Microservicio] Error en handshake: {msg}");
+                _ = logger.send(ErrorEvent(format!("Error en handshake: {msg}")));
                 Err(Error::InvalidCredentials)
             }
             Some(_) => Ok(()),
             None => {
-                eprintln!("[Microservicio] Handshake fallido: sin respuesta");
+                _ = logger.send(ErrorEvent("Handshake fallido: sin respuesta.".to_string()));
                 Err(Error::ConnectionLost)
             }
         }
@@ -134,14 +145,14 @@ impl LlmMicroservice {
 
         // Handshake en stream de comandos
         if let Some(stream) = nodo.stream_comandos.as_mut() {
-            LlmMicroservice::realizar_handshake(stream, self.user.clone(), self.password.clone())?;
+            LlmMicroservice::realizar_handshake(stream, self.user.clone(), self.password.clone(), self.logger.clone())?;
         } else {
             return Err(Error::ConnectionLost);
         }
 
         // Handshake en stream de pubsub
         if let Some(stream) = nodo.stream_pubsub.as_mut() {
-            LlmMicroservice::realizar_handshake(stream, self.user.clone(), self.password.clone())?;
+            LlmMicroservice::realizar_handshake(stream, self.user.clone(), self.password.clone(), self.logger.clone())?;
         } else {
             return Err(Error::ConnectionLost);
         }
@@ -186,13 +197,14 @@ impl LlmMicroservice {
         node_addresses: Vec<String>,
         user: String,
         password: String,
+        logger: Sender<Event>,
     ) -> (Result<String, Error>, Option<ConexionNodo>) {
         for node_address in node_addresses {
             if let Ok(mut node) = ConexionNodo::nuevo(node_address.as_str()) {
                 // Handshake en stream de pubsub
                 if let Some(stream) = node.stream_pubsub.as_mut() {
                     if let Err(result_handshake) =
-                        LlmMicroservice::realizar_handshake(stream, user.clone(), password.clone())
+                        LlmMicroservice::realizar_handshake(stream, user.clone(), password.clone(), logger.clone())
                     {
                         return (Err(result_handshake), None);
                     }
@@ -214,26 +226,27 @@ impl LlmMicroservice {
                         let mut temp_buf = [0u8; 1024];
                         match stream.read(&mut temp_buf) {
                             Ok(0) => {
-                                eprintln!("[INFO] Conexión cerrada en ");
+                                _ = logger.send(ErrorEvent(Error::ConnectionLost.to_string()));
                                 break;
                             }
                             Ok(n) => {
                                 buf.extend_from_slice(&temp_buf[..n]);
                                 match parse_element(&mut buf) {
                                     Ok(Some(msg)) => {
-                                        if let Some(content) = Self::procesar_mensaje_pubsub(&msg) {
+                                        if let Some(content) = Self::procesar_mensaje_pubsub(&msg, logger.clone()) {
                                             return (Ok(content), Some(node));
                                         }
                                     }
                                     Ok(None) => { /* mensaje incompleto, seguir leyendo */ }
                                     Err(e) => {
-                                        eprintln!("[ERROR] Error parseando mensaje {e}");
+                                        _ = logger.send(ErrorEvent(format!("Error parseando mensaje {e}")));
+                                        
                                         break;
                                     }
                                 }
                             }
                             Err(e) => {
-                                eprintln!("[ERROR] Error leyendo del stream {e}");
+                                _ = logger.send(ErrorEvent(format!("Error leyendo del stream {e}")));
                                 break;
                             }
                         }
@@ -282,7 +295,7 @@ impl LlmMicroservice {
         Ok(())
     }
 
-    pub fn procesar_mensaje_pubsub(mensaje: &Element) -> Option<String> {
+    pub fn procesar_mensaje_pubsub(mensaje: &Element, logger: Sender<Event>) -> Option<String> {
         // Desempaquetar listas anidadas: [ [ "unsubscribe", canal, count ] ] → [ "unsubscribe", canal, count ]
         let mensaje = match mensaje {
             Element::List(elems) if elems.len() == 1 => {
@@ -297,28 +310,28 @@ impl LlmMicroservice {
 
         if let Element::List(elems) = &mensaje {
             if let Some(Element::RedisString(tipo)) = elems.first() {
-                match tipo.as_str() {
+                return match tipo.as_str() {
                     "message" => {
                         if let Some((canal, payload)) = extraer_canal_y_mensaje_pubsub(&mensaje) {
-                            return Self::interpretar_mensaje(&canal, &payload);
+                            return Self::interpretar_mensaje(&canal, &payload, logger.clone());
                         } else {
-                            eprintln!("[WARN] ❗ No se pudo parsear mensaje: {mensaje:?}");
+                            _ = logger.send(ErrorEvent(format!("No se pudo parsear mensaje: {mensaje:?}")));
                         }
-                        return None;
+                        None
                     }
                     _ => {
-                        eprintln!("[WARN] ❗ Tipo de mensaje PubSub desconocido: {mensaje:?}");
-                        return None;
+                        _ = logger.send(ErrorEvent(format!("Tipo de mensaje PubSub desconocido: {mensaje:?}")));
+                        None
                     }
                 }
             }
         }
-
-        eprintln!("[WARN] ❗ Mensaje PubSub con formato inesperado: {mensaje:?}");
+        _ = logger.send(ErrorEvent(format!("Mensaje PubSub con formato inesperado: {mensaje:?}")));
+        
         None
     }
 
-    pub fn interpretar_mensaje(mensaje: &str, direccion: &str) -> Option<String> {
+    pub fn interpretar_mensaje(mensaje: &str, direccion: &str, logger: Sender<Event>) -> Option<String> {
         if let Some(msg) = MensajeRecibido::parsear(mensaje, "TODO_ID") {
             match msg {
                 MensajeRecibido::State {
@@ -328,7 +341,7 @@ impl LlmMicroservice {
                 } => match tipo_documento {
                     TipoDocumento::Texto => Some(contenido),
                     TipoDocumento::Planilla => {
-                        eprintln!("[DEBUG] Se envio una planilla en '{direccion}': '{mensaje}'");
+                        _ = logger.send(Event::Information(format!("Se envio una planilla en '{direccion}': '{mensaje}'")));
                         None
                     }
                 },
@@ -336,7 +349,7 @@ impl LlmMicroservice {
                 _ => None,
             }
         } else {
-            eprintln!("[DEBUG] Mensaje no reconocido o ignorado en '{direccion}': '{mensaje}'");
+            _ = logger.send(Event::Important(format!("Mensaje no reconocido o ignorado en '{direccion}': '{mensaje}'")));
             None
         }
     }
@@ -359,7 +372,17 @@ impl LlmMicroservice {
                 .write_all(data.as_bytes())
                 .map_err(|_| Error::ConnectionLost)
             {
-                Ok(_) => (),
+                Ok(_) => {
+                    
+                    let command = Element::List(vec![
+                        Element::RedisString("PUBLISH".into()),
+                        Element::RedisString(channel),
+                        Element::RedisString(format!("LEAVE|{user}")),
+                    ]);
+                    let data = serialize_element(&command);
+                    _ = stream.write_all(data.as_bytes())
+                    
+                },
                 Err(_) => eprintln!("[WARN] could not send publish"),
             }
         }
@@ -369,14 +392,14 @@ impl LlmMicroservice {
         let mut guard = match nodo.lock() {
             Ok(g) => g,
             Err(_) => {
-                eprintln!("[LLM] {}", Error::LockPoisoned);
+                _ = self.logger.send(ErrorEvent(Error::LockPoisoned.to_string()));
                 return;
             }
         };
         let stream = match guard.stream_pubsub.as_mut() {
             Some(s) => s,
             None => {
-                eprintln!("[LLM] stream_pubsub: {}", Error::LockPoisoned);
+                _ = self.logger.send(ErrorEvent(Error::LockPoisoned.to_string()));
                 return;
             }
         };
@@ -386,7 +409,7 @@ impl LlmMicroservice {
             let mut tmp = [0u8; 1024];
             match stream.read(&mut tmp) {
                 Ok(0) => {
-                    eprintln!("[LLM] Conexión cerrada en listener");
+                    _ = self.logger.send(ErrorEvent("Conexión cerrada en listener".to_string()));
                     break;
                 }
                 Ok(n) => {
@@ -403,6 +426,7 @@ impl LlmMicroservice {
                                 let user = self.user.clone();
                                 let password = self.password.clone();
                                 let api_key = self.api_key.clone();
+                                let logger = self.logger.clone();
 
                                 self.threadpool.execute(move || {
                                     match LlmMicroservice::get_state(
@@ -410,6 +434,7 @@ impl LlmMicroservice {
                                         node_addresses,
                                         user.clone(),
                                         password,
+                                        logger.clone()
                                     ) {
                                         (Ok(state), Some(connection)) => {
                                             match LlmMicroservice::send_request(
@@ -425,11 +450,11 @@ impl LlmMicroservice {
                                                     user,
                                                 ),
                                                 Err(error) => {
-                                                    eprintln!("[LLM] Error proveedor IA: {error}")
+                                                    _ = logger.send(ErrorEvent(format!("Error proveedor IA: {error}")));
                                                 }
                                             }
                                         }
-                                        (Err(e), _) => eprintln!("[LLM] Error reconocido: {e}"),
+                                        (Err(e), _) => _ = logger.send(ErrorEvent(format!("Error reconocido: {e}"))),
                                         (Ok(_), None) => unreachable!(),
                                     }
                                 });
@@ -438,7 +463,7 @@ impl LlmMicroservice {
                     }
                 }
                 Err(e) => {
-                    eprintln!("[LLM] Error de lectura en listener: {e}");
+                    _ = self.logger.send(ErrorEvent(format!("Error de lectura en listener: {e}")));
                     break;
                 }
             }
@@ -451,7 +476,7 @@ mod tests {
     use super::*;
     #[test]
     fn test_request() {
-        let llm_microservice = LlmMicroservice::new("set_key_here".to_string(), None);
+        let llm_microservice = LlmMicroservice::new("set_key_here".to_string(), None, "/dev/null".to_string(), false);
         let api_key = llm_microservice.api_key.clone();
         let response = LlmMicroservice::send_request(
             "responde al texto original brevemente".to_string(),
