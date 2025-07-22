@@ -416,11 +416,11 @@ impl LlmMicroservice {
                     buf.extend_from_slice(&tmp[..n]);
                     if let Ok(Some(msg)) = parse_element(&mut buf) {
                         if let Some((_canal, payload)) = extraer_canal_y_mensaje_pubsub(&msg) {
-                            if let Some((dest, prompt, original)) = Self::split_arguments(&payload)
+                            if let Some((dest, prompt, coordinates)) = Self::split_arguments(&payload)
                             {
                                 let destination = dest.to_owned();
                                 let prompt = prompt.to_owned();
-                                let coordinates = original.to_owned();
+                                let coordinates = coordinates.to_owned();
                                 let node_addresses =
                                     self.nodos.keys().cloned().collect::<Vec<String>>();
                                 let user = self.user.clone();
