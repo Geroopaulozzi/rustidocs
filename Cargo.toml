@@ -3,6 +3,6 @@ members = [
     "app",
     "servidor",
     "common", 
-    "microservicio",
+    "microservicio", "LLM",
     ]
 resolver = "3"
