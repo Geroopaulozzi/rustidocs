@@ -273,9 +273,9 @@ impl Microservicio {
 
         match MensajeRecibido::parsear(payload, id_local) {
             Some(MensajeRecibido::Nuevo {
-                     request_id: None, ..
-                 }) => {
-                eprintln!("[MS] Ignorando NUEVO sin request_id.");
+                     request_id: None,
+                     ..
+                 }) => { /* ignorar */
             }
             Some(MensajeRecibido::Nuevo {
                      nombre,
@@ -406,7 +406,8 @@ impl Microservicio {
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
         canal: &str,
         usuario: &str,
-        stream_comandos: &TcpStream,
+        stream: &mut TcpStream,
+        request_id: &str,
     ) {
         eprintln!("[Microservicio] JOIN recibido {usuario}");
         if usuario.is_empty() {
@@ -450,7 +451,7 @@ impl Microservicio {
             contenido_actual,
             usuarios_actuales.join(","),
             tipo_doc_str,
-            usuario,
+            request_id,
         );
 
         if !Self::publicar_mensaje(stream, canal, &state_msg) {
@@ -462,6 +463,7 @@ impl Microservicio {
             );
         }
     }
+
 
     fn manejar_abrir(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
