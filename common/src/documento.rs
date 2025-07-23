@@ -63,7 +63,8 @@ impl Documento {
                     self.contenido = Element::RedisString(s.clone());
                 } else {
                     eprintln!(
-                        "[WARN] Se esperaba RedisString para documento de tipo TEXTO, pero se recibió: {nuevo:?}",
+                        "[WARN] Se esperaba RedisString para documento de tipo TEXTO, pero se recibió: {:?}",
+                        nuevo
                     );
                 }
             }
@@ -72,7 +73,8 @@ impl Documento {
                     self.contenido = Element::List(lista.clone());
                 } else {
                     eprintln!(
-                        "[WARN] Se esperaba List para documento de tipo PLANILLA, pero se recibió: {nuevo:?}"
+                        "[WARN] Se esperaba List para documento de tipo PLANILLA, pero se recibió: {:?}",
+                        nuevo
                     );
                 }
             }

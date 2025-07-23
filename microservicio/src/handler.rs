@@ -407,7 +407,6 @@ impl Microservicio {
         canal: &str,
         usuario: &str,
         stream: &mut TcpStream,
-        request_id: &str,
     ) {
         eprintln!("[Microservicio] JOIN recibido {usuario}");
         if usuario.is_empty() {
@@ -451,7 +450,7 @@ impl Microservicio {
             contenido_actual,
             usuarios_actuales.join(","),
             tipo_doc_str,
-            request_id,
+            usuario,
         );
 
         if !Self::publicar_mensaje(stream, canal, &state_msg) {
