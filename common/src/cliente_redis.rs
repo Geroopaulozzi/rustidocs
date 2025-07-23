@@ -731,7 +731,8 @@ impl ClienteRedis {
         // 2. Creamos documento local vacío y lanzamos hilo
         //    Se usará tipo TEXTO por defecto (será corregido por el STATE luego)
         let (tx_escucha, rx_escucha) = std::sync::mpsc::channel();
-        self.abrir_editor_y_lanzar_hilo(&canal, "", TipoDocumento::Texto, tx_escucha)?;
+        let contenido_vacio = Element::RedisString(String::new());
+        self.abrir_editor_y_lanzar_hilo(&canal, &contenido_vacio, TipoDocumento::Texto, tx_escucha)?;
 
         // 3. Esperamos a que el hilo confirme que ya se suscribió
         rx_escucha
@@ -751,7 +752,7 @@ impl ClienteRedis {
     fn abrir_editor_y_lanzar_hilo(
         &mut self,
         nombre: &str,
-        contenido: &str,
+        contenido: &Element,
         tipo_documento: TipoDocumento,
         tx_ready: Sender<()>,
     ) -> Result<(), String> {
@@ -835,7 +836,8 @@ impl ClienteRedis {
 
         // Creamos el documento local vacío y lanzamos hilo, esperando confirmación de SUBSCRIBE
         let (tx_escucha, rx_escucha) = std::sync::mpsc::channel();
-        self.abrir_editor_y_lanzar_hilo(&canal, "", tipo_documento, tx_escucha)?;
+        let contenido_vacio = Element::RedisString(String::new());
+        self.abrir_editor_y_lanzar_hilo(&canal, &contenido_vacio, tipo_documento, tx_escucha)?;
 
         // Esperamos confirmación de suscripción del hilo
         rx_escucha
@@ -1090,7 +1092,7 @@ impl ClienteRedis {
         documento: &Arc<Mutex<Option<Documento>>>,
         log: &Arc<Mutex<Vec<String>>>,
         canal: &str,
-        contenido: &str,
+        contenido: &Element,
         usuarios: Vec<String>,
         tipo_documento: TipoDocumento,
         direccion: &str,

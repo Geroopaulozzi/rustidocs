@@ -37,13 +37,12 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                 };
                 cliente.abrir_documento(nombre)
             };
-
             match resultado_abrir {
-                Ok(Some(contenido)) => {
+                Ok(()) => {
                     println!("[INFO] Documento '{}' cargado correctamente.", nombre);
                     state.documento_activo = true;
 
-                    // Consultar tipo del documento activo en el cliente
+                    // Consultar tipo del documento activo
                     let tipo_doc = {
                         let cliente_guard = match cliente_arc.lock() {
                             Ok(c) => c,
@@ -77,19 +76,28 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                         }
                     };
 
-                    // Elegir vista según el tipo del documento abierto
+                    // Elegir vista según tipo
                     match tipo_doc {
                         TipoDocumento::Texto => {
-                            state.buffer_edicion = match contenido {
-                                Element::RedisString(s) => s,
-                                _ => {
-                                    mostrar_mensaje_error(
-                                        ui,
-                                        "El contenido del documento no es texto.",
-                                    );
-                                    return;
+                            // Deberías tener contenido actualizado por el mensaje STATE
+                            let buffer = {
+                                let cliente_guard = cliente_arc.lock().unwrap();
+                                let doc_guard = cliente_guard.documento_actual.lock().unwrap();
+                                match &*doc_guard {
+                                    Some(doc) => match doc.contenido {
+                                        Element::RedisString(ref s) => s.clone(),
+                                        _ => {
+                                            mostrar_mensaje_error(ui, "El contenido no es texto.");
+                                            return;
+                                        }
+                                    },
+                                    None => {
+                                        mostrar_mensaje_error(ui, "No hay documento activo.");
+                                        return;
+                                    }
                                 }
                             };
+                            state.buffer_edicion = buffer;
                             state.vista_actual = Vista::EditorTxt;
                         }
                         TipoDocumento::Planilla => {
@@ -99,11 +107,8 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
 
                     state.nombre_documento = nombre.to_string();
                 }
-                Ok(None) => {
-                    mostrar_mensaje_error(ui, "El documento no existe o está vacío.");
-                }
                 Err(e) => {
-                    mostrar_mensaje_error(ui, &format!("Error al abrir el documento: {}", e));
+                    mostrar_mensaje_error(ui, &format!("No se pudo abrir el documento: {}", e));
                 }
             }
         }
