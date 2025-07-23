@@ -55,32 +55,27 @@ impl Documento {
     }
 
     /// Actualiza el contenido completo del documento, interpretándolo según el tipo_documento.
-    pub fn actualizar_contenido(&mut self, nuevo: &str) {
+    /// Actualiza el contenido completo del documento, según su tipo.
+    pub fn actualizar_contenido(&mut self, nuevo: &Element) {
         match self.tipo_documento {
             TipoDocumento::Texto => {
-                self.contenido = Element::RedisString(nuevo.to_string());
+                if let Element::RedisString(s) = nuevo {
+                    self.contenido = Element::RedisString(s.clone());
+                } else {
+                    eprintln!(
+                        "[WARN] Se esperaba RedisString para documento de tipo TEXTO, pero se recibió: {:?}",
+                        nuevo
+                    );
+                }
             }
             TipoDocumento::Planilla => {
-                if nuevo.trim().is_empty() {
-                    let mut filas = vec![];
-                    for _ in 0..10 {
-                        let fila = vec![Element::RedisString(String::new()); 10];
-                        filas.push(Element::List(fila));
-                    }
-                    self.contenido = Element::List(filas);
+                if let Element::List(lista) = nuevo {
+                    self.contenido = Element::List(lista.clone());
                 } else {
-                    // Interpretar el string como planilla: filas separadas por ';', columnas por ','.
-                    let filas: Vec<Element> = nuevo
-                        .split(';')
-                        .map(|fila| {
-                            let celdas: Vec<Element> = fila
-                                .split(',')
-                                .map(|celda| Element::RedisString(celda.trim().to_string()))
-                                .collect();
-                            Element::List(celdas)
-                        })
-                        .collect();
-                    self.contenido = Element::List(filas);
+                    eprintln!(
+                        "[WARN] Se esperaba List para documento de tipo PLANILLA, pero se recibió: {:?}",
+                        nuevo
+                    );
                 }
             }
         }
