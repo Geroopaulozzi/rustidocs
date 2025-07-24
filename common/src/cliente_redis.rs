@@ -159,7 +159,6 @@ impl ClienteRedis {
                     }
                 }
             };
-
             let mut pubsub = match pubsub {
                 Some(s) => s,
                 None => {
@@ -181,7 +180,6 @@ impl ClienteRedis {
             }
 
             let mut buf = Vec::new();
-
             loop {
                 // Check de señal de control
                 match rx_control.try_recv() {
@@ -200,7 +198,6 @@ impl ClienteRedis {
                         break;
                     }
                 }
-
                 let mut temp_buf = [0u8; 1024];
                 match pubsub.read(&mut temp_buf) {
                     Ok(0) => {
