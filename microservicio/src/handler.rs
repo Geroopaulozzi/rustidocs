@@ -164,7 +164,6 @@ impl Microservicio {
                             Ok(Some(msg)) => {
                                 if let Some((canal, payload)) = extraer_canal_y_mensaje_pubsub(&msg)
                                 {
-                                    // ✅ Ahora pasás el id_local capturado al interpretar_mensaje
                                     Self::interpretar_mensaje(
                                         &documentos,
                                         &nodos, // ✅ nuevo parámetro agregado
@@ -268,23 +267,29 @@ impl Microservicio {
 
     fn interpretar_mensaje(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
-        nodos: &HashMap<String, Arc<Mutex<ConexionNodo>>>, // agregado
+        nodos: &HashMap<String, Arc<Mutex<ConexionNodo>>>,
         canal: &str,
         payload: &str,
         stream: &mut TcpStream,
         id_local: &str,
     ) {
+        eprintln!("[MS] Recibido en canal '{}': '{}'", canal, payload);
+
         match MensajeRecibido::parsear(payload, id_local) {
             Some(MensajeRecibido::Nuevo {
-                     request_id: None,
-                     ..
-                 }) => { /* ignorar */
+                     request_id: None, ..
+                 }) => {
+                eprintln!("[MS] Ignorando NUEVO sin request_id.");
             }
             Some(MensajeRecibido::Nuevo {
                      nombre,
                      tipo_documento,
                      request_id: Some(request_id),
                  }) => {
+                eprintln!(
+                    "[MS] Interpretado como NUEVO - nombre: '{}', tipo: {:?}, request_id: '{}'",
+                    nombre, tipo_documento, request_id
+                );
                 Self::manejar_nuevo(
                     documentos,
                     nodos,
@@ -299,9 +304,14 @@ impl Microservicio {
                      request_id,
                      ..
                  }) => {
+                eprintln!(
+                    "[MS] Interpretado como ABRIR - nombre: '{}', request_id: '{}'",
+                    nombre, request_id
+                );
                 Self::manejar_abrir(documentos, &nombre, &request_id, stream);
             }
             Some(MensajeRecibido::Join { usuario }) => {
+                eprintln!("[MS] Interpretado como JOIN de '{}'", usuario);
                 Self::manejar_join(documentos, canal, &usuario, stream);
             }
             Some(MensajeRecibido::Edit {
@@ -310,29 +320,33 @@ impl Microservicio {
                      contenido,
                      ..
                  }) => {
+                eprintln!(
+                    "[MS] Interpretado como EDIT [{}:{}] '{}'",
+                    inicio, fin, contenido
+                );
                 Self::manejar_edit(documentos, canal, inicio, fin, &contenido);
             }
             Some(MensajeRecibido::Leave { usuario }) => {
+                eprintln!("[MS] Interpretado como LEAVE de '{}'", usuario);
                 Self::manejar_leave(documentos, canal, &usuario);
             }
             Some(MensajeRecibido::State { .. }) => {
-                // ignorar
+                eprintln!("[MS] Ignorando STATE");
             }
             Some(MensajeRecibido::CanalAsignado { .. }) => {
-                // Ignorar: este mensaje es para el cliente, no para el microservicio
+                eprintln!("[MS] Ignorando CANAL (mensaje para cliente)");
             }
             Some(MensajeRecibido::Error { .. }) => {
-                // Ignorar: este mensaje es para el cliente, no para el microservicio
+                eprintln!("[MS] Ignorando ERROR (mensaje para cliente)");
             }
             None => {
                 eprintln!(
-                    "[Microservicio] Mensaje desconocido o inválido en canal '{}': '{}'",
+                    "[MS] ❌ Mensaje inválido o no reconocido en canal '{}': '{}'",
                     canal, payload
                 );
             }
         }
     }
-
 
     fn manejar_nuevo(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
@@ -399,10 +413,10 @@ impl Microservicio {
             }
         }
 
-        // 6. Responder Ok|canal|request_id al canal_control
-        let ok_msg = format!("Ok|{}|{}", nombre_doc, request_id);
+        // 6. Responder Canal|canal|request_id al canal_control
+        let ok_msg = format!("CANAL|{}|{}", nombre_doc, request_id);
         if let Err(e) = stream_control.write_all(ok_msg.as_bytes()) {
-            eprintln!("[Microservicio] Error enviando OK por NUEVO: {}", e);
+            eprintln!("[Microservicio] Error enviando CANAL por NUEVO: {}", e);
         }
     }
 
@@ -489,7 +503,7 @@ impl Microservicio {
         };
 
         if docs.contains_key(nombre_doc) {
-            let ok_msg = format!("Ok|{}|{}", nombre_doc, request_id);
+            let ok_msg = format!("CANAL|{}|{}", nombre_doc, request_id);
             if let Err(e) = stream_control.write_all(ok_msg.as_bytes()) {
                 eprintln!("[Microservicio] Error enviando OK por ABRIR: {}", e);
             } else {
