@@ -96,7 +96,7 @@ impl ClienteRedis {
     /// # Retorna
     /// `true` si la conexión fue exitosa, `false` si falló.
     pub fn conectar_a_nodo(&mut self, direccion: &str) -> Result<(), Error> {
-        self.log(&format!("Intentando conectar al nodo {direccion}"));
+        self.log(&format!("Intentando conectar al nodo {}", direccion));
         self.cerrar_conexion_actual();
         let mut nodo = ConexionNodo::nuevo(direccion).map_err(|e| {
             self.log(&format!(
@@ -162,7 +162,6 @@ impl ClienteRedis {
                     }
                 }
             };
-
             let mut pubsub = match pubsub {
                 Some(s) => s,
                 None => {
@@ -178,11 +177,8 @@ impl ClienteRedis {
                 );
                 return;
             }
-
             println!("[THREAD] ✅ SUBSCRIBE enviado a canal '{}'", canal);
-
             let mut buf = Vec::new();
-
             loop {
                 // Check de señal de control
                 match rx_control.try_recv() {
@@ -203,7 +199,6 @@ impl ClienteRedis {
                         break;
                     }
                 }
-
                 let mut temp_buf = [0u8; 1024];
                 match pubsub.read(&mut temp_buf) {
                     Ok(0) => {
@@ -218,7 +213,6 @@ impl ClienteRedis {
                                     "[DEBUG] 📥 Mensaje recibido en hilo escucha '{}': {:?}",
                                     canal, msg
                                 );
-
                                 // Solo loguea si es confirmación de SUBSCRIBE
                                 if let Element::List(elements) = &msg {
                                     if let Some(Element::RedisString(cmd)) = elements.get(0) {
@@ -230,7 +224,6 @@ impl ClienteRedis {
                                         }
                                     }
                                 }
-
                                 Self::procesar_mensaje_pubsub(
                                     &documento, &log, &canal, &msg, &propio_id,
                                 );
@@ -788,38 +781,66 @@ impl ClienteRedis {
 
         let request_id = format!("req-{}", Self::generar_id());
         let comando = format!("NUEVO|{}|{}|{}", nombre, tipo_str, request_id);
+        eprintln!("[DEBUG 2] crear_documento - comando generado: {}", comando);
 
         // Esperamos la respuesta del microservicio
         let respuesta = self
             .solicitar_y_esperar_respuesta(&comando, &request_id)
-            .map_err(|e| format!("Error esperando respuesta del microservicio: {}", e))?;
+            .map_err(|e| {
+                eprintln!("[DEBUG 3] crear_documento - error esperando respuesta: {}", e);
+                format!("Error esperando respuesta del microservicio: {}", e)
+            })?;
+
+        eprintln!("[DEBUG 4] crear_documento - respuesta recibida: {:?}", respuesta);
 
         let canal = match respuesta {
-            MensajeRecibido::CanalAsignado { canal, .. } => canal,
+            MensajeRecibido::CanalAsignado { canal, .. } => {
+                eprintln!("[DEBUG 5] crear_documento - canal asignado: {}", canal);
+                canal
+            }
             MensajeRecibido::Error { motivo, .. } => {
+                eprintln!("[DEBUG 5] crear_documento - error recibido: {}", motivo);
                 return Err(format!("No se pudo crear el documento: {}", motivo))
             }
-            _ => return Err("Respuesta inesperada al crear documento".into()),
+            otro => {
+                eprintln!("[DEBUG 5] crear_documento - respuesta inesperada: {:?}", otro);
+                return Err("Respuesta inesperada al crear documento".into());
+            }
         };
 
         self.log(&format!("[INFO] Canal asignado: {}", canal));
 
-        // Creamos el documento local vacío y lanzamos hilo, esperando confirmación de SUBSCRIBE
+        // Creamos el documento local vacío y lanzamos hilo
         let (tx_escucha, rx_escucha) = std::sync::mpsc::channel();
         let contenido_vacio = Element::RedisString(String::new());
-        self.abrir_editor_y_lanzar_hilo(&canal, &contenido_vacio, tipo_documento, tx_escucha)?;
+        eprintln!("[DEBUG 6] crear_documento - lanzando hilo de escucha");
 
-        // Esperamos confirmación de suscripción del hilo
+        self.abrir_editor_y_lanzar_hilo(&canal, &contenido_vacio, tipo_documento, tx_escucha)
+            .map_err(|e| {
+                eprintln!("[DEBUG 6] Error al lanzar hilo de escucha: {}", e);
+                e
+            })?;
+
+        eprintln!("[DEBUG 7] crear_documento - esperando confirmación de suscripción...");
+
         rx_escucha
             .recv_timeout(std::time::Duration::from_secs(5))
-            .map_err(|_| "Timeout esperando confirmación de suscripción en hilo escucha".to_string())?;
+            .map_err(|_| {
+                eprintln!("[DEBUG 8] crear_documento - timeout esperando confirmación de hilo");
+                "Timeout esperando confirmación de suscripción en hilo escucha".to_string()
+            })?;
 
-        // Enviamos JOIN después de saber que el hilo está escuchando
+        eprintln!("[DEBUG 9] crear_documento - suscripción confirmada, enviando JOIN");
+
         let join_msg = format!("JOIN|{}", self.id);
         let log_consola = self.log_consola.clone();
         self.publicar_mensaje(&log_consola, &canal, &join_msg)
-            .map_err(|e| format!("Error al enviar JOIN a '{}': {:?}", canal, e))?;
+            .map_err(|e| {
+                eprintln!("[DEBUG 10] crear_documento - error enviando JOIN: {:?}", e);
+                format!("Error al enviar JOIN a '{}': {:?}", canal, e)
+            })?;
 
+        eprintln!("[DEBUG 11] crear_documento - finalizado correctamente ✅");
         Ok(())
     }
 
@@ -828,74 +849,85 @@ impl ClienteRedis {
         comando: &str,
         request_id: &str,
     ) -> Result<MensajeRecibido, String> {
-        use std::io::{Read, Write};
-        use std::time::{Duration, Instant};
+        use std::io::Write;
+        use std::sync::mpsc;
+        use std::thread;
+        use std::time::{Duration};
 
         let nodo = self
             .nodo_actual
             .as_ref()
-            .ok_or_else(|| "No hay nodo conectado para comunicarse".to_string())?
+            .ok_or_else(|| "No hay nodo conectado".to_string())?
             .clone();
 
         let mut nodo_guard = nodo
             .lock()
             .map_err(|_| "No se pudo lockear nodo".to_string())?;
 
-        let stream = nodo_guard
-            .obtener_stream_comandos()?; // ✅ acceso correcto al stream
+        let stream_pubsub = nodo_guard
+            .stream_pubsub
+            .as_mut()
+            .ok_or_else(|| "Stream pubsub no disponible".to_string())?
+            .try_clone()
+            .map_err(|e| format!("No se pudo clonar stream_pubsub: {}", e))?;
 
-        // 1. SUBSCRIBE canal_control
-        stream
-            .write_all(b"SUBSCRIBE canal_control\r\n")
-            .map_err(|e| format!("Fallo al enviar SUBSCRIBE: {}", e))?;
+        let (tx, rx) = mpsc::channel();
+        let id_local = self.id.clone();
+        let request_id = request_id.to_string();
 
-        // 2. PUBLICAR el comando (NUEVO o ABRIR)
-        let publish = format!("PUBLISH canal_control {}\r\n", comando);
-        stream
-            .write_all(publish.as_bytes())
-            .map_err(|e| format!("Fallo al publicar mensaje: {}", e))?;
+        // Lanzamos hilo que escucha por canal_control
+        thread::spawn(move || {
+            use std::io::{BufRead, BufReader, Write};
 
-        // 3. Esperar la respuesta
-        let timeout = Duration::from_secs(5);
-        let deadline = Instant::now() + timeout;
-        let mut buffer = Vec::new();
-        let mut temp = [0u8; 1];
+            let mut stream = stream_pubsub;
+            if let Err(e) = stream.write_all(b"SUBSCRIBE canal_control\r\n") {
+                eprintln!("[ERROR hilo] No se pudo enviar SUBSCRIBE: {}", e);
+                return;
+            }
 
-        while Instant::now() < deadline {
-            if let Ok(n) = stream.read(&mut temp) {
-                if n == 0 {
+            let mut reader = BufReader::new(&mut stream);
+            loop {
+                let mut line = String::new();
+                if let Err(e) = reader.read_line(&mut line) {
+                    eprintln!("[ERROR hilo] Error leyendo línea: {}", e);
+                    break;
+                }
+
+                let linea = line.trim();
+                if linea.is_empty() {
                     continue;
                 }
-                buffer.push(temp[0]);
 
-                // Línea completa recibida
-                if temp[0] == b'\n' {
-                    if let Ok(linea) = String::from_utf8(buffer.clone()) {
-                        buffer.clear();
-                        let linea = linea.trim();
-                        if let Some(mensaje) = MensajeRecibido::parsear(linea, &self.id) {
-                            match &mensaje {
-                                MensajeRecibido::CanalAsignado { request_id: rid, .. }
-                                | MensajeRecibido::Error { request_id: rid, .. }
-                                if rid == request_id =>
-                                    {
-                                        // 4. UNSUBSCRIBE
-                                        let _ = stream.write_all(b"UNSUBSCRIBE canal_control\r\n");
-                                        return Ok(mensaje);
-                                    }
-                                _ => {}
-                            }
+                if let Some(mensaje) = MensajeRecibido::parsear(linea, &id_local) {
+                    match &mensaje {
+                        MensajeRecibido::CanalAsignado { request_id: rid, .. }
+                        | MensajeRecibido::Error { request_id: rid, .. } if rid == &request_id => {
+                            let _ = tx.send(mensaje.clone());
+                            let _ = stream.write_all(b"UNSUBSCRIBE canal_control\r\n");
+                            break;
                         }
-                    } else {
-                        buffer.clear(); // limpiar por si hay bytes inválidos
+                        _ => {}
                     }
                 }
             }
-        }
+        });
 
-        // 4. Timeout + UNSUBSCRIBE
-        let _ = stream.write_all(b"UNSUBSCRIBE canal_control\r\n");
-        Err("Timeout esperando respuesta del microservicio".into())
+        // Enviar PUBLISH por stream de comandos
+        let stream_cmd = nodo_guard
+            .obtener_stream_comandos()
+            .map_err(|e| format!("Error obteniendo stream comandos: {}", e))?;
+
+        let mensaje_publish = format!("PUBLISH canal_control {}\r\n", comando);
+        stream_cmd
+            .write_all(mensaje_publish.as_bytes())
+            .map_err(|e| format!("Error enviando PUBLISH: {}", e))?;
+
+        // Esperar respuesta por canal
+        let timeout = Duration::from_secs(5);
+        match rx.recv_timeout(timeout) {
+            Ok(mensaje) => Ok(mensaje),
+            Err(_) => Err("Timeout esperando respuesta del microservicio".to_string()),
+        }
     }
 
     pub fn actualizar_contenido_parcial(
