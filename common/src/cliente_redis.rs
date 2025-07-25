@@ -1157,7 +1157,7 @@ impl ClienteRedis {
                 eprintln!("[WARN] LEAVE recibido pero no hay documento abierto en '{direccion}'");
             }
         } else {
-            eprintln!("[ERROR] No se pudo lockear documento en '{direccion}'",);
+            eprintln!("[ERROR] No se pudo lockear documento en '{}'", direccion);
         }
     }
 
@@ -1177,9 +1177,16 @@ impl ClienteRedis {
 
         let mensaje = format!("{nombre_doc}|{prompt}|{coordenadas}");
 
-        println!("[DEBUG] 📤 Enviando mensaje al canal 'LLM': '{}'", mensaje);
+        println!(
+            "[DEBUG] 📤 Enviando mensaje al canal 'LLM': '{}'",
+            mensaje
+        );
 
         self.publicar_mensaje(&log_arc, "LLM", &mensaje)
             .map_err(|e| format!("Error publicando al microservicio LLM: {:?}", e))
     }
+
+
+
+
 }
