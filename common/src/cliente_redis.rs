@@ -1148,4 +1148,33 @@ impl ClienteRedis {
             eprintln!("[ERROR] No se pudo lockear documento en '{}'", direccion);
         }
     }
+
+    pub fn enviar_prompt_llm(&mut self, prompt: &str, coordenadas: &str) -> Result<(), String> {
+        let log_arc = Arc::clone(&self.log_consola);
+
+        let nombre_doc = {
+            let doc_guard = self
+                .documento_actual
+                .lock()
+                .map_err(|_| "Lock falló".to_string())?;
+            match &*doc_guard {
+                Some(doc) => doc.nombre.clone(),
+                None => return Err("No hay documento abierto".into()),
+            }
+        };
+
+        let mensaje = format!("{nombre_doc}|{prompt}|{coordenadas}");
+
+        println!(
+            "[DEBUG] 📤 Enviando mensaje al canal 'LLM': '{}'",
+            mensaje
+        );
+
+        self.publicar_mensaje(&log_arc, "LLM", &mensaje)
+            .map_err(|e| format!("Error publicando al microservicio LLM: {:?}", e))
+    }
+
+
+
+
 }

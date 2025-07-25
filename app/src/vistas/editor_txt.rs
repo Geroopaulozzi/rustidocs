@@ -7,7 +7,6 @@ use std::sync::Arc;
 /// Al detectar un cambio en el documento remoto, actualiza el buffer local.
 /// Al editar localmente, calcula la diferencia y publica la edición por Pub/Sub.
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
-    // Solo sincronizar si el documento sigue activo:
     if state.documento_activo {
         sincronizar_buffer(ctx, state);
     }
@@ -21,15 +20,45 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         }
 
         ui.separator();
+        ui.label("🧠 Solicitud a la IA:");
+
+        ui.horizontal(|ui| {
+            ui.label("Prompt:");
+            ui.text_edit_singleline(&mut state.prompt_llm);
+        });
+
+        ui.separator();
         ui.label("Contenido:");
 
+        // Editor de texto y detección de selección
         let editor = TextEdit::multiline(&mut state.buffer_edicion)
             .desired_rows(20)
             .lock_focus(true)
             .frame(true)
             .id_source(format!("editor-{}", state.nombre_documento));
 
-        let response = ui.add(editor);
+        let output = editor.show(ui); // TextEditOutput
+        let response = &output.response;
+
+        // Actualizar coordenadas basadas en selección
+        if let Some(range) = output.cursor_range {
+            let start = range.primary.ccursor.index;
+            let end = range.secondary.ccursor.index.max(start);
+            state.coords_llm = format!("{}-{}", start, end);
+        }
+
+        // Mostrar el rango detectado (opcional)
+        ui.label(format!("🔍 Selección actual: {}", state.coords_llm));
+
+        // Botón para enviar a LLM
+        if ui.button("Enviar a LLM").clicked() {
+            if let Ok(mut cliente) = state.cliente.lock() {
+                match cliente.enviar_prompt_llm(&state.prompt_llm, &state.coords_llm) {
+                    Ok(_) => println!("[INFO] Prompt enviado correctamente"),
+                    Err(e) => eprintln!("[ERROR] {}", e),
+                }
+            }
+        }
 
         if response.changed() {
             procesar_edicion(state);

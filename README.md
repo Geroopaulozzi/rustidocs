@@ -63,8 +63,13 @@ Ejecuta automáticamente el cluster_manager, que asigna slots y configura répli
 ```sh
 cargo run --bin microservicio
 ```
+### 3. Levantar el microservicio LLM
 
-### 3. Levantar la aplicación gráfica
+```sh
+cargo run --bin llm
+```
+
+### 4. Levantar la aplicación gráfica
 
 ```sh
 cargo run -p app
