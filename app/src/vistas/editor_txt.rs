@@ -52,7 +52,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         if let Some(range) = output.cursor_range {
             let start = range.primary.ccursor.index;
             let end = range.secondary.ccursor.index.max(start);
-            state.coords_llm = format!("{}-{}", start, end);
+            state.coords_llm = format!("{}:{}", start, end);
         }
 
         // Mostrar el rango detectado (opcional)
