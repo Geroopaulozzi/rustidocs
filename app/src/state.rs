@@ -59,6 +59,9 @@ pub struct AppState {
     pub buffer_planilla: Vec<Vec<String>>,
     pub celda_activa: Option<(usize, usize)>,
     pub buffer_edicion_celda: Option<String>,
+
+    pub prompt_llm: String,
+    pub coords_llm: String,
 }
 
 impl Default for AppState {
@@ -83,6 +86,9 @@ impl Default for AppState {
             buffer_planilla: vec![vec![String::new(); 10]; 10],
             celda_activa: None,
             buffer_edicion_celda: None,
+            prompt_llm: String::new(),
+            coords_llm: String::new(),
+            
         }
     }
 }
