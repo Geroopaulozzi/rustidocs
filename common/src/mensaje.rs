@@ -84,7 +84,7 @@ impl MensajeRecibido {
         match tipo {
             "JOIN" => Self::parsear_join(resto),
             "EDIT" => Self::parsear_edit(resto, id_local),
-            "STATE" => Self::parsear_state(resto),
+            "STATE" => Self::parsear_state(resto),|
             "LEAVE" => Self::parsear_leave(resto),
             "NUEVO" => Self::parsear_nuevo(resto),
             "ABRIR" => Self::parsear_abrir(resto),

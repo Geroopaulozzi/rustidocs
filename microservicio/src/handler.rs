@@ -110,7 +110,7 @@ impl Microservicio {
 
     fn lanzar_hilo_escucha_pubsub(&self, nodo: Arc<Mutex<ConexionNodo>>, direccion: String) {
         let documentos = Arc::clone(&self.documentos);
-        let id_local = self.id.clone(); // ⚠️ Capturamos el ID antes de entrar al hilo
+        let id_local = self.id.clone();
         let nodos = self.nodos.clone();
 
         std::thread::spawn(move || {
@@ -164,14 +164,22 @@ impl Microservicio {
                         buf.extend_from_slice(&temp_buf[..n]);
                         match parse_element(&mut buf) {
                             Ok(Some(msg)) => {
+                                eprintln!(
+                                    "[Microservicio][DEBUG] 📥 Mensaje PubSub bruto recibido: {:?}",
+                                    msg
+                                );
                                 if let Some((canal, payload)) = extraer_canal_y_mensaje_pubsub(&msg)
                                 {
+                                    eprintln!(
+                                        "[Microservicio][DEBUG] ✉️ Canal: '{}', Payload: '{}'",
+                                        canal, payload
+                                    );
                                     Self::interpretar_mensaje(
                                         &documentos,
-                                        &nodos, // ✅ nuevo parámetro agregado
+                                        &nodos,
+                                        &nodo,
                                         &canal,
                                         &payload,
-                                        stream,
                                         &id_local,
                                     );
                                 } else {
@@ -263,9 +271,9 @@ impl Microservicio {
     fn interpretar_mensaje(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
         nodos: &HashMap<String, Arc<Mutex<ConexionNodo>>>,
+        nodo_origen: &Arc<Mutex<ConexionNodo>>,
         canal: &str,
         payload: &str,
-        stream: &mut TcpStream,
         id_local: &str,
     ) {
         eprintln!("[MS] Recibido en canal '{canal}': '{payload}'");
@@ -288,10 +296,10 @@ impl Microservicio {
                 Self::manejar_nuevo(
                     documentos,
                     nodos,
+                    nodo_origen,
                     &nombre,
                     tipo_documento,
                     &request_id,
-                    stream,
                 );
             }
             Some(MensajeRecibido::Abrir {
@@ -303,11 +311,11 @@ impl Microservicio {
                     "[MS] Interpretado como ABRIR - nombre: '{}', request_id: '{}'",
                     nombre, request_id
                 );
-                Self::manejar_abrir(documentos, &nombre, &request_id, stream);
+                Self::manejar_abrir(documentos, nodo_origen, &nombre, &request_id);
             }
             Some(MensajeRecibido::Join { usuario }) => {
                 eprintln!("[MS] Interpretado como JOIN de '{}'", usuario);
-                Self::manejar_join(documentos, canal, &usuario, stream);
+                Self::manejar_join(documentos, nodo_origen,canal, &usuario);
             }
             Some(MensajeRecibido::Edit {
                      inicio,
@@ -345,10 +353,10 @@ impl Microservicio {
     fn manejar_nuevo(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
         nodos: &HashMap<String, Arc<Mutex<ConexionNodo>>>,
+        nodo_origen: &Arc<Mutex<ConexionNodo>>,
         nombre_doc: &str,
         tipo_documento: TipoDocumento,
         request_id: &str,
-        stream_control: &mut TcpStream,
     ) {
         // 1. Lockear los documentos
         let mut docs = match documentos.lock() {
@@ -359,11 +367,14 @@ impl Microservicio {
             }
         };
 
-        // 2. Si el documento ya existe, responder error
+        // 2. Si ya existe, responder error y salir
         if docs.contains_key(nombre_doc) {
             let error_msg = format!("ERROR|Ya existe|{}", request_id);
-            if let Err(e) = stream_control.write_all(error_msg.as_bytes()) {
-                eprintln!("[Microservicio] Error enviando ERROR por NUEVO: {}", e);
+
+            if let Ok(mut nodo) = nodo_origen.lock() {
+                if let Some(stream) = nodo.stream_comandos.as_mut() {
+                    let _ = Microservicio::publicar_mensaje(stream, "canal_control", &error_msg);
+                }
             }
             return;
         }
@@ -371,54 +382,96 @@ impl Microservicio {
         // 3. Crear y registrar el documento
         let doc = Documento::nuevo(nombre_doc, tipo_documento);
         docs.insert(nombre_doc.to_string(), doc);
-
         println!(
             "[Microservicio] Documento '{}' creado como {:?} desde NUEVO",
             nombre_doc, tipo_documento
         );
+        drop(docs); // liberar lock
 
-        drop(docs); // 🔓 Soltar el lock temprano
-
-        // 4. Suscribirse al canal del documento en todos los nodos
-        for (_dir, nodo_arc) in nodos {
-            if let Ok(mut nodo) = nodo_arc.lock() {
-                if let Some(stream) = nodo.stream_pubsub.as_mut() {
-                    let comando = Element::List(vec![
-                        Element::RedisString("SUBSCRIBE".into()),
-                        Element::RedisString(nombre_doc.into()),
-                    ]);
-                    let _ = Microservicio::enviar_elemento_estatico(stream, &comando);
+        // 4. Extraer streams del nodo_origen
+        let (mut stream_comandos_origen, mut stream_pubsub_origen) = {
+            match nodo_origen.lock() {
+                Ok(mut nodo) => {
+                    let s1 = nodo.stream_comandos.as_mut().map(|s| s.try_clone().ok()).flatten();
+                    let s2 = nodo.stream_pubsub.as_mut().map(|s| s.try_clone().ok()).flatten();
+                    (s1, s2)
                 }
-
-                // 5. Persistir con SET en stream de comandos
-                if let Some(stream) = nodo.stream_comandos.as_mut() {
-                    let tipo_str = match tipo_documento {
-                        TipoDocumento::Texto => "TEXTO",
-                        TipoDocumento::Planilla => "PLANILLA",
-                    };
-                    let valor = format!("{}|", tipo_str); // contenido vacío
-                    let comando = Element::List(vec![
-                        Element::RedisString("SET".into()),
-                        Element::RedisString(nombre_doc.into()),
-                        Element::RedisString(valor),
-                    ]);
-                    let _ = Microservicio::enviar_elemento_estatico(stream, &comando);
+                Err(_) => {
+                    eprintln!("[Microservicio] ❌ No se pudo lockear nodo_origen para extraer streams");
+                    return;
                 }
+            }
+        };
+
+        // 5. Suscribirse al canal del documento
+        if let Some(mut stream) = stream_pubsub_origen {
+            let comando = Element::List(vec![
+                Element::RedisString("SUBSCRIBE".into()),
+                Element::RedisString(nombre_doc.into()),
+            ]);
+            let _ = Microservicio::enviar_elemento_estatico(&mut stream, &comando);
+        }
+
+        // 6. Armar el SET
+        let tipo_str = match tipo_documento {
+            TipoDocumento::Texto => "TEXTO",
+            TipoDocumento::Planilla => "PLANILLA",
+        };
+        let valor = format!("{}|", tipo_str);
+        let comando = Element::List(vec![
+            Element::RedisString("SET".into()),
+            Element::RedisString(nombre_doc.into()),
+            Element::RedisString(valor),
+        ]);
+
+        // 7. Intentar SET en nodo_origen
+        let redireccion = if let Some(mut stream) = stream_comandos_origen.as_mut() {
+            if let Some(respuesta) = Microservicio::enviar_elemento_estatico(&mut stream, &comando) {
+                match Self::interpretar_redireccion(&respuesta) {
+                    Ok(()) => None,
+                    Err(opt_dir) => opt_dir,
+                }
+            } else {
+                Some("".to_string())
+            }
+        } else {
+            Some("".to_string())
+        };
+
+        // 8. Si hubo redirección, reenviar SET al nodo correcto
+        if let Some(dir) = redireccion {
+            if let Some(nodo_redir) = nodos.get(&dir) {
+                if let Ok(mut nodo) = nodo_redir.lock() {
+                    if let Some(stream) = nodo.stream_comandos.as_mut() {
+                        let _ = Microservicio::enviar_elemento_estatico(stream, &comando);
+                        println!("[Microservicio] Reenviado SET a {}", dir);
+                    }
+                }
+            } else {
+                eprintln!(
+                    "[Microservicio] ❌ No se encontró conexión para reenviar SET a {}",
+                    dir
+                );
             }
         }
 
-        // 6. Responder Canal|canal|request_id al canal_control
+        // 9. Enviar CANAL|... de vuelta al cliente
         let ok_msg = format!("CANAL|{}|{}", nombre_doc, request_id);
-        if let Err(e) = stream_control.write_all(ok_msg.as_bytes()) {
-            eprintln!("[Microservicio] Error enviando CANAL por NUEVO: {}", e);
+        println!("[Microservicio][DEBUG] Publicando mensaje de confirmación: {}", ok_msg);
+
+        if let Some(mut stream) = stream_comandos_origen {
+            if !Microservicio::publicar_mensaje(&mut stream, "canal_control", &ok_msg) {
+                eprintln!("[Microservicio] ❌ No se pudo publicar mensaje CANAL|...");
+            }
         }
     }
 
+
     fn manejar_join(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
+        nodo_origen: &Arc<Mutex<ConexionNodo>>,
         canal: &str,
         usuario: &str,
-        stream: &mut TcpStream,
     ) {
         eprintln!("[Microservicio] JOIN recibido {usuario}");
         if usuario.is_empty() {
@@ -465,22 +518,33 @@ impl Microservicio {
             usuario,
         );
 
-        if !Self::publicar_mensaje(stream, canal, &state_msg) {
-            eprintln!("[Microservicio] Error enviando STATE al canal '{}'", canal);
+        if let Ok(mut nodo) = nodo_origen.lock() {
+            if let Some(stream) = nodo.stream_comandos.as_mut() {
+                if !Self::publicar_mensaje(stream, canal, &state_msg) {
+                    eprintln!("[Microservicio] Error enviando STATE al canal '{}'", canal);
+                } else {
+                    println!(
+                        "[Microservicio] STATE enviado al canal '{}' tras JOIN",
+                        canal
+                    );
+                }
+            } else {
+                eprintln!(
+                    "[Microservicio] ❌ Nodo '{}' no tiene stream_comandos para enviar STATE",
+                    nodo.id
+                );
+            }
         } else {
-            println!(
-                "[Microservicio] STATE enviado al canal '{}' tras JOIN",
-                canal
-            );
+            eprintln!("[Microservicio] ❌ No se pudo lockear nodo_origen al enviar STATE");
         }
     }
 
 
     fn manejar_abrir(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
+        nodo_origen: &Arc<Mutex<ConexionNodo>>,
         nombre_doc: &str,
         request_id: &str,
-        stream_control: &mut TcpStream,
     ) {
         let docs = match documentos.lock() {
             Ok(d) => d,
@@ -490,25 +554,20 @@ impl Microservicio {
             }
         };
 
+        let canal_control = "canal_control";
         if docs.contains_key(nombre_doc) {
             let ok_msg = format!("CANAL|{}|{}", nombre_doc, request_id);
-            if let Err(e) = stream_control.write_all(ok_msg.as_bytes()) {
-                eprintln!("[Microservicio] Error enviando OK por ABRIR: {}", e);
-            } else {
-                println!(
-                    "[Microservicio] Solicitud ABRIR aceptada: '{}', request_id '{}'",
-                    nombre_doc, request_id
-                );
+            if let Ok(mut nodo) = nodo_origen.lock() {
+                if let Some(stream) = nodo.stream_comandos.as_mut() {
+                    let _ = Microservicio::publicar_mensaje(stream, canal_control, &ok_msg);
+                }
             }
         } else {
             let error_msg = format!("ERROR|No existe|{}", request_id);
-            if let Err(e) = stream_control.write_all(error_msg.as_bytes()) {
-                eprintln!("[Microservicio] Error enviando ERROR por ABRIR: {}", e);
-            } else {
-                println!(
-                    "[Microservicio] Solicitud ABRIR rechazada: documento '{}' no existe",
-                    nombre_doc
-                );
+            if let Ok(mut nodo) = nodo_origen.lock() {
+                if let Some(stream) = nodo.stream_comandos.as_mut() {
+                    let _ = Microservicio::publicar_mensaje(stream, canal_control, &error_msg);
+                }
             }
         }
     }
@@ -577,89 +636,7 @@ impl Microservicio {
         }
     }
 
-    /// Interpreta una respuesta Redis.
-    /// Devuelve:
-    /// - Ok(()) si fue +OK
-    /// - Err(Some(ip:puerto)) si fue -MOVED
-    /// - Err(None) si fue otro error
-    fn interpretar_redireccion(elemento: &Element) -> Result<(), Option<String>> {
-        match elemento {
-            Element::RedisString(s) if s == "OK" => Ok(()),
-            Element::RedisString(s) if s.starts_with("-MOVED") => {
-                let partes: Vec<&str> = s.split_whitespace().collect();
-                if partes.len() == 3 {
-                    Err(Some(partes[2].to_string()))
-                } else {
-                    Err(None)
-                }
-            }
-            _ => Err(None),
-        }
-    }
-
-    /*fn hacer_set_con_redireccion(
-        comando: &Element,
-        nodo_origen: &Arc<Mutex<ConexionNodo>>,
-        conexiones: &HashMap<String, Arc<Mutex<ConexionNodo>>>,
-    ) {
-        if let Ok(mut nodo) = nodo_origen.lock() {
-            if let Some(stream) = nodo.stream_comandos.as_mut() {
-                if let Some(respuesta) = Microservicio::enviar_y_esperar_respuesta(stream, comando) {
-                    match Self::interpretar_redireccion(&respuesta) {
-                        Ok(()) => {
-                            println!("[Microservicio] SET exitoso en nodo_origen");
-                        }
-                        Err(Some(direccion)) => {
-                            println!("[Microservicio] Recibido MOVED, redirigiendo a {}", direccion);
-                            // Buscar conexión existente
-                            if let Some(nodo_redir) = conexiones.get(&direccion) {
-                                if let Ok(mut nodo) = nodo_redir.lock() {
-                                    if let Some(stream2) = nodo.stream_comandos.as_mut() {
-                                        let _ = Microservicio::enviar_y_esperar_respuesta(stream2, comando);
-                                        println!("[Microservicio] SET reenviado a {}", direccion);
-                                    }
-                                }
-                            } else {
-                                eprintln!(
-                                    "[Microservicio] ❌ No se encontró conexión para redirigir a {}",
-                                    direccion
-                                );
-                            }
-                        }
-                        Err(None) => {
-                            eprintln!("[Microservicio] ❌ Error inesperado tras SET");
-                        }
-                    }
-                }
-            }
-        }
-    }*/
-
-    /*pub fn enviar_y_descartar_respuesta(stream: &mut TcpStream, elemento: &Element) -> bool {
-        let data = serialize_element(elemento);
-        if stream.write_all(data.as_bytes()).is_err() {
-            return false;
-        }
-
-        let mut buffer = [0u8; 64];
-        match stream.read(&mut buffer) {
-            Ok(n) => {
-                let respuesta = String::from_utf8_lossy(&buffer[..n]);
-                println!("[MS] Respuesta descartada: {}", respuesta.trim_end());
-                true
-            }
-            Err(e) => {
-                eprintln!("[MS] Error leyendo respuesta de PUBLISH: {}", e);
-                false
-            }
-        }
-    }*/
-
-    /// Envía un comando por el stream y espera una respuesta del servidor.
-    pub fn enviar_y_esperar_respuesta(
-        stream: &mut TcpStream,
-        elemento: &Element,
-    ) -> Option<Element> {
+    pub fn enviar_elemento_estatico(stream: &mut TcpStream, elemento: &Element) -> Option<Element> {
         let data = serialize_element(elemento);
         if stream.write_all(data.as_bytes()).is_err() {
             return None;
@@ -670,4 +647,6 @@ impl Microservicio {
         let mut datos = buffer[..n].to_vec();
         parse_element(&mut datos).ok()?
     }
+
+
 }
