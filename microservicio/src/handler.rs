@@ -271,6 +271,7 @@ impl Microservicio {
     fn interpretar_mensaje(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
         nodos: &HashMap<String, Arc<Mutex<ConexionNodo>>>,
+        nodo_origen: &Arc<Mutex<ConexionNodo>>,
         canal: &str,
         payload: &str,
         id_local: &str,
@@ -296,6 +297,7 @@ impl Microservicio {
                 Self::manejar_nuevo(
                     documentos,
                     nodos,
+                    nodo_origen,
                     &nombre,
                     tipo_documento,
                     &request_id,
@@ -348,6 +350,7 @@ impl Microservicio {
     fn manejar_nuevo(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
         nodos: &HashMap<String, Arc<Mutex<ConexionNodo>>>,
+        nodo_origen: &Arc<Mutex<ConexionNodo>>,
         nombre_doc: &str,
         tipo_documento: TipoDocumento,
         request_id: &str,
@@ -467,8 +470,10 @@ impl Microservicio {
         }
     }
 
+
     fn manejar_join(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
+        nodo_origen: &Arc<Mutex<ConexionNodo>>,
         canal: &str,
         usuario: &str,
         stream_comandos: &TcpStream,
@@ -533,6 +538,7 @@ impl Microservicio {
 
     fn manejar_abrir(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
+        nodo_origen: &Arc<Mutex<ConexionNodo>>,
         nombre_doc: &str,
         request_id: &str,
         stream_comandos: &TcpStream,
@@ -664,4 +670,6 @@ impl Microservicio {
         let mut datos = buffer[..n].to_vec();
         parse_element(&mut datos).ok()?
     }
+
+
 }
