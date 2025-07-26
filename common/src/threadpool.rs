@@ -10,7 +10,10 @@ impl Worker {
     fn new(id: usize, receiver: Arc<Mutex<mpsc::Receiver<Job>>>) -> Worker {
         let thread = thread::spawn(move || {
             loop {
-                let job = receiver.lock().unwrap().recv().unwrap();
+                let job = match receiver.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).recv(){
+                    Ok(job) => job,
+                    Err(_) => break,
+                };
                 println!("worker {id} got a job; executing...");
                 job()
             }
@@ -41,6 +44,6 @@ impl ThreadPool {
         F: FnOnce() + Send + 'static,
     {
         let job = Box::new(f);
-        self.sender.send(job).unwrap();
+        _ = self.sender.send(job);
     }
 }
