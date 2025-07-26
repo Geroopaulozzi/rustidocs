@@ -37,7 +37,7 @@ pub struct ClienteRedis {
     /// Conexiones a nodos (generalmente no se tocan en paralelo)
     pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,
 
-    /// Nodo activo actual; lock si querés soportar MOVED o reconexiones
+    /// Nodo activo actual;
     pub nodo_actual: Option<Arc<Mutex<ConexionNodo>>>,
 
     pub hilo_escucha: Option<std::thread::JoinHandle<()>>,
@@ -873,85 +873,92 @@ impl ClienteRedis {
         comando: &str,
         request_id: &str,
     ) -> Result<MensajeRecibido, String> {
-        use std::io::Write;
+        use std::io::Read;
         use std::sync::mpsc;
         use std::thread;
-        use std::time::{Duration};
+        use std::time::Duration;
 
+        // 1. Clonamos nodo y sacamos lo necesario bajo lock
         let nodo = self
             .nodo_actual
             .as_ref()
             .ok_or_else(|| "No hay nodo conectado".to_string())?
             .clone();
 
-        let mut nodo_guard = nodo
-            .lock()
-            .map_err(|_| "No se pudo lockear nodo".to_string())?;
+        // Scope reducido del lock: solo extraemos `stream_pubsub` y `stream_comandos`
+        let mut stream_pubsub_clon = {
+            let mut guard = nodo
+                .lock()
+                .map_err(|_| "No se pudo lockear nodo".to_string())?;
 
-        let stream_pubsub = nodo_guard
-            .stream_pubsub
-            .as_mut()
-            .ok_or_else(|| "Stream pubsub no disponible".to_string())?
-            .try_clone()
-            .map_err(|e| format!("No se pudo clonar stream_pubsub: {}", e))?;
+            guard
+                .stream_pubsub
+                .as_ref()
+                .ok_or_else(|| "Stream pubsub no disponible".to_string())?
+                .try_clone()
+                .map_err(|e| format!("No se pudo clonar stream_pubsub: {}", e))?
+        };
 
+        // ✅ 2. SUSCRIBIRSE antes de lanzar el hilo de escucha
+        self.suscribirse_a_canal("canal_control")
+            .map_err(|e| format!("Error al suscribirse: {:?}", e))?;
+
+        // ✅ 3. Preparar canal de comunicación hilo ↔ main
         let (tx, rx) = mpsc::channel();
         let id_local = self.id.clone();
         let request_id = request_id.to_string();
 
-        // Lanzamos hilo que escucha por canal_control
+        // ✅ 4. Lanzar hilo de escucha después de suscribirse
         thread::spawn(move || {
-            use std::io::{BufRead, BufReader, Write};
-
-            let mut stream = stream_pubsub;
-            if let Err(e) = stream.write_all(b"SUBSCRIBE canal_control\r\n") {
-                eprintln!("[ERROR hilo] No se pudo enviar SUBSCRIBE: {}", e);
-                return;
-            }
-
-            let mut reader = BufReader::new(&mut stream);
+            use crate::parser::{parse_element, extraer_canal_y_mensaje_pubsub};
+            let mut buf = Vec::new();
             loop {
-                let mut line = String::new();
-                if let Err(e) = reader.read_line(&mut line) {
-                    eprintln!("[ERROR hilo] Error leyendo línea: {}", e);
-                    break;
-                }
-
-                let linea = line.trim();
-                if linea.is_empty() {
-                    continue;
-                }
-
-                if let Some(mensaje) = MensajeRecibido::parsear(linea, &id_local) {
-                    match &mensaje {
-                        MensajeRecibido::CanalAsignado { request_id: rid, .. }
-                        | MensajeRecibido::Error { request_id: rid, .. } if rid == &request_id => {
-                            let _ = tx.send(mensaje.clone());
-                            let _ = stream.write_all(b"UNSUBSCRIBE canal_control\r\n");
-                            break;
+                let mut temp_buf = [0u8; 1024];
+                match stream_pubsub_clon.read(&mut temp_buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        buf.extend_from_slice(&temp_buf[..n]);
+                        match parse_element(&mut buf) {
+                            Ok(Some(elemento)) => {
+                                if let Some((_canal, payload)) = extraer_canal_y_mensaje_pubsub(&elemento) {
+                                    if let Some(msg) = MensajeRecibido::parsear(&payload, &id_local) {
+                                        match &msg {
+                                            MensajeRecibido::CanalAsignado { request_id: rid, .. }
+                                            | MensajeRecibido::Error { request_id: rid, .. }
+                                            if rid == &request_id =>
+                                                {
+                                                    let _ = tx.send(msg.clone());
+                                                    break;
+                                                }
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(e) => {
+                                eprintln!("[ERROR hilo] Error parseando RESP: {}", e);
+                                break;
+                            }
                         }
-                        _ => {}
+                    }
+                    Err(e) => {
+                        eprintln!("[ERROR hilo] Error leyendo stream: {}", e);
+                        break;
                     }
                 }
             }
         });
 
-        // Enviar PUBLISH por stream de comandos
-        let stream_cmd = nodo_guard
-            .obtener_stream_comandos()
-            .map_err(|e| format!("Error obteniendo stream comandos: {}", e))?;
+        // ✅ 5. Publicar comando luego de que el hilo de escucha ya está corriendo
+        let canal = "canal_control";
+        let log = self.log_consola.clone();
+        self.publicar_mensaje(&log, canal, comando)
+            .map_err(|e| format!("Error publicando comando: {:?}", e))?;
 
-        let mensaje_publish = format!("PUBLISH canal_control {}\r\n", comando);
-        stream_cmd
-            .write_all(mensaje_publish.as_bytes())
-            .map_err(|e| format!("Error enviando PUBLISH: {}", e))?;
-
-        // Esperar respuesta por canal
-        let timeout = Duration::from_secs(5);
-        match rx.recv_timeout(timeout) {
-            Ok(mensaje) => Ok(mensaje),
-            Err(_) => Err("Timeout esperando respuesta del microservicio".to_string()),
-        }
+        // ✅ 6. Esperar respuesta del hilo (sin locks activos)
+        rx.recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "Timeout esperando respuesta del microservicio".to_string())
     }
 
     pub fn actualizar_contenido_parcial(
