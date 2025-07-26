@@ -16,20 +16,18 @@ use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::sync::mpsc::Sender;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration};
 use servidor::server_logger::{Event, ServerLogger};
 use servidor::server_logger::Event::ErrorEvent;
 
 
 
-#[derive(Clone)]
 pub struct LlmMicroservice {
     user: String,
     password: String,
     api_key: String,
     pub nodos: HashMap<String, Arc<Mutex<ConexionNodo>>>,
-    client: Client,
-    threadpool: Arc<ThreadPool>,
+    threadpool: ThreadPool,
     logger: Sender<Event>,
 }
 
@@ -41,26 +39,18 @@ impl LlmMicroservice {
         let user = "camel_case".to_string();
         let password = "camel_case".to_string();
         let nodos = HashMap::new();
-        let client = Client::new();
         let threadpool = ThreadPool::new(threads.unwrap_or(10));
         LlmMicroservice {
             user,
             password,
             api_key,
             nodos,
-            client,
-            threadpool: Arc::new(threadpool),
+            threadpool,
             logger
         }
     }
 
-    fn generar_id() -> String {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        format!("cliente-{nanos}")
-    }
+
 
     pub fn send_request(
         request: String,
@@ -116,7 +106,7 @@ impl LlmMicroservice {
                 Ok(nodo) => {
                     self.nodos.insert(direccion.clone(), nodo.clone());
                     _ = self.logger.send(Event::Information(format!(
-                        "[LLM] ✅ Nodo autenticado y registrado: {direccion}"
+                        "Nodo autenticado y registrado: {direccion}"
                     )));
                 }
                 Err(e) => {
@@ -199,7 +189,7 @@ impl LlmMicroservice {
             let mut nodo = nodo_arc.lock().map_err(|_| Error::LockPoisoned)?;
             if let Some(stream) = nodo.stream_pubsub.as_mut() {
                 _ = self.logger.send(Event::Information(format!(
-                    "[LLM] 🔄 Intentando suscripción al canal 'LLM' en nodo {direccion}"
+                    "Intentando suscripción al canal 'LLM' en nodo {direccion}"
                 )));
                 let cmd = Element::List(vec![
                     Element::RedisString("SUBSCRIBE".into()),
@@ -207,30 +197,25 @@ impl LlmMicroservice {
                 ]);
                 let res = Self::enviar_elemento_estatico(stream, &cmd);
                 _ = self.logger.send(Event::Information(format!(
-                    "[LLM] 📡 Respuesta a SUBSCRIBE desde nodo {direccion}: {res:?}"
+                    "Respuesta a SUBSCRIBE desde nodo {direccion}: {res:?}"
                 )));
-
-                // 🚀 Lanzar solo un hilo de escucha (en el primer nodo funcional)
-                let nodo_clonado = Arc::clone(nodo_arc);
-                _ = self.logger.send(Event::Information(format!(
-                    "[LLM] 🛰️ Lanzando hilo de escucha para nodo {direccion}"
-                )));
-                let self_clone = self.clone();
-                thread::spawn(move || {
-                    self_clone.throw_llm_thread(nodo_clonado);
-                });
-
-                // ❗ Salimos del bucle después del primer éxito
-                return Ok(());
+                
             } else {
                 _ = self.logger.send(ErrorEvent(format!(
-                    "[LLM] ❌ Nodo {direccion} sin stream_pubsub disponible"
+                    "Nodo {direccion} sin stream_pubsub disponible"
                 )));
             }
         }
+        for (direccion, nodo_arc) in &self.nodos {
+            _ = self.logger.send(Event::Information(format!(
+                "Lanzando hilo de escucha para nodo {direccion}"
+            )));
+
+            self.throw_llm_thread(nodo_arc);
+        }
 
         _ = self.logger.send(ErrorEvent(
-            "[LLM] ❌ No se pudo suscribir al canal 'LLM' en ningún nodo".to_string(),
+            "No se pudo suscribir al canal 'LLM' en ningún nodo".to_string(),
         ));
         Err(Error::ConnectionLost)
     }
@@ -260,11 +245,11 @@ impl LlmMicroservice {
                         Element::RedisString(channel.clone()),
                     ]);
                     _ = logger.send(Event::Information(format!(
-                        "[LLM] 📍 Nodo usado para PUBLISH JOIN: {:?}",
+                        "Nodo usado para PUBLISH JOIN: {:?}",
                         node.direccion
                     )));
                     _ = logger.send(Event::Information(format!(
-                        "[LLM] 📡 Subscribiéndose a canal '{channel}' para obtener STATE"
+                        "Subscribiéndose a canal '{channel}' para obtener STATE"
                     )));
                     Self::enviar_elemento_estatico(stream, &cmd);
                     thread::sleep(Duration::from_millis(200));
@@ -275,12 +260,12 @@ impl LlmMicroservice {
                         Element::RedisString(format!("JOIN|{user}")),
                     ]);
                     _ = logger.send(Event::Information(format!(
-                        "[LLM] 🚀 JOIN enviado con comando: {:?}",
+                        "JOIN enviado con comando: {:?}",
                         cmd_join
                     )));
                     Self::enviar_elemento_estatico(stream, &cmd_join);
 
-                    _ = logger.send(Event::Information("[LLM] 🕰️ Esperando mensaje STATE...".to_string()));
+                    _ = logger.send(Event::Information("Esperando mensaje STATE...".to_string()));
 
                     let mut buf = Vec::new();
                     loop {
@@ -295,34 +280,30 @@ impl LlmMicroservice {
                                 match parse_element(&mut buf) {
                                     Ok(Some(msg)) => {
                                         _ = logger.send(Event::Information(format!(
-                                            "[LLM] 📥 (STATE) Mensaje recibido: {msg:?}"
+                                            "(STATE) Mensaje recibido: {msg:?}"
                                         )));
 
                                         match &msg {
-                                            Element::Integer(_) => {
-                                                _ = logger.send(Event::Information(format!(
-                                                    "[LLM] 🔕 Ignorando respuesta Integer: {msg:?}"
-                                                )));
-                                                continue;
-                                            }
+                                            
                                             Element::List(elems) => {
                                                 // Ignorar eco JOIN
                                                 if elems.len() >= 3 {
                                                     if let Some(Element::RedisString(payload)) = elems.get(2) {
                                                         if payload.starts_with("JOIN|") {
-                                                            _ = logger.send(Event::Information("[LLM] 🔄 Ignorando eco de JOIN propio".to_string()));
+                                                            _ = logger.send(Event::Information("Ignorando eco de JOIN propio".to_string()));
                                                             continue;
                                                         }
                                                     }
                                                 }
 
                                                 if let Some(content) = Self::procesar_mensaje_pubsub(&msg, logger.clone()) {
+                                                    
                                                     return (Ok(content), Some(node));
                                                 }
                                             }
                                             _ => {
                                                 _ = logger.send(Event::Information(format!(
-                                                    "[LLM] 🔕 Ignorando mensaje no tipo List: {msg:?}"
+                                                    "Ignorando mensaje no tipo List: {msg:?}"
                                                 )));
                                                 continue;
                                             }
@@ -330,7 +311,7 @@ impl LlmMicroservice {
                                     }
                                     Ok(None) => {
                                         _ = logger.send(Event::Information(
-                                            "[LLM] 📡 Mensaje incompleto, esperando más datos...".to_string(),
+                                            "Mensaje incompleto, esperando más datos...".to_string(),
                                         ));
                                     }
                                     Err(e) => {
@@ -351,47 +332,11 @@ impl LlmMicroservice {
             }
         }
 
-        _ = logger.send(ErrorEvent("[LLM] ❌ No se pudo obtener STATE desde ningún nodo".to_string()));
+        _ = logger.send(ErrorEvent("No se pudo obtener STATE desde ningún nodo".to_string()));
         (Err(Error::ConnectionLost), None)
     }
 
-
-
-    pub fn publicar_mensaje_estatico(
-        nodo: &mut ConexionNodo,
-        canal: &str,
-        mensaje: &str,
-    ) -> Result<(), Error> {
-        let comando = Element::List(vec![
-            Element::RedisString("PUBLISH".into()),
-            Element::RedisString(canal.into()),
-            Element::RedisString(mensaje.into()),
-        ]);
-
-        // Enviar el comando usando el nodo proporcionado
-        let respuesta = {
-            let stream = nodo.stream_comandos.as_mut().ok_or(Error::ConnectionLost)?;
-
-            let data = serialize_element(&comando);
-            stream
-                .write_all(data.as_bytes())
-                .map_err(|_| Error::ConnectionLost)?;
-
-            let mut buffer = [0u8; 1024];
-            let n = stream
-                .read(&mut buffer)
-                .map_err(|_| Error::ConnectionLost)?;
-            let mut datos = buffer[..n].to_vec();
-
-            parse_element(&mut datos).map_err(|_| Error::ConnectionLost)?
-        };
-
-        if respuesta.is_none() {
-            return Err(Error::ConnectionLost);
-        }
-
-        Ok(())
-    }
+    
 
     pub fn procesar_mensaje_pubsub(mensaje: &Element, logger: Sender<Event>) -> Option<String> {
         // Desempaquetar listas anidadas: [ [ "unsubscribe", canal, count ] ] → [ "unsubscribe", canal, count ]
@@ -460,7 +405,7 @@ impl LlmMicroservice {
     }
 
 
-    fn publish(
+    fn publish_and_leave(
         connection: ConexionNodo,
         channel: String,
         coordinates: String,
@@ -494,7 +439,7 @@ impl LlmMicroservice {
         }
     }
 
-    fn throw_llm_thread(&self, nodo: Arc<Mutex<ConexionNodo>>) {
+    fn throw_llm_thread(&self, nodo: &Arc<Mutex<ConexionNodo>>) {
         let mut guard = match nodo.lock() {
             Ok(g) => g,
             Err(_) => {
@@ -540,9 +485,9 @@ impl LlmMicroservice {
                                 )));
 
                                 if canal != "LLM" {
-                                    _ = self.logger.send(Event::Information(format!(
-                                        "[LLM] ⚠️ Ignorando mensaje porque canal no es 'LLM'"
-                                    )));
+                                    _ = self.logger.send(Event::Information(
+                                        " Ignorando mensaje porque canal no es 'LLM'".to_string()
+                                    ));
                                     continue;
                                 }
 
@@ -583,9 +528,9 @@ impl LlmMicroservice {
                                             ) {
                                                 Ok(response) => {
                                                     _ = logger.send(Event::Information(format!(
-                                                        "[LLM] ✅ Respuesta generada: {response}"
+                                                        "Respuesta generada: {response}"
                                                     )));
-                                                    LlmMicroservice::publish(
+                                                    LlmMicroservice::publish_and_leave(
                                                         connection,
                                                         destination,
                                                         coordinates,
@@ -595,14 +540,14 @@ impl LlmMicroservice {
                                                 }
                                                 Err(error) => {
                                                     _ = logger.send(ErrorEvent(format!(
-                                                        "[LLM] ❌ Error al generar respuesta IA: {error}"
+                                                        "Error al generar respuesta IA: {error}"
                                                     )));
                                                 }
                                             }
                                         }
                                         (Err(e), _) => {
                                             _ = logger.send(ErrorEvent(format!(
-                                                "[LLM] ❌ Error al obtener STATE: {e}"
+                                                "Error al obtener STATE: {e}"
                                             )));
                                         }
                                         (Ok(_), None) => unreachable!(),
@@ -614,7 +559,7 @@ impl LlmMicroservice {
                 }
                 Err(e) => {
                     _ = self.logger.send(ErrorEvent(format!(
-                        "[LLM] ❌ Error de lectura del stream: {e}"
+                        "Error de lectura del stream: {e}"
                     )));
                     break;
                 }
