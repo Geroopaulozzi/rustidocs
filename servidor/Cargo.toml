@@ -19,3 +19,7 @@ rand_core = "0.6.4"
 name = "servidor"
 path = "src/lib.rs"
 
+[[bin]]
+name = "nodo_main"
+path = "src/bin/nodo_main.rs"
+

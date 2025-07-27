@@ -1,0 +1,98 @@
+version: '3.9'
+
+services:
+  nodo_0:
+    build:
+      context: .
+      dockerfile: servidor/Dockerfile
+    command: ["/app/target/release/nodo_main", "/app/servidor/nodo_0.conf"]
+    volumes:
+      - ./nodos/nodo_0.conf:/app/servidor/nodo_0.conf
+      - ./nodos:/app/nodos
+      - ./data:/app/data
+
+  nodo_1:
+    build:
+      context: .
+      dockerfile: servidor/Dockerfile
+    command: ["/app/target/release/nodo_main", "/app/servidor/nodo_1.conf"]
+    volumes:
+      - ./nodos/nodo_1.conf:/app/servidor/nodo_1.conf
+      - ./nodos:/app/nodos
+      - ./data:/app/data
+
+  nodo_2:
+    build:
+      context: .
+      dockerfile: servidor/Dockerfile
+    command: ["/app/target/release/nodo_main", "/app/servidor/nodo_2.conf"]
+    volumes:
+      - ./nodos/nodo_2.conf:/app/servidor/nodo_2.conf
+      - ./nodos:/app/nodos
+      - ./data:/app/data
+
+#  nodo_3:
+#    build:
+#      context: .
+#      dockerfile: servidor/Dockerfile
+#    command: ["/app/servidor/target/release/nodo_main", "/app/servidor/nodo_3.conf"]
+#    volumes:
+#      - ./nodos/nodo_3.conf:/app/servidor/nodo_3.conf
+
+#  nodo_4:
+#    build:
+#      context: .
+#      dockerfile: servidor/Dockerfile
+#    command: ["/app/servidor/target/release/nodo_main", "/app/servidor/nodo_4.conf"]
+#    volumes:
+#      - ./nodos/nodo_4.conf:/app/servidor/nodo_4.conf
+#
+#  nodo_5:
+#    build:
+#      context: .
+#      dockerfile: servidor/Dockerfile
+#    command: ["/app/servidor/target/release/nodo_main", "/app/servidor/nodo_5.conf"]
+#    volumes:
+#      - ./nodos/nodo_5.conf:/app/servidor/nodo_5.conf
+#
+#  nodo_6:
+#    build:
+#      context: .
+#      dockerfile: servidor/Dockerfile
+#    command: ["/app/servidor/target/release/nodo_main", "/app/servidor/nodo_6.conf"]
+#    volumes:
+#      - ./nodos/nodo_6.conf:/app/servidor/nodo_6.conf
+#
+#  nodo_7:
+#    build:
+#      context: .
+#      dockerfile: servidor/Dockerfile
+#    command: ["/app/servidor/target/release/nodo_main", "/app/servidor/nodo_7.conf"]
+#    volumes:
+#      - ./nodos/nodo_7.conf:/app/servidor/nodo_7.conf
+#
+#  nodo_8:
+#    build:
+#      context: .
+#      dockerfile: servidor/Dockerfile
+#    command: ["/app/servidor/target/release/nodo_main", "/app/servidor/nodo_8.conf"]
+#    volumes:
+#      - ./nodos/nodo_8.conf:/app/servidor/nodo_8.conf
+
+
+  microservicio:
+    build:
+      context: .
+      dockerfile: microservicio/Dockerfile
+    container_name: microservicio
+    depends_on:
+      - nodo_0
+      - nodo_1
+      - nodo_2
+#      - nodo_3
+#      - nodo_4
+#      - nodo_5
+#      - nodo_6
+#      - nodo_7
+#      - nodo_8
+    command: ["./target/release/microservicio"]

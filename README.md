@@ -51,9 +51,9 @@ cargo build
 
 Este script lanza múltiples nodos Redis, cargando su configuración o en caso de que haya, desde el backup.
 
-**Si se agrega el parametro --master:**
+**Si se agrega el parametro --manager:**
 ```sh
-./levantar_cluster.sh --master
+./levantar_cluster.sh --manager
 ```
 Ejecuta automáticamente el cluster_manager, que asigna slots y configura réplicas para cada master.
 
