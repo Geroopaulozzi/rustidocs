@@ -42,6 +42,10 @@ pub enum Mensaje {
         from_id: String,
         epoch: u64,
     },
+    PubSubForward {
+        channel: String,
+        message: String,
+    },
 }
 
 impl Mensaje {
@@ -119,6 +123,11 @@ impl Mensaje {
                 buf.push(FAILOVER_AUTH_ACK);
                 buf.extend(string_to_bytes(from_id));
                 buf.extend(epoch.to_le_bytes());
+            }
+            Mensaje::PubSubForward { channel, message } => {
+                buf.push(PUBSUB_FORWARD);
+                buf.extend(string_to_bytes(channel));
+                buf.extend(string_to_bytes(message));
             }
         }
         buf
@@ -237,6 +246,15 @@ impl Mensaje {
                 offset += used1;
                 let epoch = read_u64(buf, &mut offset)?;
                 Ok(Mensaje::FailoverAuthAck { from_id, epoch })
+            }
+            PUBSUB_FORWARD => {
+                let (chan, used1) = string_from_bytes(&buf[offset..])?;
+                offset += used1;
+                let (msg, _used2) = string_from_bytes(&buf[offset..])?;
+                Ok(Mensaje::PubSubForward {
+                    channel: chan,
+                    message: msg,
+                })
             }
             _ => Err(format!("Tipo de mensaje desconocido: {}", tipo)),
         }
