@@ -140,6 +140,7 @@ impl ClienteRedis {
         nodo: Arc<Mutex<ConexionNodo>>,
         canal: String,
         rx_control: Receiver<MensajeControl>,
+        tx_ready: Sender<()>,
     ) -> std::thread::JoinHandle<()> {
         std::thread::spawn(move || {
             println!(
@@ -171,6 +172,7 @@ impl ClienteRedis {
                 }
             };
 
+            // Enviar SUBSCRIBE
             if let Err(e) = Self::escribir_subscribe(&mut pubsub, &canal) {
                 eprintln!(
                     "[ERROR] Falló enviar SUBSCRIBE al canal '{}': {}",
@@ -179,6 +181,12 @@ impl ClienteRedis {
                 return;
             }
             println!("[THREAD] ✅ SUBSCRIBE enviado a canal '{}'", canal);
+
+            // ✅ Avisamos que ya se puede continuar
+            if let Err(e) = tx_ready.send(()) {
+                eprintln!("[THREAD] ❌ No se pudo enviar confirmación de suscripción: {}", e);
+            }
+
             let mut buf = Vec::new();
             loop {
                 // Check de señal de control
@@ -200,6 +208,7 @@ impl ClienteRedis {
                         break;
                     }
                 }
+
                 let mut temp_buf = [0u8; 1024];
                 match pubsub.read(&mut temp_buf) {
                     Ok(0) => {
@@ -766,6 +775,7 @@ impl ClienteRedis {
             nodo,
             nombre.to_string(),
             rx_control,
+            tx_ready,
         );
 
         self.tx_control = Some(tx_control);
@@ -847,12 +857,12 @@ impl ClienteRedis {
 
         eprintln!("[DEBUG 7] crear_documento - esperando confirmación de suscripción...");
 
-        rx_escucha
+        _=rx_escucha
             .recv_timeout(std::time::Duration::from_secs(5))
             .map_err(|_| {
                 eprintln!("[DEBUG 8] crear_documento - timeout esperando confirmación de hilo");
                 "Timeout esperando confirmación de suscripción en hilo escucha".to_string()
-            })?;
+            });
 
         eprintln!("[DEBUG 9] crear_documento - suscripción confirmada, enviando JOIN");
 
