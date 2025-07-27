@@ -9,3 +9,4 @@ pub const ASSIGN_REPLICA: u8 = 7;
 pub const FAIL: u8 = 100;
 pub const FAILOVER_AUTH_REQUEST: u8 = 10;
 pub const FAILOVER_AUTH_ACK: u8 = 11;
+pub const PUBSUB_FORWARD: u8 = 12; 
