@@ -355,6 +355,15 @@ pub fn procesar_mensajes(
                     }
                 }
             }
+            Mensaje::PubSubForward { channel, message } => {
+                if let Ok(n) = nodo.lock() {
+                    let enviados = n.pubsub_registry.dispatch(&channel, &message);
+                    n.log_important(&format!(
+                        "[{}] PubSubForward recibido: '{}' → {} suscriptores locales",
+                        n.info.id, channel, enviados
+                    ));
+                }
+            }
         }
     }
 }
