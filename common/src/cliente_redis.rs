@@ -198,6 +198,7 @@ impl ClienteRedis {
                         break;
                     }
                 }
+
                 let mut temp_buf = [0u8; 1024];
                 match pubsub.read(&mut temp_buf) {
                     Ok(0) => {
