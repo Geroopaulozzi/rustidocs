@@ -72,6 +72,27 @@ pub fn new_command_handler(
         "SET" => handle_set(&mut nodo, &clave, args.get(2), mensaje, bus),
         "GET" => handle_get(&nodo, &clave),
         "DEL" => handle_del(&mut nodo, &clave, mensaje),
+        "PUBLISH" => {
+            if let (Some(Element::RedisString(channel)), Some(Element::RedisString(payload))) =
+                (args.get(1), args.get(2))
+            {
+                // Publicar local
+                let local_count = nodo.pubsub_registry.dispatch(channel, payload);
+                nodo.log_info(&format!(
+                    "[{}] Publicado localmente en '{}' a {} subscriptores",
+                    nodo.info.id, channel, local_count
+                ));
+
+                bus.broadcast(&nodo.info.id, &nodo.tabla_nodos, &Mensaje::PubSubForward {
+                    channel: channel.clone(),
+                    message: payload.clone(),
+                });
+
+                Element::Integer(local_count as i32)
+            } else {
+                Element::ErrorType("ERR argumentos PUBLISH".into())
+            }
+        }
         _ => Element::ErrorType(format!("ERR comando no soportado: {}", comando)),
     }
 }
