@@ -271,10 +271,11 @@ impl Microservicio {
     fn interpretar_mensaje(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
         nodos: &HashMap<String, Arc<Mutex<ConexionNodo>>>,
-        nodo_origen: &Arc<Mutex<ConexionNodo>>,
         canal: &str,
         payload: &str,
         id_local: &str,
+        stream_pubsub: &TcpStream,
+        stream_comandos: &TcpStream,
         stream_pubsub: &TcpStream,
         stream_comandos: &TcpStream,
     ) {
@@ -297,7 +298,6 @@ impl Microservicio {
                 Self::manejar_nuevo(
                     documentos,
                     nodos,
-                    nodo_origen,
                     &nombre,
                     tipo_documento,
                     &request_id,
@@ -472,7 +472,6 @@ impl Microservicio {
 
     fn manejar_join(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
-        nodo_origen: &Arc<Mutex<ConexionNodo>>,
         canal: &str,
         usuario: &str,
         stream_comandos: &TcpStream,
@@ -549,12 +548,11 @@ impl Microservicio {
         }
     }
 
-
     fn manejar_abrir(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
-        nodo_origen: &Arc<Mutex<ConexionNodo>>,
         nombre_doc: &str,
         request_id: &str,
+        stream_comandos: &TcpStream,
     ) {
         let docs = match documentos.lock() {
             Ok(d) => d,
@@ -565,20 +563,17 @@ impl Microservicio {
         };
 
         let canal_control = "canal_control";
-        if docs.contains_key(nombre_doc) {
-            let ok_msg = format!("CANAL|{}|{}", nombre_doc, request_id);
-            if let Ok(mut nodo) = nodo_origen.lock() {
-                if let Some(stream) = nodo.stream_comandos.as_mut() {
-                    let _ = Microservicio::publicar_mensaje(stream, canal_control, &ok_msg);
-                }
-            }
+
+        let mensaje = if docs.contains_key(nombre_doc) {
+            format!("CANAL|{}|{}", nombre_doc, request_id)
         } else {
-            let error_msg = format!("ERROR|No existe|{}", request_id);
-            if let Ok(mut nodo) = nodo_origen.lock() {
-                if let Some(stream) = nodo.stream_comandos.as_mut() {
-                    let _ = Microservicio::publicar_mensaje(stream, canal_control, &error_msg);
-                }
-            }
+            format!("ERROR|No existe|{}", request_id)
+        };
+
+        if let Ok(mut stream) = stream_comandos.try_clone() {
+            let _ = Microservicio::publicar_mensaje(&mut stream, canal_control, &mensaje);
+        } else {
+            eprintln!("[Microservicio] ❌ No se pudo clonar stream_comandos para ABRIR");
         }
     }
 
