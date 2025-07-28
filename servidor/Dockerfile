@@ -1,23 +1,19 @@
-FROM debian:bullseye-slim
+FROM rustlang/rust:nightly AS builder
 
-# 1. Dependencias necesarias
-RUN apt-get update && apt-get install -y \
-    curl build-essential pkg-config libssl-dev git
-
-# 2. Instalar Rust (stable por defecto)
-RUN curl https://sh.rustup.rs -sSf | sh -s -- -y
-ENV PATH="/root/.cargo/bin:${PATH}"
-
-# 3. Copiar todo el proyecto
+# 1. Directorio de trabajo
 WORKDIR /app
+
+# 2. Copiar todo el proyecto al contenedor
 COPY . .
 
-# 4. Symlink para que funcionen los paths relativos como ../common
+# 3. Symlink para que funcionen los paths relativos como ../common
 RUN ln -s /app/common /common
 
-# 5. Build release del binario
+# 4. Moverse al directorio del binario principal y compilar
 WORKDIR /app/servidor
-RUN cargo build --release --bin nodo_main
+RUN echo "👉 Compilando nodo_main..." && \
+    cargo build --release --bin nodo_main && \
+    echo "✅ Compilado exitosamente"
 
-# 6. Ejecutar
+# 5. Ejecutar el binario compilado (opcional si usás múltiples servicios)
 CMD ["/app/target/release/nodo_main"]
