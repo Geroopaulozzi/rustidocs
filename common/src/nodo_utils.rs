@@ -1,7 +1,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Devuelve una lista de nodos master disponibles leyendo los archivos de configuración en /nodos.
+/// Detecta si el proceso se está ejecutando dentro de un contenedor Docker.
+fn corriendo_en_docker() -> bool {
+    if let Ok(cgroup) = fs::read_to_string("/proc/1/cgroup") {
+        cgroup.contains("docker") || cgroup.contains("containerd")
+    } else {
+        false
+    }
+}
+
+/// Devuelve una lista de nodos master leyendo archivos de configuración en /nodos.
 /// Cada nodo se representa como una tupla (id, "ip:puerto").
 pub fn cargar_nodos_master() -> Vec<(String, String)> {
     let mut masters = Vec::new();
@@ -9,6 +18,11 @@ pub fn cargar_nodos_master() -> Vec<(String, String)> {
     // Ruta relativa al raíz del proyecto
     let ruta_base: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../nodos");
     println!("[DEBUG] Buscando nodos en: {}", ruta_base.display());
+
+    let en_docker = corriendo_en_docker();
+    if en_docker {
+        println!("[DEBUG] Ejecutando dentro de Docker: activando reemplazo de IP");
+    }
 
     if let Ok(entries) = fs::read_dir(&ruta_base) {
         for entry in entries.flatten() {
@@ -37,6 +51,11 @@ pub fn cargar_nodos_master() -> Vec<(String, String)> {
                 }
 
                 if es_master && !id.is_empty() && !ip.is_empty() && !puerto.is_empty() {
+                    if en_docker && ip == "127.0.0.1" {
+                        println!("[DEBUG] Reemplazando IP 127.0.0.1 por nombre de contenedor '{}'", id);
+                        ip = id.clone();
+                    }
+
                     let direccion = format!("{}:{}", ip, puerto);
                     println!("[DEBUG] Nodo master detectado: {} ({})", id, direccion);
                     masters.push((id, direccion));

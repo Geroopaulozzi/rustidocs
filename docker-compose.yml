@@ -39,56 +39,101 @@ services:
       - ./data:/app/data
     ports:
       - "7002:7002"
-#
-##  nodo_3:
-##    build:
-##      context: .
-##      dockerfile: servidor/Dockerfile
-##    command: ["/app/servidor/target/release/nodo_main", "/app/servidor/nodo_3.conf"]
-##    volumes:
-##      - ./nodos/nodo_3.conf:/app/servidor/nodo_3.conf
-#
-##  nodo_4:
-##    build:
-##      context: .
-##      dockerfile: servidor/Dockerfile
-##    command: ["/app/servidor/target/release/nodo_main", "/app/servidor/nodo_4.conf"]
-##    volumes:
-##      - ./nodos/nodo_4.conf:/app/servidor/nodo_4.conf
-##
-##  nodo_5:
-##    build:
-##      context: .
-##      dockerfile: servidor/Dockerfile
-##    command: ["/app/servidor/target/release/nodo_main", "/app/servidor/nodo_5.conf"]
-##    volumes:
-##      - ./nodos/nodo_5.conf:/app/servidor/nodo_5.conf
-##
-##  nodo_6:
-##    build:
-##      context: .
-##      dockerfile: servidor/Dockerfile
-##    command: ["/app/servidor/target/release/nodo_main", "/app/servidor/nodo_6.conf"]
-##    volumes:
-##      - ./nodos/nodo_6.conf:/app/servidor/nodo_6.conf
-##
-##  nodo_7:
-##    build:
-##      context: .
-##      dockerfile: servidor/Dockerfile
-##    command: ["/app/servidor/target/release/nodo_main", "/app/servidor/nodo_7.conf"]
-##    volumes:
-##      - ./nodos/nodo_7.conf:/app/servidor/nodo_7.conf
-##
-##  nodo_8:
-##    build:
-##      context: .
-##      dockerfile: servidor/Dockerfile
-##    command: ["/app/servidor/target/release/nodo_main", "/app/servidor/nodo_8.conf"]
-##    volumes:
-##      - ./nodos/nodo_8.conf:/app/servidor/nodo_8.conf
-#
-#
+  nodo_3:
+    build:
+      context: .
+      dockerfile: servidor/Dockerfile
+    command: ["/app/target/release/nodo_main", "/app/servidor/nodo_3.conf"]
+    volumes:
+      - ./nodos/nodo_3.conf:/app/servidor/nodo_3.conf
+      - ./nodos:/app/nodos
+      - ./nodos/logs:/app/nodos/logs
+      - ./data:/app/data
+    ports:
+      - "7003:7003"
+
+  nodo_4:
+    build:
+      context: .
+      dockerfile: servidor/Dockerfile
+    command: ["/app/target/release/nodo_main", "/app/servidor/nodo_4.conf"]
+    volumes:
+      - ./nodos/nodo_4.conf:/app/servidor/nodo_4.conf
+      - ./nodos:/app/nodos
+      - ./nodos/logs:/app/nodos/logs
+      - ./data:/app/data
+    ports:
+      - "7004:7004"
+  nodo_5:
+    build:
+      context: .
+      dockerfile: servidor/Dockerfile
+    command: ["/app/target/release/nodo_main", "/app/servidor/nodo_5.conf"]
+    volumes:
+      - ./nodos/nodo_5.conf:/app/servidor/nodo_5.conf
+      - ./nodos:/app/nodos
+      - ./nodos/logs:/app/nodos/logs
+      - ./data:/app/data
+    ports:
+      - "7005:7005"
+
+  nodo_6:
+    build:
+      context: .
+      dockerfile: servidor/Dockerfile
+    command: ["/app/target/release/nodo_main", "/app/servidor/nodo_6.conf"]
+    volumes:
+      - ./nodos/nodo_6.conf:/app/servidor/nodo_6.conf
+      - ./nodos:/app/nodos
+      - ./nodos/logs:/app/nodos/logs
+      - ./data:/app/data
+    ports:
+      - "7006:7006"
+
+  nodo_7:
+    build:
+      context: .
+      dockerfile: servidor/Dockerfile
+    command: ["/app/target/release/nodo_main", "/app/servidor/nodo_7.conf"]
+    volumes:
+      - ./nodos/nodo_7.conf:/app/servidor/nodo_7.conf
+      - ./nodos:/app/nodos
+      - ./nodos/logs:/app/nodos/logs
+      - ./data:/app/data
+    ports:
+      - "7007:7007"
+  nodo_8:
+    build:
+      context: .
+      dockerfile: servidor/Dockerfile
+    command: ["/app/target/release/nodo_main", "/app/servidor/nodo_8.conf"]
+    volumes:
+      - ./nodos/nodo_8.conf:/app/servidor/nodo_8.conf
+      - ./nodos:/app/nodos
+      - ./nodos/logs:/app/nodos/logs
+      - ./data:/app/data
+    ports:
+      - "7008:7008"
+
+  cluster_manager:
+    build:
+      context: .
+      dockerfile: servidor/Dockerfile
+    container_name: cluster_manager
+    depends_on:
+      - nodo_0
+      - nodo_1
+      - nodo_2
+      - nodo_3
+      - nodo_4
+      - nodo_5
+      - nodo_6
+      - nodo_7
+      - nodo_8
+    volumes:
+      - ./nodos:/app/nodos
+      - ./data:/app/data
+    command: ["/bin/bash", "-c", "sleep 5 && ./target/release/cluster_manager"]
   microservicio:
     build:
       context: .
@@ -98,12 +143,20 @@ services:
       - nodo_0
       - nodo_1
       - nodo_2
+      - nodo_3
+      - nodo_4
+      - nodo_5
+      - nodo_6
+      - nodo_7
+      - nodo_8
     volumes:
       - ./nodos:/app/nodos
       - ./data:/app/data
     command: ["./target/release/microservicio"]
-    extra_hosts:
-      - "nodo_0:192.168.65.2"
-      - "nodo_1:192.168.65.2"
-      - "nodo_2:192.168.65.2"
-      - "127.0.0.1:host-gateway"
+    # extra_hosts:
+    #   - "nodo_0:192.168.65.2"
+    #   - "nodo_1:192.168.65.2"
+    #   - "nodo_2:192.168.65.2"
+    #   - "127.0.0.1:host-gateway"
+
+
