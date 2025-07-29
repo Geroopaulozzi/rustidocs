@@ -49,6 +49,10 @@ pub struct AppState {
     /// Nombre del documento que está siendo editado.
     pub nombre_documento: String,
 
+    /// Último contenido enviado por procesar_edicion.
+    /// Se usa para detectar si el texto del editor cambió desde el último envío.
+    pub ultimo_buffer_enviado: String,
+
     /// Buffer local con el contenido del documento en edición.
     pub buffer_edicion: String,
     pub username: String,
