@@ -397,7 +397,8 @@ impl Microservicio {
                 Element::RedisString("SUBSCRIBE".into()),
                 Element::RedisString(nombre_doc.into()),
             ]);
-            let _ = Microservicio::enviar_elemento_estatico(&mut sp, &comando);
+            let _ = Microservicio::enviar_y_esperar_respuesta(&mut sp, &comando);
+            eprintln!("[Microservicio] mensaje:{}", comando);
         } else {
             eprintln!("[Microservicio] ❌ No se pudo clonar stream_pubsub para SUBSCRIBE");
         }
@@ -416,7 +417,7 @@ impl Microservicio {
 
         // 6) Intentar SET en el stream_comandos recibido
         let redireccion = if let Ok(mut sc) = stream_comandos.try_clone() {
-            if let Some(respuesta) = Microservicio::enviar_elemento_estatico(&mut sc, &comando_set) {
+            if let Some(respuesta) = Microservicio::enviar_y_esperar_respuesta(&mut sc, &comando_set) {
                 match Self::interpretar_redireccion(&respuesta) {
                     Ok(()) => None,
                     Err(opt_dir) => opt_dir,
@@ -435,7 +436,7 @@ impl Microservicio {
                 if let Ok(mut guard) = nodo_redir.lock() {
                     if let Some(stream) = guard.stream_comandos.as_ref() {
                         if let Ok(mut s) = stream.try_clone() {
-                            let _ = Microservicio::enviar_elemento_estatico(&mut s, &comando_set);
+                            let _ = Microservicio::enviar_y_esperar_respuesta(&mut s, &comando_set);
                             println!("[Microservicio] Reenviado SET a {}", dir);
                         } else {
                             eprintln!("[Microservicio] ❌ No se pudo clonar stream_comandos de {}", dir);
@@ -569,7 +570,7 @@ impl Microservicio {
     }
 
 
-    pub fn publicar_mensaje(pubsub_stream: &mut TcpStream, canal: &str, mensaje: &str) -> bool {
+    pub fn publicar_mensaje(stream: &mut TcpStream, canal: &str, mensaje: &str) -> bool {
         let comando = Element::List(vec![
             Element::RedisString("PUBLISH".into()),
             Element::RedisString(canal.into()),
@@ -632,7 +633,29 @@ impl Microservicio {
         }
     }
 
-    pub fn enviar_elemento_estatico(stream: &mut TcpStream, elemento: &Element) -> Option<Element> {
+    pub fn enviar_y_descartar_respuesta(stream: &mut TcpStream, elemento: &Element) -> bool {
+        let data = serialize_element(elemento);
+        if stream.write_all(data.as_bytes()).is_err() {
+            return false;
+        }
+
+        // Leer la respuesta (ej. :1\r\n) y descartarla
+        let mut buffer = [0u8; 64];
+        match stream.read(&mut buffer) {
+            Ok(n) => {
+                let respuesta = String::from_utf8_lossy(&buffer[..n]);
+                println!("[MS] Respuesta descartada: {}", respuesta.trim_end());
+                true
+            }
+            Err(e) => {
+                eprintln!("[MS] Error leyendo respuesta de PUBLISH: {}", e);
+                false
+            }
+        }
+    }
+
+    /// Envía un comando por el stream y espera una respuesta del servidor.
+    pub fn enviar_y_esperar_respuesta(stream: &mut TcpStream, elemento: &Element) -> Option<Element> {
         let data = serialize_element(elemento);
         if stream.write_all(data.as_bytes()).is_err() {
             return None;

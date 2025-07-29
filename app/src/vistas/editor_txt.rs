@@ -68,9 +68,11 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             }
         }
 
-        if response.changed() {
+        if state.buffer_edicion != state.ultimo_buffer_enviado {
             procesar_edicion(state);
+            state.ultimo_buffer_enviado = state.buffer_edicion.clone();
         }
+
     });
 }
 
