@@ -160,8 +160,9 @@ impl Microservicio {
             }
 
             let mut buf = Vec::new();
+            let mut temp_buf = [0u8; 1024];
             loop {
-                let mut temp_buf = [0u8; 1024];
+                
                 match stream_pubsub.read(&mut temp_buf) {
                     Ok(0) => {
                         eprintln!("[Microservicio] Conexión cerrada en '{}'", direccion);
@@ -169,6 +170,9 @@ impl Microservicio {
                     }
                     Ok(n) => {
                         buf.extend_from_slice(&temp_buf[..n]);
+                        loop{
+                            
+                        
                         match parse_element(&mut buf) {
                             Ok(Some(msg)) => {
                                 eprintln!(
@@ -198,7 +202,8 @@ impl Microservicio {
                                 }
                             }
                             Ok(None) => {
-                                // Mensaje incompleto, continuar leyendo
+                                
+                                break; // Mensaje incompleto, continuar leyendo
                             }
                             Err(e) => {
                                 eprintln!(
@@ -207,7 +212,7 @@ impl Microservicio {
                                 );
                                 break;
                             }
-                        }
+                        }}
                     }
                     Err(e) => {
                         eprintln!(
@@ -412,7 +417,10 @@ impl Microservicio {
                 Element::RedisString("SUBSCRIBE".into()),
                 Element::RedisString(nombre_doc.into()),
             ]);
-            let _ = Microservicio::enviar_y_esperar_respuesta(&mut sp, &comando);
+            let data = serialize_element(&comando);
+            if sp.write_all(data.as_bytes()).is_err() {
+                eprintln!("[Microservicio] No se pudo enviar el subscribe :(");
+            }
             eprintln!("[Microservicio] mensaje:{}", comando);
         } else {
             eprintln!("[Microservicio] ❌ No se pudo clonar stream_pubsub para SUBSCRIBE");
@@ -595,7 +603,8 @@ impl Microservicio {
             Element::RedisString(canal.into()),
             Element::RedisString(mensaje.into()),
         ]);
-        if !Self::enviar_y_descartar_respuesta(stream, &comando) {
+        let data = serialize_element(&comando);
+        if stream.write_all(data.as_bytes()).is_err() {
             eprintln!(
                 "[Microservicio] Error publicando mensaje en canal '{}'",
                 canal
