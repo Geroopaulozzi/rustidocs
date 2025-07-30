@@ -162,6 +162,9 @@ impl Microservicio {
                     }
                     Ok(n) => {
                         buf.extend_from_slice(&temp_buf[..n]);
+                        loop{
+                            
+                        
                         match parse_element(&mut buf) {
                             Ok(Some(msg)) => {
                                 eprintln!(
@@ -191,7 +194,8 @@ impl Microservicio {
                                 }
                             }
                             Ok(None) => {
-                                // Mensaje incompleto, continuar leyendo
+                                
+                                break; // Mensaje incompleto, continuar leyendo
                             }
                             Err(e) => {
                                 eprintln!(
@@ -200,7 +204,7 @@ impl Microservicio {
                                 );
                                 break;
                             }
-                        }
+                        }}
                     }
                     Err(e) => {
                         eprintln!("[Microservicio] Error leyendo del stream en '{direccion}': {e}",);
@@ -397,7 +401,10 @@ impl Microservicio {
                 Element::RedisString("SUBSCRIBE".into()),
                 Element::RedisString(nombre_doc.into()),
             ]);
-            let _ = Microservicio::enviar_y_esperar_respuesta(&mut sp, &comando);
+            let data = serialize_element(&comando);
+            if sp.write_all(data.as_bytes()).is_err() {
+                eprintln!("[Microservicio] No se pudo enviar el subscribe :(");
+            }
             eprintln!("[Microservicio] mensaje:{}", comando);
         } else {
             eprintln!("[Microservicio] ❌ No se pudo clonar stream_pubsub para SUBSCRIBE");
