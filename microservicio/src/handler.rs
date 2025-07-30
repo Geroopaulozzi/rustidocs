@@ -199,7 +199,7 @@ impl Microservicio {
                                     break;
                                 }
                             }
-                        }
+                        }}
                     }
                     Err(e) => {
                         eprintln!("[Microservicio] Error leyendo del stream en '{direccion}': {e}",);
