@@ -1,0 +1,18 @@
+FROM rustlang/rust:nightly AS builder
+
+# 1. Crear el directorio de trabajo
+WORKDIR /app
+
+# 2. Copiar todo el proyecto (necesita common/ y servidor/)
+COPY . .
+ENV EN_DOCKER=1
+
+
+# 3. Compilar el binario cluster_manager
+WORKDIR /app/servidor
+RUN echo "👉 Compilando cluster_manager..." && \
+    cargo build --release --bin cluster_manager && \
+    echo "✅ cluster_manager compilado correctamente"
+
+# 4. Comando para ejecutar (opcional si usás entrypoint en compose)
+CMD ["/app/target/release/cluster_manager"]

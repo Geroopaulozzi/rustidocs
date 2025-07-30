@@ -1,28 +1,26 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Detecta si el proceso se está ejecutando dentro de un contenedor Docker.
 fn corriendo_en_docker() -> bool {
-    if let Ok(cgroup) = fs::read_to_string("/proc/1/cgroup") {
-        cgroup.contains("docker") || cgroup.contains("containerd")
-    } else {
-        false
-    }
+    std::env::var("EN_DOCKER").unwrap_or_default() == "1"
 }
 
-/// Devuelve una lista de nodos master leyendo archivos de configuración en /nodos.
+/// Devuelve una lista de nodos master disponibles leyendo los archivos de configuración en /nodos.
 /// Cada nodo se representa como una tupla (id, "ip:puerto").
 pub fn cargar_nodos_master() -> Vec<(String, String)> {
     let mut masters = Vec::new();
+    let en_docker = corriendo_en_docker();
+
+    println!("[DEBUG] corriendo_en_docker(): {}", en_docker);
 
     // Ruta relativa al raíz del proyecto
-    let ruta_base: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../nodos");
-    println!("[DEBUG] Buscando nodos en: {}", ruta_base.display());
+    let ruta_base: PathBuf = if en_docker {
+        PathBuf::from("/app/nodos")
+    } else {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../nodos")
+    };
 
-    let en_docker = corriendo_en_docker();
-    if en_docker {
-        println!("[DEBUG] Ejecutando dentro de Docker: activando reemplazo de IP");
-    }
+    println!("[DEBUG] Buscando nodos en: {}", ruta_base.display());
 
     if let Ok(entries) = fs::read_dir(&ruta_base) {
         for entry in entries.flatten() {
@@ -50,12 +48,12 @@ pub fn cargar_nodos_master() -> Vec<(String, String)> {
                     }
                 }
 
-                if es_master && !id.is_empty() && !ip.is_empty() && !puerto.is_empty() {
-                    if en_docker && ip == "127.0.0.1" {
-                        println!("[DEBUG] Reemplazando IP 127.0.0.1 por nombre de contenedor '{}'", id);
-                        ip = id.clone();
-                    }
+                // 👇 Reemplazo de IP si estamos en Docker
+                if en_docker && ip == "127.0.0.1" && !id.is_empty() {
+                    ip = id.clone(); // usa el nombre del nodo como host DNS interno
+                }
 
+                if es_master && !id.is_empty() && !ip.is_empty() && !puerto.is_empty() {
                     let direccion = format!("{}:{}", ip, puerto);
                     println!("[DEBUG] Nodo master detectado: {} ({})", id, direccion);
                     masters.push((id, direccion));

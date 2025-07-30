@@ -10,6 +10,7 @@ RUN curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain nightly
 
 # 3. Agregar Rust al PATH
 ENV PATH="/root/.cargo/bin:${PATH}"
+ENV EN_DOCKER=1
 
 # 4. Crear carpeta de trabajo
 WORKDIR /app

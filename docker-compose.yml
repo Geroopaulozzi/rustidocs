@@ -118,7 +118,7 @@ services:
   cluster_manager:
     build:
       context: .
-      dockerfile: servidor/Dockerfile
+      dockerfile: servidor/Dockerfile.cluster_manager
     container_name: cluster_manager
     depends_on:
       - nodo_0
@@ -133,7 +133,7 @@ services:
     volumes:
       - ./nodos:/app/nodos
       - ./data:/app/data
-    command: ["/bin/bash", "-c", "sleep 5 && ./target/release/cluster_manager"]
+    command: ["/bin/bash", "-c", "sleep 5 && /app/target/release/cluster_manager"]
   microservicio:
     build:
       context: .
@@ -149,6 +149,7 @@ services:
       - nodo_6
       - nodo_7
       - nodo_8
+      - cluster_manager
     volumes:
       - ./nodos:/app/nodos
       - ./data:/app/data

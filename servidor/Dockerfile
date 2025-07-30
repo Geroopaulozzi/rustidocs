@@ -11,9 +11,9 @@ RUN ln -s /app/common /common
 
 # 4. Moverse al directorio del binario principal y compilar
 WORKDIR /app/servidor
-RUN echo "👉 Compilando nodo_main..." && \
+RUN echo "Compilando nodo_main..." && \
     cargo build --release --bin nodo_main && \
-    echo "✅ Compilado exitosamente"
+    echo "Compilado exitosamente"
 
 # 5. Ejecutar el binario compilado (opcional si usás múltiples servicios)
 CMD ["/app/target/release/nodo_main"]
