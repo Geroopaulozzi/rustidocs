@@ -217,6 +217,7 @@ impl ClienteRedis {
                     }
                     Ok(n) => {
                         buf.extend_from_slice(&temp_buf[..n]);
+                        loop{
                         match parse_element(&mut buf) {
                             Ok(Some(msg)) => {
                                 println!(
@@ -238,7 +239,9 @@ impl ClienteRedis {
                                     &documento, &log, &canal, &msg, &propio_id,
                                 );
                             }
-                            Ok(None) => { /* mensaje incompleto */ }
+                            Ok(None) => {
+                                break;
+                            }
                             Err(e) => {
                                 eprintln!(
                                     "[ERROR] Error parseando mensaje en '{}': {}",
@@ -246,6 +249,7 @@ impl ClienteRedis {
                                 );
                                 break;
                             }
+                        }
                         }
                     }
                     Err(e) => {
