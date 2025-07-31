@@ -3,7 +3,7 @@ use crate::cluster::nodo_info::{Estado, NodoInfo};
 use crate::server_logger::Event;
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::{Arc, Mutex, mpsc::Sender};
 use std::thread;
 use std::time::Instant;
@@ -91,6 +91,7 @@ impl ClusterBus {
         }
     }
 
+
     pub fn conectar_a(&self, id: &str, direccion: &str) -> Result<(), String> {
         let mut conexiones = match self.conexiones.lock() {
             Ok(c) => c,
@@ -107,7 +108,29 @@ impl ClusterBus {
             return Ok(());
         }
 
-        match TcpStream::connect(direccion) {
+        // 👇 Nuevo bloque para resolver hostnames (como nodo_3)
+        let mut addrs = match direccion.to_socket_addrs() {
+            Ok(a) => a,
+            Err(e) => {
+                let msg = format!("[{}] Error resolviendo dirección {}: {}", self.id, direccion, e);
+                let _ = self.logger.send(Event::ErrorEvent(msg.clone()));
+                return Err(msg);
+            }
+        };
+
+        let socket = match addrs.next() {
+            Some(s) => s,
+            None => {
+                let msg = format!(
+                    "[{}] No se pudo resolver ningún SocketAddr para {}",
+                    self.id, direccion
+                );
+                let _ = self.logger.send(Event::ErrorEvent(msg.clone()));
+                return Err(msg);
+            }
+        };
+
+        match TcpStream::connect(socket) {
             Ok(stream) => {
                 stream.set_nonblocking(true).unwrap_or_else(|_| {
                     let _ = self.logger.send(Event::ErrorEvent(format!(
@@ -139,6 +162,7 @@ impl ClusterBus {
             }
         }
     }
+
 
     fn remover_conexion(&self, id: &str) {
         if let Ok(mut conexiones) = self.conexiones.lock() {

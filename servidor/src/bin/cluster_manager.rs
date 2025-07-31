@@ -57,11 +57,11 @@ fn main() {
 fn corriendo_en_docker() -> bool {
     std::env::var("EN_DOCKER").unwrap_or_default() == "1"
 }
-fn direccion_para_conexion(node_id: &str, ip: IpAddr, puerto: u16) -> String {
-    if corriendo_en_docker() && ip == IpAddr::from([127, 0, 0, 1]) {
-        format!("{}:{}", node_id, puerto) // usar nombre del contenedor
+fn direccion_para_conexion(node_id: &str, _ip: IpAddr, puerto: u16) -> String {
+    if corriendo_en_docker() {
+        format!("{}:{}", node_id, puerto)  // Usar nombre del servicio Docker como hostname
     } else {
-        format!("{}:{}", ip, puerto)
+        format!("127.0.0.1:{}", puerto)
     }
 }
 
@@ -70,7 +70,6 @@ fn cargar_nodos_desde_configs(
     logger: &mpsc::Sender<Event>,
 ) -> Vec<(String, NodoConfig)> {
     let mut nodos = Vec::new();
-    let en_docker = corriendo_en_docker();
 
     let entries = match fs::read_dir(path) {
         Ok(e) => e,

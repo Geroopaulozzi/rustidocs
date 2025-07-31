@@ -1,0 +1,4 @@
+# Dockerfile.run
+FROM debian:bookworm-slim
+WORKDIR /app
+CMD ["./nodo_main"]
