@@ -133,7 +133,7 @@ services:
     volumes:
       - ./nodos:/app/nodos
       - ./data:/app/data
-    command: ["/bin/bash", "-c", "sleep 5 && /app/target/release/cluster_manager"]
+    command: ["./cluster_manager"]
   microservicio:
     build:
       context: .
