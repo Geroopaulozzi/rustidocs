@@ -30,12 +30,9 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             .id_source(format!("editor-{}", state.nombre_documento));
 
         let response = ui.add(editor);
-
-        if state.buffer_edicion != state.ultimo_buffer_enviado {
+        if response.changed() {
             procesar_edicion(state);
-            state.ultimo_buffer_enviado = state.buffer_edicion.clone();
         }
-
     });
 }
 
