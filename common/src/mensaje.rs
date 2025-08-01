@@ -29,7 +29,7 @@ pub enum MensajeRecibido {
         contenido: Element,
         usuarios: Vec<String>,
         tipo_documento: TipoDocumento,
-        request_id: Option<String>, // 🔄 nuevo campo opcional
+        request_id: Option<String>,
     },
 
     /// Indica que un usuario abandonó la sesión de edición del documento.
@@ -79,10 +79,11 @@ impl MensajeRecibido {
     /// `Some(MensajeRecibido)` si el mensaje es válido, o `None` si es inválido o corresponde al mismo cliente (`EDIT` propio).
     pub fn parsear(raw: &str, id_local: &str) -> Option<Self> {
         let (tipo, resto) = raw.split_once('|')?;
+
         match tipo {
             "JOIN" => Self::parsear_join(resto),
             "EDIT" => Self::parsear_edit(resto, id_local),
-            "STATE" => Self::parsear_state(resto),|
+            "STATE" => Self::parsear_state(resto),
             "LEAVE" => Self::parsear_leave(resto),
             "NUEVO" => Self::parsear_nuevo(resto),
             "ABRIR" => Self::parsear_abrir(resto),
@@ -185,6 +186,7 @@ impl MensajeRecibido {
 
     fn parsear_state(resto: &str) -> Option<Self> {
         let partes: Vec<&str> = resto.split('|').collect();
+
         if partes.len() < 4 {
             return None;
         }
@@ -192,17 +194,20 @@ impl MensajeRecibido {
         let contenido_str = partes[0];
         let lista_usuarios = partes[1];
         let tipo_str = partes[2];
-        let request_id = partes.get(4)?.trim().to_string(); // posición 4 es obligatoria ahora
-
-        // Parsear contenido RESP a Element
-        let mut buf = contenido_str.as_bytes().to_vec();
-        let contenido = parse_element(&mut buf).ok()??;
+        let request_id = partes.get(3)?.trim().to_string();
 
         let tipo_documento = match tipo_str.trim().to_uppercase().as_str() {
             "TEXTO" => TipoDocumento::Texto,
             "PLANILLA" => TipoDocumento::Planilla,
             _ => return None,
         };
+
+
+        // Parsear contenido RESP a Element
+        //let mut buf = contenido_str.as_bytes().to_vec();
+        //let contenido = parse_element(&mut buf).ok()??;
+        let contenido = Element::RedisString(contenido_str.to_string());
+
 
         let usuarios: Vec<String> = lista_usuarios
             .trim_matches(&['[', ']'][..])
