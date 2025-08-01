@@ -97,8 +97,34 @@ impl Documento {
     pub fn obtener_contenido_como_string(&self) -> String {
         match &self.contenido {
             Element::RedisString(s) => s.clone(),
-            Element::List(lista) => format!("{:?}", lista),
+            Element::List(_) => {
+                Self::formatear_contenido_compacto(&self.contenido)
+                    .unwrap_or_else(|| "<contenido_vacio_o_invalido>".to_string())
+            }
             _ => "<contenido_no_soportado>".to_string(),
+        }
+    }
+
+    fn formatear_contenido_compacto(planilla: &Element) -> Option<String> {
+        if let Element::List(filas) = planilla {
+            let mut partes = vec![];
+
+            for (fila_idx, fila) in filas.iter().enumerate() {
+                if let Element::List(celdas) = fila {
+                    for (col_idx, celda) in celdas.iter().enumerate() {
+                        if let Element::RedisString(s) = celda {
+                            if !s.is_empty() {
+                                let texto_escapado = s.replace('"', "\\\"");
+                                partes.push(format!(r#"{fila_idx}:{col_idx}"{texto_escapado}""#));
+                            }
+                        }
+                    }
+                }
+            }
+
+            Some(partes.join(","))
+        } else {
+            None
         }
     }
 
