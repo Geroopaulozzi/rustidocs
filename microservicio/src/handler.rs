@@ -465,19 +465,17 @@ impl Microservicio {
             }
         }
 
-        // 8) Confirmación CANAL|...
-        let ok_msg = format!("CANAL|{}|{}", nombre_doc, request_id);
-        println!(
-            "[Microservicio][DEBUG] Publicando mensaje de confirmación: {}",
-            ok_msg
-        );
+        // 8) Enviar respuesta CANAL con tipo incluido
+        let tipo_str = match tipo_documento {
+            TipoDocumento::Texto => "TEXTO",
+            TipoDocumento::Planilla => "PLANILLA",
+        };
+        let ok_msg = format!("CANAL|{}|{}|{}", nombre_doc, tipo_str, request_id);
 
         if let Ok(mut sc) = stream_comandos.try_clone() {
-            if !Microservicio::publicar_mensaje(&mut sc, "canal_control", &ok_msg) {
-                eprintln!("[Microservicio] ❌ No se pudo publicar mensaje CANAL|...");
-            }
+            let _ = Microservicio::publicar_mensaje(&mut sc, "canal_control", &ok_msg);
         } else {
-            eprintln!("[Microservicio] ❌ No se pudo clonar stream_comandos para publicar CANAL|...");
+            eprintln!("[Microservicio] ❌ No se pudo clonar stream_comandos para enviar CANAL");
         }
     }
 
@@ -537,6 +535,7 @@ impl Microservicio {
             if !Self::publicar_mensaje(&mut stream, canal, &state_msg) {
                 eprintln!("[Microservicio] Error enviando STATE al canal '{}'", canal);
             } else {
+                println!("mensaje State enviado:{}", state_msg);
                 println!(
                     "[Microservicio] STATE enviado al canal '{}' tras JOIN",
                     canal
@@ -553,22 +552,31 @@ impl Microservicio {
         request_id: &str,
         stream_comandos: &TcpStream,
     ) {
-        let docs = match documentos.lock() {
-            Ok(d) => d,
-            Err(_) => {
-                eprintln!("[Microservicio] Error lockeando documentos al procesar ABRIR");
-                return;
+        // Paso 1: obtener el tipo (si existe) y liberar el lock enseguida
+        let tipo_opt = {
+            match documentos.lock() {
+                Ok(docs) => docs.get(nombre_doc).map(|doc| doc.tipo_documento.clone()),
+                Err(_) => {
+                    eprintln!("[Microservicio] Error lockeando documentos al procesar ABRIR");
+                    return;
+                }
             }
         };
 
+        // Paso 2: construir el mensaje (sin lock)
         let canal_control = "canal_control";
 
-        let mensaje = if docs.contains_key(nombre_doc) {
-            format!("CANAL|{}|{}", nombre_doc, request_id)
+        let mensaje = if let Some(tipo) = tipo_opt {
+            let tipo_str = match tipo {
+                TipoDocumento::Texto => "TEXTO",
+                TipoDocumento::Planilla => "PLANILLA",
+            };
+            format!("CANAL|{}|{}|{}", nombre_doc, tipo_str, request_id)
         } else {
             format!("ERROR|No existe|{}", request_id)
         };
 
+        // Paso 3: enviar
         if let Ok(mut stream) = stream_comandos.try_clone() {
             let _ = Microservicio::publicar_mensaje(&mut stream, canal_control, &mensaje);
         } else {

@@ -690,8 +690,8 @@ impl ClienteRedis {
             .solicitar_y_esperar_respuesta(&mensaje, &request_id)
             .map_err(|e| format!("Error esperando respuesta del microservicio: {}", e))?;
 
-        let canal = match respuesta {
-            MensajeRecibido::CanalAsignado { canal, .. } => canal,
+        let (canal, tipo_documento) = match respuesta {
+            MensajeRecibido::CanalAsignado { canal, tipo_documento, .. } => (canal, tipo_documento),
             MensajeRecibido::Error { motivo, .. } => {
                 return Err(format!("No se pudo abrir el documento: {}", motivo))
             }
@@ -699,12 +699,12 @@ impl ClienteRedis {
         };
 
         self.log(&format!("Canal asignado: {}", canal));
-
+        println!("1) Se confirma que se encontro el archivo");
         // 2. Creamos documento local vacío y lanzamos hilo
         //    Se usará tipo TEXTO por defecto (será corregido por el STATE luego)
         let (tx_escucha, rx_escucha) = std::sync::mpsc::channel();
         let contenido_vacio = Element::RedisString(String::new());
-        self.abrir_editor_y_lanzar_hilo(&canal, &contenido_vacio, TipoDocumento::Texto, tx_escucha)?;
+        self.abrir_editor_y_lanzar_hilo(&canal, &contenido_vacio, tipo_documento, tx_escucha)?;
 
         // 3. Esperamos a que el hilo confirme que ya se suscribió
         rx_escucha
@@ -806,20 +806,21 @@ impl ClienteRedis {
 
         eprintln!("[DEBUG 4] crear_documento - respuesta recibida: {:?}", respuesta);
 
-        let canal = match respuesta {
-            MensajeRecibido::CanalAsignado { canal, .. } => {
+        let (canal, tipo_documento) = match respuesta {
+            MensajeRecibido::CanalAsignado { canal, tipo_documento, .. } => {
                 eprintln!("[DEBUG 5] crear_documento - canal asignado: {}", canal);
-                canal
+                (canal, tipo_documento)
             }
             MensajeRecibido::Error { motivo, .. } => {
                 eprintln!("[DEBUG 5] crear_documento - error recibido: {}", motivo);
-                return Err(format!("No se pudo crear el documento: {}", motivo))
+                return Err(format!("No se pudo crear el documento: {}", motivo));
             }
             otro => {
                 eprintln!("[DEBUG 5] crear_documento - respuesta inesperada: {:?}", otro);
                 return Err("Respuesta inesperada al crear documento".into());
             }
         };
+
 
         self.log(&format!("[INFO] Canal asignado: {}", canal));
 

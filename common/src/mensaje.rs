@@ -53,6 +53,7 @@ pub enum MensajeRecibido {
     /// El microservicio respondió exitosamente con el canal asignado para un documento.
     CanalAsignado {
         canal: String,
+        tipo_documento: TipoDocumento,
         request_id: String,
     },
 
@@ -102,10 +103,25 @@ impl MensajeRecibido {
     }
 
     fn parsear_canal_asignado(resto: &str) -> Option<Self> {
-        let (canal, request_id) = resto.split_once('|')?;
+        let partes: Vec<&str> = resto.split('|').collect();
+        if partes.len() != 3 {
+            return None;
+        }
+
+        let canal = partes[0].to_string();
+        let tipo_str = partes[1];
+        let request_id = partes[2].to_string();
+
+        let tipo_documento = match tipo_str.to_uppercase().as_str() {
+            "TEXTO" => TipoDocumento::Texto,
+            "PLANILLA" => TipoDocumento::Planilla,
+            _ => return None,
+        };
+
         Some(MensajeRecibido::CanalAsignado {
-            canal: canal.to_string(),
-            request_id: request_id.to_string(),
+            canal,
+            tipo_documento,
+            request_id,
         })
     }
 
@@ -226,12 +242,12 @@ impl MensajeRecibido {
             _ => return None,
         };
 
-
-        // Parsear contenido RESP a Element
-        //let mut buf = contenido_str.as_bytes().to_vec();
-        //let contenido = parse_element(&mut buf).ok()??;
-        let contenido = Element::RedisString(contenido_str.to_string());
-
+        let contenido = match tipo_documento {
+            TipoDocumento::Planilla => {
+                Self::parsear_estado_compacto(contenido_str, 10, 10)
+            }
+            TipoDocumento::Texto => Element::RedisString(contenido_str.to_string()),
+        };
 
         let usuarios: Vec<String> = lista_usuarios
             .trim_matches(&['[', ']'][..])
@@ -247,5 +263,6 @@ impl MensajeRecibido {
             request_id: Some(request_id),
         })
     }
+
 
 }
