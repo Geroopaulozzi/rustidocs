@@ -547,6 +547,7 @@ impl Microservicio {
             }
         };
 
+        // Paso 2: construir el mensaje (sin lock)
         let canal_control = "canal_control";
 
         let mensaje = if let Some(tipo) = tipo_opt {
@@ -559,6 +560,7 @@ impl Microservicio {
             format!("ERROR|No existe|{request_id}")
         };
 
+        // Paso 3: enviar
         if let Ok(mut stream) = stream_comandos.try_clone() {
             let _ = Microservicio::publicar_mensaje(&mut stream, canal_control, &mensaje);
         } else {
