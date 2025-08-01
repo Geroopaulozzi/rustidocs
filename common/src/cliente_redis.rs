@@ -901,12 +901,14 @@ impl ClienteRedis {
         thread::spawn(move || {
             use crate::parser::{parse_element, extraer_canal_y_mensaje_pubsub};
             let mut buf = Vec::new();
-            loop {
+            let mut message_unheard = true;
+            while message_unheard {
                 let mut temp_buf = [0u8; 1024];
                 match stream_pubsub_clon.read(&mut temp_buf) {
-                    Ok(0) => break,
+                    Ok(0) => message_unheard = false,
                     Ok(n) => {
                         buf.extend_from_slice(&temp_buf[..n]);
+                        loop {
                         match parse_element(&mut buf) {
                             Ok(Some(elemento)) => {
                                 if let Some((_canal, payload)) = extraer_canal_y_mensaje_pubsub(&elemento) {
@@ -917,6 +919,7 @@ impl ClienteRedis {
                                             if rid == &request_id =>
                                                 {
                                                     let _ = tx.send(msg.clone());
+                                                    message_unheard = false;
                                                     break;
                                                 }
                                             _ => {}
@@ -924,11 +927,12 @@ impl ClienteRedis {
                                     }
                                 }
                             }
-                            Ok(None) => {}
+                            Ok(None) => {break}
                             Err(e) => {
                                 eprintln!("[ERROR hilo] Error parseando RESP: {}", e);
                                 break;
                             }
+                        }
                         }
                     }
                     Err(e) => {
