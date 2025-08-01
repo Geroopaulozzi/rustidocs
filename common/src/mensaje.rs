@@ -256,4 +256,5 @@ impl MensajeRecibido {
         })
     }
 
+
 }
