@@ -720,7 +720,7 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
         }
     }
 
-    // Evitar múltiples promociones en paralelo
+    // Evitar múltiples elecciones en paralelo
     if n.election_in_progress.is_some() {
         n.log_info(&format!(
             "[{}] Ya hay una elección en progreso, no intento otra",
@@ -746,7 +746,7 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
         n.log_important(&format!("    - {} con offset {}", id, offset));
     }
 
-    let (mayor_offset, ganador_id) = match candidatas.iter().max_by(|a, b| {
+    let (_mayor_offset, _ganador_id) = match candidatas.iter().max_by(|a, b| {
         let cmp_offset = a.0.cmp(&b.0);
         if cmp_offset == std::cmp::Ordering::Equal {
             b.1.cmp(&a.1)
@@ -758,14 +758,6 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
         None => return,
     };
 
-    if n.info.id != ganador_id {
-        n.log_important(&format!(
-            "[{}] No me promuevo: otro nodo activo tiene offset {} con ID menor: {}",
-            n.info.id, mayor_offset, ganador_id
-        ));
-        return;
-    }
-
     // Marcar que se inicia una elección
     n.current_epoch += 1;
     n.election_in_progress = Some(n.current_epoch);
@@ -773,11 +765,11 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
 
     let epoch = n.current_epoch;
     n.log_important(&format!(
-        "[{}] Soy el nodo con offset más alto ({}) → iniciar proceso de promoción para epoch {}...",
-        n.info.id, my_offset, epoch
+        "[{}] Inicio proceso de promoción para epoch {} con offset {}",
+        n.info.id, epoch, my_offset
     ));
 
-    drop(n);
+    drop(n); // liberamos el lock antes del thread
 
     let nodo_clonado = Arc::clone(nodo);
     let bus_clonado = Arc::clone(bus);
@@ -962,7 +954,11 @@ pub fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>, epoch: 
             / 2
             + 1;
 
-        if n.election_in_progress == Some(epoch) && n.received_auth_acks.len() >= quorum {
+        if n.election_in_progress != Some(epoch) {
+            return;
+        }
+
+        if n.received_auth_acks.len() >= quorum {
             n.log_important(&format!(
                 "[{}] (PROMOCIÓN) Epoch actual: {}, Recibidos ACKs: {}",
                 n.info.id,
@@ -987,12 +983,53 @@ pub fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>, epoch: 
             );
         } else {
             n.log_important(&format!(
-                "[{}] Falló la elección, ACKs: {} (necesarios: {})",
+                "[{}] Falló la elección, ACKs: {} (necesarios: {}). Se activará fallback.",
                 n.info.id,
                 n.received_auth_acks.len(),
                 quorum
             ));
-            n.election_in_progress = None;
+
+            let id_self = n.info.id.clone();
+            let replicables = n.tabla_nodos
+                .values()
+                .filter(|info| info.master_id.as_deref() == Some(&master_id) && info.estado == Estado::Active)
+                .map(|info| info.id.clone())
+                .chain(std::iter::once(id_self.clone()))
+                .collect::<Vec<String>>();
+
+            let min_id = replicables.into_iter().min().unwrap_or(id_self.clone());
+
+            if id_self == min_id {
+                // Soy la réplica activa con ID más bajo → ME PROMUEVO FORZADAMENTE
+                n.log_important(&format!(
+                    "[{}] Soy la réplica activa con ID más bajo → me promuevo forzadamente.",
+                    n.info.id
+                ));
+
+                n.info.es_master = true;
+                n.info.master_id = None;
+                n.replicas.clear();
+                n.info.config_epoch += 1;
+                n.election_in_progress = None;
+
+                let tabla = n.tabla_nodos.clone();
+                drop(n);
+
+                bus_clonado.broadcast(
+                    &id_self,
+                    &tabla,
+                    &Mensaje::FailoverPromote {
+                        from: nodo_clonado.lock().unwrap().info.clone(),
+                        reemplaza_a: master_id,
+                    },
+                );
+            } else {
+                n.log_important(&format!(
+                    "[{}] No soy la réplica con menor ID. Espero promoción externa.",
+                    n.info.id
+                ));
+                n.election_in_progress = None;
+            }
         }
     });
 }
