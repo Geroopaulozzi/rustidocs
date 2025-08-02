@@ -21,6 +21,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc,
 };
+use std::collections::HashMap;
 use std::thread;
 
 type GlobalPubSubMessage = (String, String);
