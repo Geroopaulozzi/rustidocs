@@ -10,6 +10,8 @@ use common::cliente_redis::ClienteRedis;
 use common::documento::TipoDocumento;
 use common::nodo_utils::cargar_nodos_master;
 use std::sync::{Arc, Mutex};
+use rand::seq::SliceRandom;
+use rand::thread_rng;
 
 /// Representa la vista actual de la aplicación.
 ///
@@ -94,8 +96,10 @@ impl Default for AppState {
 
 impl AppState {
     pub fn conectar_automaticamente(&mut self) {
-        // Conectarse automáticamente al primer nodo master
-        if let Some((id, direccion)) = cargar_nodos_master().into_iter().next() {
+        // Cargar todos los nodos master
+        let nodos: Vec<(String, String)> = cargar_nodos_master().into_iter().collect();
+
+        if let Some((id, direccion)) = nodos.choose(&mut thread_rng()).cloned() {
             if let Ok(mut cliente) = self.cliente.lock() {
                 match cliente.conectar_a_nodo(&direccion) {
                     Ok(_) => {
