@@ -205,13 +205,15 @@ impl MensajeRecibido {
             Element::List(vec![Element::RedisString("".to_string()); columnas]);
             filas
         ];
-
         for entrada in compacto.split(',') {
             if let Some((coord, valor_crudo)) = entrada.split_once('"') {
                 if let Some((fila_str, col_str)) = coord.split_once(':') {
                     if let (Ok(f), Ok(c)) = (fila_str.parse::<usize>(), col_str.parse::<usize>()) {
                         if f < filas && c < columnas {
-                            let valor = valor_crudo.replace("\\\"", "\"");
+                            let valor = valor_crudo
+                                .replace("\\\"", "\"")
+                                .trim_end_matches('"')
+                                .to_string();
                             if let Element::List(ref mut fila) = planilla[f] {
                                 fila[c] = Element::RedisString(valor);
                             }
@@ -220,7 +222,6 @@ impl MensajeRecibido {
                 }
             }
         }
-
         Element::List(planilla)
     }
 

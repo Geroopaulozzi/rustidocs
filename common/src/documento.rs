@@ -115,7 +115,8 @@ impl Documento {
                         if let Element::RedisString(s) = celda {
                             if !s.is_empty() {
                                 let texto_escapado = s.replace('"', "\\\"");
-                                partes.push(format!(r#"{fila_idx}:{col_idx}"{texto_escapado}""#));
+                                partes.push(format!("{fila_idx}:{col_idx}\"{}\"", texto_escapado));
+
                             }
                         }
                     }
