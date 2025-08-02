@@ -6,8 +6,25 @@ use servidor::server_logger::ServerLogger;
 use std::env;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn handle_sigterm(_signal: i32) {
+    println!("[🔻 SEÑAL] Recibida señal de cierre (SIGTERM/SIGINT), iniciando shutdown...");
+    SHUTDOWN.store(true, Ordering::SeqCst);
+}
+
+fn instalar_manejadores_de_seniales() {
+    unsafe {
+        libc::signal(libc::SIGTERM, handle_sigterm as usize);
+        libc::signal(libc::SIGINT, handle_sigterm as usize);
+    }
+}
 
 fn main() {
+    instalar_manejadores_de_seniales(); // 👈 Instalamos al inicio
+
     let args: Vec<String> = env::args().collect();
     if args.len() != 2 {
         eprintln!("Uso: {} <path/to/redis.conf>", args[0]);
@@ -38,6 +55,21 @@ fn main() {
             logger_sender.clone(),
         )));
 
-        run_nodo(nodo, bus);
+        // 🧠 Ciclo de vida del nodo con chequeo periódico del flag de cierre
+        let nodo_clon = nodo.clone();
+        let bus_clon = bus.clone();
+
+        let handle = thread::spawn(move || {
+            run_nodo(nodo_clon, bus_clon);
+        });
+
+        // Esperamos a que se dispare la señal
+        while !SHUTDOWN.load(Ordering::SeqCst) {
+            thread::sleep(std::time::Duration::from_millis(250));
+        }
+
+        println!("[🧹] Señal de apagado recibida. Esperando finalización del nodo...");
+        handle.join().ok();
+        println!("[✅] Nodo cerrado correctamente.");
     }
 }

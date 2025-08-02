@@ -9,6 +9,8 @@ services:
       - ./nodos:/app/nodos
     command: ["./nodo_main", "/app/nodos/nodo_0.conf"]
     ports: ["7000:7000", "17000:17000"]
+    environment:
+      - EN_DOCKER=1
     networks:
       - cluster_net
 
@@ -20,6 +22,8 @@ services:
       - ./nodos:/app/nodos
     command: ["./nodo_main", "/app/nodos/nodo_1.conf"]
     ports: ["7001:7001", "17001:17001"]
+    environment:
+      - EN_DOCKER=1
     networks:
       - cluster_net
 
@@ -31,6 +35,8 @@ services:
       - ./nodos:/app/nodos
     command: ["./nodo_main", "/app/nodos/nodo_2.conf"]
     ports: ["7002:7002", "17002:17002"]
+    environment:
+      - EN_DOCKER=1
     networks:
       - cluster_net
 
@@ -42,6 +48,8 @@ services:
       - ./nodos:/app/nodos
     command: ["./nodo_main", "/app/nodos/nodo_3.conf"]
     ports: ["7003:7003", "17003:17003"]
+    environment:
+      - EN_DOCKER=1
     networks:
       - cluster_net
 
@@ -53,6 +61,8 @@ services:
       - ./nodos:/app/nodos
     command: ["./nodo_main", "/app/nodos/nodo_4.conf"]
     ports: ["7004:7004", "17004:17004"]
+    environment:
+      - EN_DOCKER=1
     networks:
       - cluster_net
 
@@ -64,6 +74,8 @@ services:
       - ./nodos:/app/nodos
     command: ["./nodo_main", "/app/nodos/nodo_5.conf"]
     ports: ["7005:7005", "17005:17005"]
+    environment:
+      - EN_DOCKER=1
     networks:
       - cluster_net
 
@@ -75,6 +87,8 @@ services:
       - ./nodos:/app/nodos
     command: ["./nodo_main", "/app/nodos/nodo_6.conf"]
     ports: ["7006:7006", "17006:17006"]
+    environment:
+      - EN_DOCKER=1
     networks:
       - cluster_net
 
@@ -86,6 +100,8 @@ services:
       - ./nodos:/app/nodos
     command: ["./nodo_main", "/app/nodos/nodo_7.conf"]
     ports: ["7007:7007", "17007:17007"]
+    environment:
+      - EN_DOCKER=1
     networks:
       - cluster_net
 
@@ -97,8 +113,11 @@ services:
       - ./nodos:/app/nodos
     command: ["./nodo_main", "/app/nodos/nodo_8.conf"]
     ports: ["7008:7008", "17008:17008"]
+    environment:
+      - EN_DOCKER=1
     networks:
       - cluster_net
+
 
   cluster_manager:
     build: { context: ., dockerfile: Dockerfile.run }

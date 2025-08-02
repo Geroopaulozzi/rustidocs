@@ -14,6 +14,7 @@ log = "0.4.27"
 argon2 = "0.5.3"
 crc16 = "0.4.0"
 rand_core = "0.6.4"
+libc = "0.2.172"
 
 [lib]
 name = "servidor"
