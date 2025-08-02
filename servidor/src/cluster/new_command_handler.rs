@@ -83,6 +83,11 @@ pub fn new_command_handler(
                     nodo.info.id, channel, local_count
                 ));
 
+                nodo.log_important(&format!(
+                    "[{}] Enviando PubSubForward: canal='{}', mensaje='{}'",
+                    nodo.info.id, channel, payload
+                ));
+
                 bus.broadcast(&nodo.info.id, &nodo.tabla_nodos, &Mensaje::PubSubForward {
                     channel: channel.clone(),
                     message: payload.clone(),
