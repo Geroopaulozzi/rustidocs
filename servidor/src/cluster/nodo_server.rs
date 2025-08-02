@@ -18,6 +18,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc,
 };
+use std::collections::HashMap;
 use std::thread;
 
 type GlobalPubSubMessage = (String, String);
@@ -180,20 +181,20 @@ fn manejar_cliente(
                     };
 
                     let reply = if let Some(pubsub_handler) = get_pubsub_handler(cmd.clone()) {
-                        let mut ps_ctx = PubSubContext {
-                            client_id,
-                            write_tx: &write_tx,
-                            global_pub_tx: &global_pub_tx,
-                            registry: &registry,
-                            my_channels: &mut my_channels,
-                            my_patterns: &mut my_patterns,
-                        };
-                        if let Ok(n) = nodo.lock() {
-                            pubsub_handler(&elem, n.db.clone(), &mut ps_ctx)
+                        if let Ok(nodo_guard) = nodo.lock() {
+                            let mut ps_ctx = PubSubContext {
+                                client_id,
+                                write_tx: &write_tx,
+                                global_pub_tx: &global_pub_tx,
+                                registry: &registry,
+                                my_channels: &mut my_channels,
+                                my_patterns: &mut my_patterns,
+                                bus: &bus,
+                                nodo_id: &nodo_guard.info.id,
+                                tabla_nodos: &nodo_guard.tabla_nodos,
+                            };
+                            pubsub_handler(&elem, nodo_guard.db.clone(), &mut ps_ctx)
                         } else {
-                            if let Ok(n) = nodo.lock().map_err(|e| e.into_inner()) {
-                                n.log_error("Error obteniendo lock de nodo en pubsub handler");
-                            }
                             Element::ErrorType("INTERNAL ERROR".into())
                         }
                     } else {
