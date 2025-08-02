@@ -23,7 +23,7 @@ fn instalar_manejadores_de_seniales() {
 }
 
 fn main() {
-    instalar_manejadores_de_seniales(); // 👈 Instalamos al inicio
+    instalar_manejadores_de_seniales(); 
 
     let args: Vec<String> = env::args().collect();
     if args.len() != 2 {
@@ -55,7 +55,7 @@ fn main() {
             logger_sender.clone(),
         )));
 
-        // 🧠 Ciclo de vida del nodo con chequeo periódico del flag de cierre
+        //chequeo periódico del flag de cierre
         let nodo_clon = nodo.clone();
         let bus_clon = bus.clone();
 
@@ -63,7 +63,6 @@ fn main() {
             run_nodo(nodo_clon, bus_clon);
         });
 
-        // Esperamos a que se dispare la señal
         while !SHUTDOWN.load(Ordering::SeqCst) {
             thread::sleep(std::time::Duration::from_millis(250));
         }
