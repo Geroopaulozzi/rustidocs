@@ -159,6 +159,26 @@ services:
       - nodo_1
       - nodo_2
       - cluster_manager
+  llm_microservice:
+    build: { context: ., dockerfile: Dockerfile.run }
+    container_name: llm_microservice
+    volumes:
+      - ./target/release/llm:/app/nodo_main
+      - ./LLM:/app/LLM
+      - ./nodos:/app/nodos
+      - ./common:/app/common
+      - ./llm.conf:/app/llm.conf
+
+    command: [ "./nodo_main" ]
+    environment:
+      - EN_DOCKER=1
+    networks:
+      - cluster_net
+    depends_on:
+      - nodo_0
+      - nodo_1
+      - nodo_2
+      - cluster_manager
 networks:
   cluster_net:
     driver: bridge

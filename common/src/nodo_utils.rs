@@ -48,7 +48,7 @@ pub fn cargar_nodos_master() -> Vec<(String, String)> {
                     }
                 }
 
-                // 👇 Reemplazo de IP si estamos en Docker
+                // Reemplazo de IP si estamos en Docker
                 if en_docker && ip == "127.0.0.1" && !id.is_empty() {
                     ip = id.clone(); // usa el nombre del nodo como host DNS interno
                 }
