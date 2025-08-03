@@ -364,6 +364,29 @@ pub fn procesar_mensajes(
                     ));
                 }
             }
+            Mensaje::ElectionStarted { epoch, candidate_id } => {
+                if let Ok(mut n) = nodo.lock() {
+                    let cancelar = match n.election_in_progress {
+                        None => true,
+                        Some(local_epoch) if epoch > local_epoch => true,
+                        Some(local_epoch) if epoch == local_epoch && candidate_id < n.info.id => true,
+                        _ => false,
+                    };
+            
+                    if cancelar {
+                        n.log_important(&format!(
+                            "[{}] Cancelando elección local. ElectionStarted recibido: epoch={}, candidato={}",
+                            n.info.id, epoch, candidate_id
+                        ));
+                        n.election_in_progress = Some(epoch); // Registramos el nuevo epoch
+                    } else {
+                        n.log_info(&format!(
+                            "[{}] Ignorando ElectionStarted de {} con epoch {} (actual: {:?})",
+                            n.info.id, candidate_id, epoch, n.election_in_progress
+                        ));
+                    }
+                }
+            }            
         }
     }
 }
@@ -720,7 +743,6 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
         }
     }
 
-    // Evitar múltiples elecciones en paralelo
     if n.election_in_progress.is_some() {
         n.log_info(&format!(
             "[{}] Ya hay una elección en progreso, no intento otra",
@@ -768,6 +790,13 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
         "[{}] Inicio proceso de promoción para epoch {} con offset {}",
         n.info.id, epoch, my_offset
     ));
+
+    // 🔄 Broadcast ElectionStarted
+    let election_msg = Mensaje::ElectionStarted {
+        epoch,
+        candidate_id: n.info.id.clone(),
+    };
+    bus.broadcast(&n.info.id, &n.tabla_nodos, &election_msg);
 
     drop(n); // liberamos el lock antes del thread
 
