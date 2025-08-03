@@ -12,6 +12,7 @@ use common::serializer::serialize_element;
 
 use crate::user_db::UserDatabase;
 use common::errors::Error;
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::Sender;
@@ -20,7 +21,6 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc,
 };
-use std::collections::HashMap;
 use std::thread;
 
 type GlobalPubSubMessage = (String, String);
@@ -79,7 +79,6 @@ pub fn iniciar_tcp_server(
             return;
         }
     };
-    
 
     start_pubsub_dispatcher(Arc::clone(&registry), global_pub_rx, Some(bus_helper));
 
@@ -325,5 +324,3 @@ pub fn start_pubsub_dispatcher(
         }
     });
 }
-
-

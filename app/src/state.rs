@@ -9,9 +9,9 @@
 use common::cliente_redis::ClienteRedis;
 use common::documento::TipoDocumento;
 use common::nodo_utils::cargar_nodos_master;
-use std::sync::{Arc, Mutex};
 use rand::seq::SliceRandom;
 use rand::thread_rng;
+use std::sync::{Arc, Mutex};
 
 /// Representa la vista actual de la aplicación.
 ///
@@ -49,10 +49,6 @@ pub struct AppState {
     /// Nombre del documento que está siendo editado.
     pub nombre_documento: String,
 
-    /// Último contenido enviado por procesar_edicion.
-    /// Se usa para detectar si el texto del editor cambió desde el último envío.
-    pub ultimo_buffer_enviado: String,
-
     /// Buffer local con el contenido del documento en edición.
     pub buffer_edicion: String,
     pub username: String,
@@ -89,7 +85,6 @@ impl Default for AppState {
             buffer_planilla: vec![vec![String::new(); 10]; 10],
             celda_activa: None,
             buffer_edicion_celda: None,
-            ultimo_buffer_enviado:String::new(),
         }
     }
 }
