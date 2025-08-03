@@ -37,6 +37,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             .frame(true)
             .id_source(format!("editor-{}", state.nombre_documento));
 
+
         let output = editor.show(ui); // TextEditOutput
         let response = &output.response;
 
@@ -59,6 +60,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                 }
             }
         }
+      
         if response.changed() {
             procesar_edicion(state);
         }
