@@ -880,9 +880,8 @@ impl ClienteRedis {
 
         // ✅ 2. SUSCRIBIRSE antes de lanzar el hilo de escucha
         self.suscribirse_a_canal("canal_control")
-            .map_err(|e| format!("Error al suscribirse: {:?}", e))?;
+            .map_err(|e| format!("Error al suscribirse: {e:?}"))?;
 
-        // ✅ 3. Preparar canal de comunicación hilo ↔ main
         let (tx, rx) = mpsc::channel();
         let id_local = self.id.clone();
         let request_id = request_id.to_string();
