@@ -13,6 +13,11 @@ services:
       - EN_DOCKER=1
     networks:
       - cluster_net
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 65535
+        hard: 65535
 
   nodo_1:
     build: { context: ., dockerfile: Dockerfile.run }
@@ -26,6 +31,11 @@ services:
       - EN_DOCKER=1
     networks:
       - cluster_net
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 65535
+        hard: 65535
 
   nodo_2:
     build: { context: ., dockerfile: Dockerfile.run }
@@ -39,6 +49,11 @@ services:
       - EN_DOCKER=1
     networks:
       - cluster_net
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 65535
+        hard: 65535
 
   nodo_3:
     build: { context: ., dockerfile: Dockerfile.run }
@@ -52,6 +67,11 @@ services:
       - EN_DOCKER=1
     networks:
       - cluster_net
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 65535
+        hard: 65535
 
   nodo_4:
     build: { context: ., dockerfile: Dockerfile.run }
@@ -65,6 +85,11 @@ services:
       - EN_DOCKER=1
     networks:
       - cluster_net
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 65535
+        hard: 65535
 
   nodo_5:
     build: { context: ., dockerfile: Dockerfile.run }
@@ -78,6 +103,11 @@ services:
       - EN_DOCKER=1
     networks:
       - cluster_net
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 65535
+        hard: 65535
 
   nodo_6:
     build: { context: ., dockerfile: Dockerfile.run }
@@ -91,6 +121,11 @@ services:
       - EN_DOCKER=1
     networks:
       - cluster_net
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 65535
+        hard: 65535
 
   nodo_7:
     build: { context: ., dockerfile: Dockerfile.run }
@@ -104,6 +139,11 @@ services:
       - EN_DOCKER=1
     networks:
       - cluster_net
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 65535
+        hard: 65535
 
   nodo_8:
     build: { context: ., dockerfile: Dockerfile.run }
@@ -117,6 +157,11 @@ services:
       - EN_DOCKER=1
     networks:
       - cluster_net
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 65535
+        hard: 65535
 
 
   cluster_manager:
