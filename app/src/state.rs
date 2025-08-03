@@ -90,7 +90,6 @@ impl Default for AppState {
             buffer_edicion_celda: None,
             prompt_llm: String::new(),
             coords_llm: String::new(),
-            
         }
     }
 }
