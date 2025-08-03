@@ -199,7 +199,7 @@ impl Microservicio {
                                     break;
                                 }
                             }
-                        }}
+                        }
                     }
                     Err(e) => {
                         eprintln!("[Microservicio] Error leyendo del stream en '{direccion}': {e}",);
@@ -281,15 +281,15 @@ impl Microservicio {
 
         match MensajeRecibido::parsear(payload, id_local) {
             Some(MensajeRecibido::Nuevo {
-                request_id: None, ..
-            }) => {
+                     request_id: None, ..
+                 }) => {
                 eprintln!("[MS] Ignorando NUEVO sin request_id.");
             }
             Some(MensajeRecibido::Nuevo {
-                nombre,
-                tipo_documento,
-                request_id: Some(request_id),
-            }) => {
+                     nombre,
+                     tipo_documento,
+                     request_id: Some(request_id),
+                 }) => {
                 eprintln!(
                     "[MS] Interpretado como NUEVO - nombre: '{nombre}', tipo: {tipo_documento:?}, request_id: '{request_id}'"
                 );
@@ -304,8 +304,8 @@ impl Microservicio {
                 );
             }
             Some(MensajeRecibido::Abrir {
-                nombre, request_id, ..
-            }) => {
+                     nombre, request_id, ..
+                 }) => {
                 eprintln!(
                     "[MS] Interpretado como ABRIR - nombre: '{nombre}', request_id: '{request_id}'"
                 );
@@ -316,11 +316,11 @@ impl Microservicio {
                 Self::manejar_join(documentos, canal, &usuario, stream_comandos);
             }
             Some(MensajeRecibido::Edit {
-                inicio,
-                fin,
-                contenido,
-                ..
-            }) => {
+                     inicio,
+                     fin,
+                     contenido,
+                     ..
+                 }) => {
                 eprintln!("[MS] Interpretado como EDIT [{inicio}:{fin}] '{contenido}'");
                 Self::manejar_edit(documentos, canal, inicio, fin, &contenido);
             }
@@ -627,6 +627,64 @@ impl Microservicio {
             eprintln!("[Microservicio] Error lockeando documentos al procesar EDIT");
         }
     }
+
+    /// Interpreta una respuesta Redis.
+    /// Devuelve:
+    /// - Ok(()) si fue +OK
+    /// - Err(Some(ip:puerto)) si fue -MOVED
+    /// - Err(None) si fue otro error
+    fn interpretar_redireccion(elemento: &Element) -> Result<(), Option<String>> {
+        match elemento {
+            Element::RedisString(s) if s == "OK" => Ok(()),
+            Element::RedisString(s) if s.starts_with("-MOVED") => {
+                let partes: Vec<&str> = s.split_whitespace().collect();
+                if partes.len() == 3 {
+                    Err(Some(partes[2].to_string()))
+                } else {
+                    Err(None)
+                }
+            }
+            _ => Err(None),
+        }
+    }
+
+    /*fn hacer_set_con_redireccion(
+        comando: &Element,
+        nodo_origen: &Arc<Mutex<ConexionNodo>>,
+        conexiones: &HashMap<String, Arc<Mutex<ConexionNodo>>>,
+    ) {
+        if let Ok(mut nodo) = nodo_origen.lock() {
+            if let Some(stream) = nodo.stream_comandos.as_mut() {
+                if let Some(respuesta) = Microservicio::enviar_y_esperar_respuesta(stream, comando) {
+                    match Self::interpretar_redireccion(&respuesta) {
+                        Ok(()) => {
+                            println!("[Microservicio] SET exitoso en nodo_origen");
+                        }
+                        Err(Some(direccion)) => {
+                            println!("[Microservicio] Recibido MOVED, redirigiendo a {}", direccion);
+                            // Buscar conexión existente
+                            if let Some(nodo_redir) = conexiones.get(&direccion) {
+                                if let Ok(mut nodo) = nodo_redir.lock() {
+                                    if let Some(stream2) = nodo.stream_comandos.as_mut() {
+                                        let _ = Microservicio::enviar_y_esperar_respuesta(stream2, comando);
+                                        println!("[Microservicio] SET reenviado a {}", direccion);
+                                    }
+                                }
+                            } else {
+                                eprintln!(
+                                    "[Microservicio] ❌ No se encontró conexión para redirigir a {}",
+                                    direccion
+                                );
+                            }
+                        }
+                        Err(None) => {
+                            eprintln!("[Microservicio] ❌ Error inesperado tras SET");
+                        }
+                    }
+                }
+            }
+        }
+    }*/
 
     /*pub fn enviar_y_descartar_respuesta(stream: &mut TcpStream, elemento: &Element) -> bool {
         let data = serialize_element(elemento);

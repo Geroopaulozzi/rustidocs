@@ -26,7 +26,6 @@ pub enum MensajeRecibido {
     /// Representa el estado completo del documento, incluyendo contenido y usuarios conectados.
     State {
         contenido: Element,
-        contenido: Element,
         usuarios: Vec<String>,
         tipo_documento: TipoDocumento,
         request_id: Option<String>,
