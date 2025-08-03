@@ -162,49 +162,48 @@ impl Microservicio {
                     }
                     Ok(n) => {
                         buf.extend_from_slice(&temp_buf[..n]);
-                        loop{
-                            
-                        
-                        match parse_element(&mut buf) {
-                            Ok(Some(msg)) => {
-                                eprintln!(
-                                    "[Microservicio][DEBUG] 📥 Mensaje PubSub bruto recibido: {:?}",
-                                    msg
-                                );
-                                if let Some((canal, payload)) = extraer_canal_y_mensaje_pubsub(&msg)
-                                {
+                        loop {
+                            match parse_element(&mut buf) {
+                                Ok(Some(msg)) => {
                                     eprintln!(
-                                        "[Microservicio][DEBUG] ✉️ Canal: '{}', Payload: '{}'",
-                                        canal, payload
+                                        "[Microservicio][DEBUG] 📥 Mensaje PubSub bruto recibido: {:?}",
+                                        msg
                                     );
-                                    Self::interpretar_mensaje(
-                                        &documentos,
-                                        &nodos,
-                                        &canal,
-                                        &payload,
-                                        &id_local,
-                                        &stream_pubsub,
-                                        &stream_comandos_clonado,
-                                    );
-                                } else {
+                                    if let Some((canal, payload)) =
+                                        extraer_canal_y_mensaje_pubsub(&msg)
+                                    {
+                                        eprintln!(
+                                            "[Microservicio][DEBUG] ✉️ Canal: '{}', Payload: '{}'",
+                                            canal, payload
+                                        );
+                                        Self::interpretar_mensaje(
+                                            &documentos,
+                                            &nodos,
+                                            &canal,
+                                            &payload,
+                                            &id_local,
+                                            &stream_pubsub,
+                                            &stream_comandos_clonado,
+                                        );
+                                    } else {
+                                        eprintln!(
+                                            "[Microservicio] Mensaje PubSub inválido en '{}': {:?}",
+                                            direccion, msg
+                                        );
+                                    }
+                                }
+                                Ok(None) => {
+                                    break; // Mensaje incompleto, continuar leyendo
+                                }
+                                Err(e) => {
                                     eprintln!(
-                                        "[Microservicio] Mensaje PubSub inválido en '{}': {:?}",
-                                        direccion, msg
+                                        "[Microservicio] Error parseando mensaje en '{}': {}",
+                                        direccion, e
                                     );
+                                    break;
                                 }
                             }
-                            Ok(None) => {
-                                
-                                break; // Mensaje incompleto, continuar leyendo
-                            }
-                            Err(e) => {
-                                eprintln!(
-                                    "[Microservicio] Error parseando mensaje en '{}': {}",
-                                    direccion, e
-                                );
-                                break;
-                            }
-                        }}
+                        }
                     }
                     Err(e) => {
                         eprintln!("[Microservicio] Error leyendo del stream en '{direccion}': {e}",);
@@ -286,15 +285,15 @@ impl Microservicio {
 
         match MensajeRecibido::parsear(payload, id_local) {
             Some(MensajeRecibido::Nuevo {
-                     request_id: None, ..
-                 }) => {
+                request_id: None, ..
+            }) => {
                 eprintln!("[MS] Ignorando NUEVO sin request_id.");
             }
             Some(MensajeRecibido::Nuevo {
-                     nombre,
-                     tipo_documento,
-                     request_id: Some(request_id),
-                 }) => {
+                nombre,
+                tipo_documento,
+                request_id: Some(request_id),
+            }) => {
                 eprintln!(
                     "[MS] Interpretado como NUEVO - nombre: '{}', tipo: {:?}, request_id: '{}'",
                     nombre, tipo_documento, request_id
@@ -310,10 +309,8 @@ impl Microservicio {
                 );
             }
             Some(MensajeRecibido::Abrir {
-                     nombre,
-                     request_id,
-                     ..
-                 }) => {
+                nombre, request_id, ..
+            }) => {
                 eprintln!(
                     "[MS] Interpretado como ABRIR - nombre: '{}', request_id: '{}'",
                     nombre, request_id
@@ -325,11 +322,11 @@ impl Microservicio {
                 Self::manejar_join(documentos, canal, &usuario, stream_comandos);
             }
             Some(MensajeRecibido::Edit {
-                     inicio,
-                     fin,
-                     contenido,
-                     ..
-                 }) => {
+                inicio,
+                fin,
+                contenido,
+                ..
+            }) => {
                 eprintln!(
                     "[MS] Interpretado como EDIT [{}:{}] '{}'",
                     inicio, fin, contenido
@@ -381,7 +378,9 @@ impl Microservicio {
             if let Ok(mut sc) = stream_comandos.try_clone() {
                 let _ = Microservicio::publicar_mensaje(&mut sc, "canal_control", &error_msg);
             } else {
-                eprintln!("[Microservicio] ❌ No se pudo clonar stream_comandos para publicar ERROR");
+                eprintln!(
+                    "[Microservicio] ❌ No se pudo clonar stream_comandos para publicar ERROR"
+                );
             }
             return;
         }
@@ -424,7 +423,9 @@ impl Microservicio {
 
         // 6) Intentar SET en el stream_comandos recibido
         let redireccion = if let Ok(mut sc) = stream_comandos.try_clone() {
-            if let Some(respuesta) = Microservicio::enviar_y_esperar_respuesta(&mut sc, &comando_set) {
+            if let Some(respuesta) =
+                Microservicio::enviar_y_esperar_respuesta(&mut sc, &comando_set)
+            {
                 match Self::interpretar_redireccion(&respuesta) {
                     Ok(()) => None,
                     Err(opt_dir) => opt_dir,
@@ -440,13 +441,16 @@ impl Microservicio {
         // 7) Si hubo redirección, reenviar al nodo correcto (acá sí usamos `nodos`, pero sin tocar el nodo_origen)
         if let Some(dir) = redireccion {
             if let Some(nodo_redir) = nodos.get(&dir) {
-                if let Ok(mut guard) = nodo_redir.lock() {
+                if let Ok(guard) = nodo_redir.lock() {
                     if let Some(stream) = guard.stream_comandos.as_ref() {
                         if let Ok(mut s) = stream.try_clone() {
                             let _ = Microservicio::enviar_y_esperar_respuesta(&mut s, &comando_set);
                             println!("[Microservicio] Reenviado SET a {}", dir);
                         } else {
-                            eprintln!("[Microservicio] ❌ No se pudo clonar stream_comandos de {}", dir);
+                            eprintln!(
+                                "[Microservicio] ❌ No se pudo clonar stream_comandos de {}",
+                                dir
+                            );
                         }
                     } else {
                         eprintln!(
@@ -455,7 +459,10 @@ impl Microservicio {
                         );
                     }
                 } else {
-                    eprintln!("[Microservicio] ❌ No se pudo lockear nodo {} para reenviar", dir);
+                    eprintln!(
+                        "[Microservicio] ❌ No se pudo lockear nodo {} para reenviar",
+                        dir
+                    );
                 }
             } else {
                 eprintln!(
@@ -478,7 +485,6 @@ impl Microservicio {
             eprintln!("[Microservicio] ❌ No se pudo clonar stream_comandos para enviar CANAL");
         }
     }
-
 
     fn manejar_join(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
@@ -555,7 +561,7 @@ impl Microservicio {
         // Paso 1: obtener el tipo (si existe) y liberar el lock enseguida
         let tipo_opt = {
             match documentos.lock() {
-                Ok(docs) => docs.get(nombre_doc).map(|doc| doc.tipo_documento.clone()),
+                Ok(docs) => docs.get(nombre_doc).map(|doc| doc.tipo_documento),
                 Err(_) => {
                     eprintln!("[Microservicio] Error lockeando documentos al procesar ABRIR");
                     return;
@@ -583,7 +589,6 @@ impl Microservicio {
             eprintln!("[Microservicio] ❌ No se pudo clonar stream_comandos para ABRIR");
         }
     }
-
 
     pub fn publicar_mensaje(stream: &mut TcpStream, canal: &str, mensaje: &str) -> bool {
         let comando = Element::List(vec![
@@ -648,13 +653,12 @@ impl Microservicio {
         }
     }
 
-    pub fn enviar_y_descartar_respuesta(stream: &mut TcpStream, elemento: &Element) -> bool {
+    /*pub fn enviar_y_descartar_respuesta(stream: &mut TcpStream, elemento: &Element) -> bool {
         let data = serialize_element(elemento);
         if stream.write_all(data.as_bytes()).is_err() {
             return false;
         }
 
-        // Leer la respuesta (ej. :1\r\n) y descartarla
         let mut buffer = [0u8; 64];
         match stream.read(&mut buffer) {
             Ok(n) => {
@@ -667,10 +671,13 @@ impl Microservicio {
                 false
             }
         }
-    }
+    }*/
 
     /// Envía un comando por el stream y espera una respuesta del servidor.
-    pub fn enviar_y_esperar_respuesta(stream: &mut TcpStream, elemento: &Element) -> Option<Element> {
+    pub fn enviar_y_esperar_respuesta(
+        stream: &mut TcpStream,
+        elemento: &Element,
+    ) -> Option<Element> {
         let data = serialize_element(elemento);
         if stream.write_all(data.as_bytes()).is_err() {
             return None;
@@ -681,6 +688,4 @@ impl Microservicio {
         let mut datos = buffer[..n].to_vec();
         parse_element(&mut datos).ok()?
     }
-
-
 }

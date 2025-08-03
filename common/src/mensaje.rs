@@ -1,5 +1,4 @@
 use crate::documento::TipoDocumento;
-use crate::parser::parse_element;
 use crate::element::Element;
 
 /// Representa los distintos tipos de mensajes que pueden recibirse por Pub/Sub
@@ -58,10 +57,7 @@ pub enum MensajeRecibido {
     },
 
     /// El microservicio respondió con un error (por ejemplo, documento ya existente o inexistente).
-    Error {
-        motivo: String,
-        request_id: String,
-    },
+    Error { motivo: String, request_id: String },
 }
 
 impl MensajeRecibido {
@@ -132,7 +128,6 @@ impl MensajeRecibido {
             request_id: request_id.to_string(),
         })
     }
-
 
     fn parsear_abrir(resto: &str) -> Option<Self> {
         let mut partes = resto.splitn(3, '|');
@@ -243,9 +238,7 @@ impl MensajeRecibido {
         };
 
         let contenido = match tipo_documento {
-            TipoDocumento::Planilla => {
-                Self::parsear_estado_compacto(contenido_str, 10, 10)
-            }
+            TipoDocumento::Planilla => Self::parsear_estado_compacto(contenido_str, 10, 10),
             TipoDocumento::Texto => Element::RedisString(contenido_str.to_string()),
         };
 
@@ -263,6 +256,4 @@ impl MensajeRecibido {
             request_id: Some(request_id),
         })
     }
-
-
 }
