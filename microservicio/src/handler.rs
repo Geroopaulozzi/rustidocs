@@ -467,7 +467,6 @@ impl Microservicio {
         }
     }
 
-
     fn manejar_join(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
         canal: &str,
@@ -666,6 +665,4 @@ impl Microservicio {
         let mut datos = buffer[..n].to_vec();
         parse_element(&mut datos).ok()?
     }
-
-
 }

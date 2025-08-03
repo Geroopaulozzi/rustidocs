@@ -13,7 +13,6 @@ use std::sync::mpsc::Sender;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-use std::sync::mpsc::Sender;
 
 #[derive(Debug)]
 pub enum MensajeControl {
@@ -247,7 +246,6 @@ impl ClienteRedis {
             println!("[INFO] Hilo de escucha global finalizado para '{canal}'");
         })
     }
-
 
     pub fn escribir_subscribe(stream: &mut TcpStream, canal: &str) -> std::io::Result<()> {
         let comando = Element::List(vec![

@@ -256,6 +256,4 @@ impl MensajeRecibido {
             request_id: Some(request_id),
         })
     }
-
-
 }
