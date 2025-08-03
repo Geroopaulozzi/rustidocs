@@ -55,6 +55,11 @@ pub enum MensajeRecibido {
         request_id: String,
     },
 
+    List {
+        requester: String,
+        resp_channel: String,
+    },
+
     /// El microservicio respondió con un error (por ejemplo, documento ya existente o inexistente).
     Error { motivo: String, request_id: String },
 }
@@ -86,8 +91,20 @@ impl MensajeRecibido {
             "ABRIR" => Self::parsear_abrir(resto),
             "CANAL" => Self::parsear_canal_asignado(resto),
             "ERROR" => Self::parsear_error(resto),
+            "LIST" => Self::parsear_list(resto),
             _ => None,
         }
+    }
+
+    fn parsear_list(resto: &str) -> Option<Self> {
+        // resto == "<cliente_id>|<canal_resp>"
+        let mut parts = resto.splitn(2, '|');
+        let requester = parts.next()?;
+        let resp_channel = parts.next()?;
+        Some(MensajeRecibido::List {
+            requester: requester.to_string(),
+            resp_channel: resp_channel.to_string(),
+        })
     }
 
     /// Parsea un mensaje de tipo `LEAVE|usuario`.

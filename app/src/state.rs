@@ -24,6 +24,7 @@ pub enum Vista {
     AbrirDoc,       // Vista para abrir documentos existentes
     EditorPlanilla, // Editor de planillas (matriz 2D)
     Login,
+    ListarDocs,
 }
 
 /// Estado global compartido entre vistas de la aplicación.
@@ -61,6 +62,8 @@ pub struct AppState {
     pub buffer_planilla: Vec<Vec<String>>,
     pub celda_activa: Option<(usize, usize)>,
     pub buffer_edicion_celda: Option<String>,
+    pub lista_documentos: Vec<String>,
+    pub tema: String,
 
     pub prompt_llm: String,
     pub coords_llm: String,
@@ -90,6 +93,8 @@ impl Default for AppState {
             buffer_edicion_celda: None,
             prompt_llm: String::new(),
             coords_llm: String::new(),
+            lista_documentos: vec![],
+            tema: String::new(),
         }
     }
 }
