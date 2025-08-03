@@ -4,7 +4,6 @@ use common::element::Element;
 use eframe::egui::{self, Context, Grid, ScrollArea, TextEdit};
 use egui::{Color32, RichText};
 
-
 /// Muestra la vista del editor de planillas colaborativo.
 /// Sincroniza el contenido con el cliente Redis y publica ediciones.
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
