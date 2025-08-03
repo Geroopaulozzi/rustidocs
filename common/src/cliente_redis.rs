@@ -733,11 +733,6 @@ impl ClienteRedis {
             .as_ref()
             .ok_or_else(|| "No hay nodo conectado al que suscribirse".to_string())?
             .clone();
-        let nodo = self
-            .nodo_actual
-            .as_ref()
-            .ok_or_else(|| "No hay nodo conectado al que suscribirse".to_string())?
-            .clone();
 
         let (tx_control, rx_control) = std::sync::mpsc::channel();
         let handle = ClienteRedis::lanzar_hilo_escucha_global(

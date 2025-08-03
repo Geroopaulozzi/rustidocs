@@ -110,7 +110,7 @@ impl Microservicio {
 
     fn lanzar_hilo_escucha_pubsub(&self, nodo: Arc<Mutex<ConexionNodo>>, direccion: String) {
         let documentos = Arc::clone(&self.documentos);
-        let id_local = self.id.clone(); 
+        let id_local = self.id.clone();
         let nodos = self.nodos.clone();
 
         std::thread::spawn(move || {
@@ -199,7 +199,7 @@ impl Microservicio {
                                     break;
                                 }
                             }
-                        }}
+                        }
                     }
                     Err(e) => {
                         eprintln!("[Microservicio] Error leyendo del stream en '{direccion}': {e}",);
@@ -276,22 +276,20 @@ impl Microservicio {
         id_local: &str,
         stream_pubsub: &TcpStream,
         stream_comandos: &TcpStream,
-        stream_pubsub: &TcpStream,
-        stream_comandos: &TcpStream,
     ) {
         eprintln!("[MS] Recibido en canal '{canal}': '{payload}'");
 
         match MensajeRecibido::parsear(payload, id_local) {
             Some(MensajeRecibido::Nuevo {
-                request_id: None, ..
-            }) => {
+                     request_id: None, ..
+                 }) => {
                 eprintln!("[MS] Ignorando NUEVO sin request_id.");
             }
             Some(MensajeRecibido::Nuevo {
-                nombre,
-                tipo_documento,
-                request_id: Some(request_id),
-            }) => {
+                     nombre,
+                     tipo_documento,
+                     request_id: Some(request_id),
+                 }) => {
                 eprintln!(
                     "[MS] Interpretado como NUEVO - nombre: '{nombre}', tipo: {tipo_documento:?}, request_id: '{request_id}'"
                 );
@@ -306,8 +304,8 @@ impl Microservicio {
                 );
             }
             Some(MensajeRecibido::Abrir {
-                nombre, request_id, ..
-            }) => {
+                     nombre, request_id, ..
+                 }) => {
                 eprintln!(
                     "[MS] Interpretado como ABRIR - nombre: '{nombre}', request_id: '{request_id}'"
                 );
@@ -318,11 +316,11 @@ impl Microservicio {
                 Self::manejar_join(documentos, canal, &usuario, stream_comandos);
             }
             Some(MensajeRecibido::Edit {
-                inicio,
-                fin,
-                contenido,
-                ..
-            }) => {
+                     inicio,
+                     fin,
+                     contenido,
+                     ..
+                 }) => {
                 eprintln!("[MS] Interpretado como EDIT [{inicio}:{fin}] '{contenido}'");
                 Self::manejar_edit(documentos, canal, inicio, fin, &contenido);
             }
@@ -520,30 +518,15 @@ impl Microservicio {
             usuario,
         );
 
-        if !Self::publicar_mensaje(stream, canal, &state_msg) {
-            eprintln!("[Microservicio] Error enviando STATE al canal '{}'", canal);
-        } else {
-            eprintln!("[Microservicio] ❌ No se pudo clonar stream_comandos para ABRIR");
-        }
-    }
-        if let Ok(mut nodo) = nodo_origen.lock() {
-            if let Some(stream) = nodo.stream_comandos.as_mut() {
-                if !Self::publicar_mensaje(stream, canal, &state_msg) {
-                    eprintln!("[Microservicio] Error enviando STATE al canal '{}'", canal);
-                } else {
-                    println!(
-                        "[Microservicio] STATE enviado al canal '{}' tras JOIN",
-                        canal
-                    );
-                }
+        if let Ok(mut stream) = stream_comandos.try_clone() {
+            if !Self::publicar_mensaje(&mut stream, canal, &state_msg) {
+                eprintln!("[Microservicio] Error enviando STATE al canal '{canal}'");
             } else {
-                eprintln!(
-                    "[Microservicio] ❌ Nodo '{}' no tiene stream_comandos para enviar STATE",
-                    nodo.id
-                );
+                println!("mensaje State enviado:{state_msg}");
+                println!("[Microservicio] STATE enviado al canal '{canal}' tras JOIN");
             }
         } else {
-            eprintln!("[Microservicio] ❌ No se pudo lockear nodo_origen al enviar STATE");
+            eprintln!("[Microservicio] ❌ No se pudo clonar stream_comandos para enviar STATE");
         }
     }
 

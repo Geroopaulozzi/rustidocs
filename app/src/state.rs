@@ -9,12 +9,9 @@
 use common::cliente_redis::ClienteRedis;
 use common::documento::TipoDocumento;
 use common::nodo_utils::cargar_nodos_master;
-use rand::seq::SliceRandom;
-use rand::thread_rng;
 use std::sync::{Arc, Mutex};
 use rand::seq::SliceRandom;
 use rand::thread_rng;
-use std::sync::{Arc, Mutex};
 
 /// Representa la vista actual de la aplicación.
 ///
