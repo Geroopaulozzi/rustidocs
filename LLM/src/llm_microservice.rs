@@ -199,7 +199,7 @@ impl LlmMicroservice {
                 _ = self.logger.send(Event::Information(format!(
                     "Respuesta a SUBSCRIBE desde nodo {direccion}: {res:?}"
                 )));
-                
+
             } else {
                 _ = self.logger.send(ErrorEvent(format!(
                     "Nodo {direccion} sin stream_pubsub disponible"
@@ -284,7 +284,7 @@ impl LlmMicroservice {
                                         )));
 
                                         match &msg {
-                                            
+
                                             Element::List(elems) => {
                                                 // Ignorar eco JOIN
                                                 if elems.len() >= 3 {
@@ -297,7 +297,7 @@ impl LlmMicroservice {
                                                 }
 
                                                 if let Some(content) = Self::procesar_mensaje_pubsub(&msg, logger.clone()) {
-                                                    
+
                                                     return (Ok(content), Some(node));
                                                 }
                                             }
@@ -336,7 +336,7 @@ impl LlmMicroservice {
         (Err(Error::ConnectionLost), None)
     }
 
-    
+
 
     pub fn procesar_mensaje_pubsub(mensaje: &Element, logger: Sender<Event>) -> Option<String> {
         // Desempaquetar listas anidadas: [ [ "unsubscribe", canal, count ] ] → [ "unsubscribe", canal, count ]
@@ -370,7 +370,7 @@ impl LlmMicroservice {
             }
         }
         _ = logger.send(ErrorEvent(format!("Mensaje PubSub con formato inesperado: {mensaje:?}")));
-        
+
         None
     }
 
@@ -380,8 +380,15 @@ impl LlmMicroservice {
                      contenido,
                      usuarios: _,
                      tipo_documento,
-                 }) => match tipo_documento {
-                TipoDocumento::Texto => Some(contenido),
+                     request_id,
+                 })  => match tipo_documento {
+                TipoDocumento::Texto => {
+                    if let Element::RedisString(texto) = contenido {
+                        Some(texto.clone())
+                    } else {
+                        None
+                    }
+                },
                 TipoDocumento::Planilla => {
                     _ = logger.send(Event::Information(format!(
                         "📄 Se recibió una planilla (no se procesa): '{mensaje}'"
@@ -424,7 +431,7 @@ impl LlmMicroservice {
                 .map_err(|_| Error::ConnectionLost)
             {
                 Ok(_) => {
-                    
+
                     let command = Element::List(vec![
                         Element::RedisString("PUBLISH".into()),
                         Element::RedisString(channel),
@@ -432,7 +439,7 @@ impl LlmMicroservice {
                     ]);
                     let data = serialize_element(&command);
                     _ = stream.write_all(data.as_bytes())
-                    
+
                 },
                 Err(_) => eprintln!("[WARN] could not send publish"),
             }
@@ -581,7 +588,7 @@ mod tests {
             "hola".to_string(),
             api_key,
         )
-        .unwrap();
+            .unwrap();
 
         println!("{}", response);
         assert_ne!(response.len(), 0);
