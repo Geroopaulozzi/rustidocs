@@ -193,11 +193,11 @@ pub fn element_to_string_comando(elem: &Element) -> String {
             .iter()
             .map(|e| match e {
                 Element::RedisString(s) => s.clone(),
-                _ => format!("{:?}", e),
+                _ => format!("{e:?}"),
             })
             .collect::<Vec<_>>()
             .join(" "),
-        _ => format!("{:?}", elem),
+        _ => format!("{elem:?}"),
     }
 }
 
