@@ -30,7 +30,6 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             .id_source(format!("editor-{}", state.nombre_documento));
 
         let response = ui.add(editor);
-
         if response.changed() {
             procesar_edicion(state);
         }

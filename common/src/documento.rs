@@ -55,32 +55,25 @@ impl Documento {
     }
 
     /// Actualiza el contenido completo del documento, interpretándolo según el tipo_documento.
-    pub fn actualizar_contenido(&mut self, nuevo: &str) {
+    /// Actualiza el contenido completo del documento, según su tipo.
+    pub fn actualizar_contenido(&mut self, nuevo: &Element) {
         match self.tipo_documento {
             TipoDocumento::Texto => {
-                self.contenido = Element::RedisString(nuevo.to_string());
+                if let Element::RedisString(s) = nuevo {
+                    self.contenido = Element::RedisString(s.clone());
+                } else {
+                    eprintln!(
+                        "[WARN] Se esperaba RedisString para documento de tipo TEXTO, pero se recibió: {nuevo:?}",
+                    );
+                }
             }
             TipoDocumento::Planilla => {
-                if nuevo.trim().is_empty() {
-                    let mut filas = vec![];
-                    for _ in 0..10 {
-                        let fila = vec![Element::RedisString(String::new()); 10];
-                        filas.push(Element::List(fila));
-                    }
-                    self.contenido = Element::List(filas);
+                if let Element::List(lista) = nuevo {
+                    self.contenido = Element::List(lista.clone());
                 } else {
-                    // Interpretar el string como planilla: filas separadas por ';', columnas por ','.
-                    let filas: Vec<Element> = nuevo
-                        .split(';')
-                        .map(|fila| {
-                            let celdas: Vec<Element> = fila
-                                .split(',')
-                                .map(|celda| Element::RedisString(celda.trim().to_string()))
-                                .collect();
-                            Element::List(celdas)
-                        })
-                        .collect();
-                    self.contenido = Element::List(filas);
+                    eprintln!(
+                        "[WARN] Se esperaba List para documento de tipo PLANILLA, pero se recibió: {nuevo:?}"
+                    );
                 }
             }
         }
@@ -102,8 +95,32 @@ impl Documento {
     pub fn obtener_contenido_como_string(&self) -> String {
         match &self.contenido {
             Element::RedisString(s) => s.clone(),
-            Element::List(lista) => format!("{:?}", lista),
+            Element::List(_) => Self::formatear_contenido_compacto(&self.contenido)
+                .unwrap_or_else(|| "<contenido_vacio_o_invalido>".to_string()),
             _ => "<contenido_no_soportado>".to_string(),
+        }
+    }
+
+    fn formatear_contenido_compacto(planilla: &Element) -> Option<String> {
+        if let Element::List(filas) = planilla {
+            let mut partes = vec![];
+
+            for (fila_idx, fila) in filas.iter().enumerate() {
+                if let Element::List(celdas) = fila {
+                    for (col_idx, celda) in celdas.iter().enumerate() {
+                        if let Element::RedisString(s) = celda {
+                            if !s.is_empty() {
+                                let texto_escapado = s.replace('"', "\\\"");
+                                partes.push(format!("{fila_idx}:{col_idx}\"{texto_escapado}\""));
+                            }
+                        }
+                    }
+                }
+            }
+
+            Some(partes.join(","))
+        } else {
+            None
         }
     }
 
@@ -158,7 +175,7 @@ impl Documento {
                     "[ADVERTENCIA] Tipo de contenido no soportado en '{}': {:?}",
                     self.nombre, other
                 );
-                eprintln!("{}", msg);
+                eprintln!("{msg}");
                 Err(msg)
             }
         }
@@ -172,15 +189,9 @@ pub fn actualizar_string(actual: &mut String, canal: &str, inicio: usize, fin: u
         println!("[DEBUG] 📌 Append al final del RedisString");
     } else if inicio <= actual.len() && fin <= actual.len() && inicio <= fin {
         actual.replace_range(inicio..fin, nuevo);
-        println!(
-            "[DEBUG] ✏ Modificación en RedisString: {}..{} => '{}'",
-            inicio, fin, nuevo
-        );
+        println!("[DEBUG] ✏ Modificación en RedisString: {inicio}..{fin} => '{nuevo}'");
     } else {
-        eprintln!(
-            "[ADVERTENCIA] Rango inválido en RedisString '{}': {}..{}",
-            canal, inicio, fin
-        );
+        eprintln!("[ADVERTENCIA] Rango inválido en RedisString '{canal}': {inicio}..{fin}");
     }
 }
 
@@ -201,14 +212,8 @@ pub fn actualizar_lista(
             secondary_list.resize(fin + 1, Element::RedisString(String::new()));
         }
         secondary_list[fin] = Element::RedisString(nuevo.to_owned());
-        println!(
-            "[DEBUG] 🧮 Actualizado List[{}][{}] con '{}'",
-            inicio, fin, nuevo
-        );
+        println!("[DEBUG] 🧮 Actualizado List[{inicio}][{fin}] con '{nuevo}'");
     } else {
-        eprintln!(
-            "[ADVERTENCIA] Elemento en List[{}] no es una sublista en '{}'",
-            inicio, canal
-        );
+        eprintln!("[ADVERTENCIA] Elemento en List[{inicio}] no es una sublista en '{canal}'");
     }
 }

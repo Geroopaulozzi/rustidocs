@@ -202,16 +202,16 @@ impl fmt::Display for Element {
     /// Esta función se usa para depuración o impresión legible al usuario.
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Element::RedisString(s) => write!(f, "{}", s),
-            Element::Integer(i) => write!(f, "{}", i),
-            Element::ErrorType(s) => write!(f, "-{}", s),
+            Element::RedisString(s) => write!(f, "{s}"),
+            Element::Integer(i) => write!(f, "{i}"),
+            Element::ErrorType(s) => write!(f, "-{s}"),
             Element::List(list) => {
                 let elements: Vec<String> =
                     list.iter().map(|element| element.to_string()).collect();
                 write!(f, "[{}]", elements.join(", "))
             }
-            Element::Set(set) => write!(f, "{:?}", set),
-            Element::Binary(b) => write!(f, "{:?}", b),
+            Element::Set(set) => write!(f, "{set:?}"),
+            Element::Binary(b) => write!(f, "{b:?}"),
         }
     }
 }

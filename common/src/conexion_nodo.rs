@@ -36,6 +36,18 @@ impl ConexionNodo {
         Ok(())
     }
 
+    pub fn obtener_stream_comandos(&mut self) -> Result<&mut TcpStream, String> {
+        self.stream_comandos
+            .as_mut()
+            .ok_or_else(|| "Stream de comandos no disponible".to_string())
+    }
+
+    pub fn obtener_stream_pubsub(&mut self) -> Result<&mut TcpStream, String> {
+        self.stream_pubsub
+            .as_mut()
+            .ok_or_else(|| "Stream de pubsub no disponible".to_string())
+    }
+
     /// Intenta reconectar el stream de pubsub.
     pub fn reconectar_pubsub(&mut self) -> std::io::Result<()> {
         let new_stream = TcpStream::connect(&self.direccion)?;

@@ -19,9 +19,9 @@ use crate::element::Element;
 /// - Un `String` RESP bien formado.
 pub fn serialize_element(element: &Element) -> String {
     match element {
-        Element::RedisString(s) => format!("+{}\r\n", s),
-        Element::Integer(i) => format!(":{}\r\n", i),
-        Element::ErrorType(e) => format!("-{}\r\n", e),
+        Element::RedisString(s) => format!("+{s}\r\n"),
+        Element::Integer(i) => format!(":{i}\r\n"),
+        Element::ErrorType(e) => format!("-{e}\r\n"),
         Element::Binary(b) => format!("${}\r\n{}\r\n", b.len(), String::from_utf8_lossy(b)),
         Element::List(elems) => {
             let mut out = format!("*{}\r\n", elems.len());

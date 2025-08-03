@@ -5,6 +5,9 @@
 //! `mpsc::Sender` por cliente. El sistema soporta tanto suscripción directa
 //! (`SUBSCRIBE`) como patrones (`PSUBSCRIBE`).
 
+use crate::cluster::bus::Mensaje;
+use crate::cluster::cluster_bus::ClusterBus;
+use crate::cluster::nodo_info::NodoInfo;
 use crate::infrastructure::Infrastructure;
 use common::element::Element;
 use std::sync::{Arc, RwLock};
@@ -215,6 +218,9 @@ pub struct PubSubContext<'a> {
     pub registry: &'a PubSubRegistry,
     pub my_channels: &'a mut Vec<String>,
     pub my_patterns: &'a mut Vec<String>,
+    pub bus: &'a ClusterBus,
+    pub nodo_id: &'a str,
+    pub tabla_nodos: &'a HashMap<String, NodoInfo>,
 }
 
 /// Alias para definir la firma de los handlers Pub/Sub.
@@ -368,10 +374,22 @@ fn handle_publish(
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
     if let Element::List(items) = args {
-        if let (Element::RedisString(chan), Element::RedisString(msg)) = (&items[1], &items[2]) {
-            // En lugar de enviar al hilo dispatcher, enviamos directamente usando `dispatch`
-            let count = ctx.registry.dispatch(chan, msg);
-            Element::Integer(count)
+        if let (Some(Element::RedisString(chan)), Some(Element::RedisString(msg))) =
+            (items.get(1), items.get(2))
+        {
+            let local_count = ctx.registry.dispatch(chan, msg);
+
+            // ✅ Broadcast a otros nodos
+            ctx.bus.broadcast(
+                ctx.nodo_id,
+                ctx.tabla_nodos,
+                &Mensaje::PubSubForward {
+                    channel: chan.clone(),
+                    message: msg.clone(),
+                },
+            );
+
+            Element::Integer(local_count)
         } else {
             Element::ErrorType("ERR PUBLISH argumentos invalidos".into())
         }

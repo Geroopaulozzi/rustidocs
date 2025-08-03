@@ -38,7 +38,7 @@ pub fn cargar_nodos_master() -> Vec<(String, String)> {
 
                 if es_master && !id.is_empty() && !ip.is_empty() && !puerto.is_empty() {
                     let direccion = format!("{}:{}", ip, puerto);
-                    println!("[DEBUG] Nodo master detectado: {} ({})", id, direccion);
+                    println!("[DEBUG] Nodo master detectado: {id} ({direccion})");
                     masters.push((id, direccion));
                 }
             }
