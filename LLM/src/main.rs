@@ -13,14 +13,9 @@ fn main() {
         eprintln!("La API key está vacía. Verificá 'llm.conf'");
         std::process::exit(1);
     }
-    
+
     // Crear el microservicio con 8 hilos, log en ./llm.log, con modo verbose
-    let mut servicio = LlmMicroservice::new(
-        api_key,
-        Some(8),
-        "llm.log".to_string(),
-        true
-    );
+    let mut servicio = LlmMicroservice::new(api_key, Some(8), "llm.log".to_string(), true);
 
     // Iniciar conexión con nodos y suscripción a canal LLM
     if let Err(e) = servicio.iniciar() {
@@ -29,5 +24,4 @@ fn main() {
     }
 
     println!("[LLM] Microservicio escuchando el canal 'LLM'...");
-    
 }

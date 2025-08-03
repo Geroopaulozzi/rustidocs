@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::thread::JoinHandle;
-
+#[allow(dead_code)]
 struct Worker {
     id: usize,
     thread: JoinHandle<()>,
@@ -10,7 +10,11 @@ impl Worker {
     fn new(id: usize, receiver: Arc<Mutex<mpsc::Receiver<Job>>>) -> Worker {
         let thread = thread::spawn(move || {
             loop {
-                let job = match receiver.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).recv(){
+                let job = match receiver
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .recv()
+                {
                     Ok(job) => job,
                     Err(_) => break,
                 };
@@ -21,7 +25,7 @@ impl Worker {
         Worker { id, thread }
     }
 }
-
+#[allow(dead_code)]
 pub struct ThreadPool {
     workers: Vec<Worker>,
     sender: mpsc::Sender<Job>,
