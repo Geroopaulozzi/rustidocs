@@ -1,7 +1,9 @@
 use crate::cluster::backup::iniciar_backup_periodico;
+use crate::cluster::bus::Mensaje;
 use crate::cluster::cluster_bus::ClusterBus;
 use crate::cluster::new_command_handler::new_command_handler;
 use crate::cluster::nodo::Nodo;
+use crate::cluster::nodo_info::NodoInfo;
 use crate::redis_commands::pubsub::{PubSubContext, PubSubRegistry, get_pubsub_handler};
 use crate::server_logger::Event;
 use common::element::Element;
@@ -22,6 +24,13 @@ use std::collections::HashMap;
 use std::thread;
 
 type GlobalPubSubMessage = (String, String);
+
+#[derive(Clone)]
+pub struct BusBroadcastHelper {
+    pub bus: Arc<ClusterBus>,
+    pub nodo_id: String,
+    pub tabla_nodos: Arc<Mutex<HashMap<String, NodoInfo>>>,
+}
 
 pub fn iniciar_tcp_server(
     nodo: Arc<Mutex<Nodo>>,
@@ -57,7 +66,22 @@ pub fn iniciar_tcp_server(
     }
 
     let (global_pub_tx, global_pub_rx) = mpsc::channel::<GlobalPubSubMessage>();
-    start_pubsub_dispatcher(Arc::clone(&registry), global_pub_rx);
+
+    let bus_helper = match nodo.lock() {
+        Ok(n) => BusBroadcastHelper {
+            bus: Arc::clone(&bus),
+            nodo_id: n.info.id.clone(),
+            tabla_nodos: Arc::new(Mutex::new(n.tabla_nodos.clone())),
+        },
+        Err(poisoned) => {
+            let n = poisoned.into_inner();
+            n.log_error("Error al obtener lock de nodo para armar bus_helper");
+            return;
+        }
+    };
+    
+
+    start_pubsub_dispatcher(Arc::clone(&registry), global_pub_rx, Some(bus_helper));
 
     let counter = Arc::new(AtomicUsize::new(1));
 
@@ -271,10 +295,35 @@ fn handle_handshake(
     }
 }
 
-fn start_pubsub_dispatcher(registry: Arc<PubSubRegistry>, rx: mpsc::Receiver<GlobalPubSubMessage>) {
+pub fn start_pubsub_dispatcher(
+    registry: Arc<PubSubRegistry>,
+    rx: mpsc::Receiver<GlobalPubSubMessage>,
+    bus_helper: Option<BusBroadcastHelper>,
+) {
     thread::spawn(move || {
         for (channel, message) in rx {
             registry.dispatch(&channel, &message);
+
+            if let Some(helper) = &bus_helper {
+                let msg = Mensaje::PubSubForward {
+                    channel: channel.clone(),
+                    message: message.clone(),
+                };
+
+                match helper.tabla_nodos.lock() {
+                    Ok(tabla) => {
+                        helper.bus.broadcast(&helper.nodo_id, &tabla, &msg);
+                    }
+                    Err(e) => {
+                        let _ = helper.bus.logger.send(Event::ErrorEvent(format!(
+                            "[PubSubDispatcher] Error al hacer lock de tabla_nodos: {}",
+                            e
+                        )));
+                    }
+                }
+            }
         }
     });
 }
+
+
