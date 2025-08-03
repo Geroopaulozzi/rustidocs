@@ -91,7 +91,6 @@ impl Default for AppState {
             prompt_llm: String::new(),
             coords_llm: String::new(),
             
-            ultimo_buffer_enviado:String::new(),
         }
     }
 }
