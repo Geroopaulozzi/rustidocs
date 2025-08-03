@@ -1003,20 +1003,6 @@ pub fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>, epoch: 
             let min_id = replicables.into_iter().min().unwrap_or(id_self.clone());
 
             if id_self == min_id {
-                //Verificamos si ya hay otro nodo promovido como master
-                let ya_hay_promocion = n.tabla_nodos.values().any(|info| {
-                    info.es_master && info.master_id.is_none() && info.estado == Estado::Active && info.id != id_self
-                });
-
-                if ya_hay_promocion {
-                    n.log_important(&format!(
-                        "[{}] Ya detecté una promoción activa → no me promuevo.",
-                        n.info.id
-                    ));
-                    n.election_in_progress = None;
-                    return;
-                }
-
                 // Soy la réplica activa con ID más bajo → ME PROMUEVO FORZADAMENTE
                 n.log_important(&format!(
                     "[{}] Soy la réplica activa con ID más bajo → me promuevo forzadamente.",
@@ -1040,8 +1026,7 @@ pub fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>, epoch: 
                         reemplaza_a: master_id,
                     },
                 );
-            }
-            else {
+            } else {
                 n.log_important(&format!(
                     "[{}] No soy la réplica con menor ID. Espero promoción externa.",
                     n.info.id
