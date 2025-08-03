@@ -364,15 +364,20 @@ pub fn procesar_mensajes(
                     ));
                 }
             }
-            Mensaje::ElectionStarted { epoch, candidate_id } => {
+            Mensaje::ElectionStarted {
+                epoch,
+                candidate_id,
+            } => {
                 if let Ok(mut n) = nodo.lock() {
                     let cancelar = match n.election_in_progress {
                         None => true,
                         Some(local_epoch) if epoch > local_epoch => true,
-                        Some(local_epoch) if epoch == local_epoch && candidate_id < n.info.id => true,
+                        Some(local_epoch) if epoch == local_epoch && candidate_id < n.info.id => {
+                            true
+                        }
                         _ => false,
                     };
-            
+
                     if cancelar {
                         n.log_important(&format!(
                             "[{}] Cancelando elección local. ElectionStarted recibido: epoch={}, candidato={}",
@@ -386,7 +391,7 @@ pub fn procesar_mensajes(
                         ));
                     }
                 }
-            }            
+            }
         }
     }
 }

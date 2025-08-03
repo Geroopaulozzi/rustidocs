@@ -133,12 +133,14 @@ impl Mensaje {
                 buf.extend(string_to_bytes(channel));
                 buf.extend(string_to_bytes(message));
             }
-            Mensaje::ElectionStarted { epoch, candidate_id } => {
+            Mensaje::ElectionStarted {
+                epoch,
+                candidate_id,
+            } => {
                 buf.push(ELECTION_STARTED);
                 buf.extend(epoch.to_le_bytes());
                 buf.extend(string_to_bytes(candidate_id));
             }
-            
         }
         buf
     }
@@ -269,8 +271,11 @@ impl Mensaje {
             ELECTION_STARTED => {
                 let epoch = read_u64(buf, &mut offset)?;
                 let (candidate_id, _) = string_from_bytes(&buf[offset..])?;
-                Ok(Mensaje::ElectionStarted { epoch, candidate_id })
-            }            
+                Ok(Mensaje::ElectionStarted {
+                    epoch,
+                    candidate_id,
+                })
+            }
             _ => Err(format!("Tipo de mensaje desconocido: {}", tipo)),
         }
     }
