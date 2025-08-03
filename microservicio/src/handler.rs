@@ -553,7 +553,6 @@ impl Microservicio {
         request_id: &str,
         stream_comandos: &TcpStream,
     ) {
-        // Paso 1: obtener el tipo (si existe) y liberar el lock enseguida
         let tipo_opt = {
             match documentos.lock() {
                 Ok(docs) => docs.get(nombre_doc).map(|doc| doc.tipo_documento),
@@ -564,7 +563,6 @@ impl Microservicio {
             }
         };
 
-        // Paso 2: construir el mensaje (sin lock)
         let canal_control = "canal_control";
 
         let mensaje = if let Some(tipo) = tipo_opt {
@@ -572,12 +570,11 @@ impl Microservicio {
                 TipoDocumento::Texto => "TEXTO",
                 TipoDocumento::Planilla => "PLANILLA",
             };
-            format!("CANAL|{}|{}|{}", nombre_doc, tipo_str, request_id)
+            format!("CANAL|{nombre_doc}|{tipo_str}|{request_id}")
         } else {
-            format!("ERROR|No existe|{}", request_id)
+            format!("ERROR|No existe|{request_id}")
         };
 
-        // Paso 3: enviar
         if let Ok(mut stream) = stream_comandos.try_clone() {
             let _ = Microservicio::publicar_mensaje(&mut stream, canal_control, &mensaje);
         } else {
