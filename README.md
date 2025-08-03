@@ -53,7 +53,7 @@ Este script lanza múltiples nodos Redis, cargando su configuración o en caso d
 
 **Si se agrega el parametro --master:**
 ```sh
-./levantar_cluster.sh --master
+./levantar_cluster.sh --manager
 ```
 Ejecuta automáticamente el cluster_manager, que asigna slots y configura réplicas para cada master.
 
@@ -63,8 +63,13 @@ Ejecuta automáticamente el cluster_manager, que asigna slots y configura répli
 ```sh
 cargo run --bin microservicio
 ```
+### 3. Levantar el microservicio LLM
 
-### 3. Levantar la aplicación gráfica
+```sh
+cargo run --bin llm
+```
+
+### 4. Levantar la aplicación gráfica
 
 ```sh
 cargo run -p app
