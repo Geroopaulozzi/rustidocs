@@ -9,10 +9,10 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::io::Write;
 use std::net::TcpStream;
+use std::sync::mpsc::Sender;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-use std::sync::mpsc::Sender;
 
 #[derive(Debug)]
 pub enum MensajeControl {
@@ -174,17 +174,17 @@ impl ClienteRedis {
 
             // Enviar SUBSCRIBE
             if let Err(e) = Self::escribir_subscribe(&mut pubsub, &canal) {
-                eprintln!(
-                    "[ERROR] Falló enviar SUBSCRIBE al canal '{}': {}",
-                    canal, e
-                );
+                eprintln!("[ERROR] Falló enviar SUBSCRIBE al canal '{}': {}", canal, e);
                 return;
             }
             println!("[THREAD] ✅ SUBSCRIBE enviado a canal '{}'", canal);
 
             // ✅ Avisamos que ya se puede continuar
             if let Err(e) = tx_ready.send(()) {
-                eprintln!("[THREAD] ❌ No se pudo enviar confirmación de suscripción: {}", e);
+                eprintln!(
+                    "[THREAD] ❌ No se pudo enviar confirmación de suscripción: {}",
+                    e
+                );
             }
 
             let mut buf = Vec::new();
@@ -217,39 +217,39 @@ impl ClienteRedis {
                     }
                     Ok(n) => {
                         buf.extend_from_slice(&temp_buf[..n]);
-                        loop{
-                        match parse_element(&mut buf) {
-                            Ok(Some(msg)) => {
-                                println!(
-                                    "[DEBUG] 📥 Mensaje recibido en hilo escucha '{}': {:?}",
-                                    canal, msg
-                                );
-                                // Solo loguea si es confirmación de SUBSCRIBE
-                                if let Element::List(elements) = &msg {
-                                    if let Some(Element::RedisString(cmd)) = elements.get(0) {
-                                        if cmd.to_lowercase() == "subscribe" {
-                                            println!(
-                                                "[THREAD] 🟢 Confirmación SUBSCRIBE recibida en '{}'",
-                                                canal
-                                            );
+                        loop {
+                            match parse_element(&mut buf) {
+                                Ok(Some(msg)) => {
+                                    println!(
+                                        "[DEBUG] 📥 Mensaje recibido en hilo escucha '{}': {:?}",
+                                        canal, msg
+                                    );
+                                    // Solo loguea si es confirmación de SUBSCRIBE
+                                    if let Element::List(elements) = &msg {
+                                        if let Some(Element::RedisString(cmd)) = elements.first() {
+                                            if cmd.to_lowercase() == "subscribe" {
+                                                println!(
+                                                    "[THREAD] 🟢 Confirmación SUBSCRIBE recibida en '{}'",
+                                                    canal
+                                                );
+                                            }
                                         }
                                     }
+                                    Self::procesar_mensaje_pubsub(
+                                        &documento, &log, &canal, &msg, &propio_id,
+                                    );
                                 }
-                                Self::procesar_mensaje_pubsub(
-                                    &documento, &log, &canal, &msg, &propio_id,
-                                );
+                                Ok(None) => {
+                                    break;
+                                }
+                                Err(e) => {
+                                    eprintln!(
+                                        "[ERROR] Error parseando mensaje en '{}': {}",
+                                        canal, e
+                                    );
+                                    break;
+                                }
                             }
-                            Ok(None) => {
-                                break;
-                            }
-                            Err(e) => {
-                                eprintln!(
-                                    "[ERROR] Error parseando mensaje en '{}': {}",
-                                    canal, e
-                                );
-                                break;
-                            }
-                        }
                         }
                     }
                     Err(e) => {
@@ -259,10 +259,12 @@ impl ClienteRedis {
                 }
             }
 
-            println!("[INFO] 🔚 Hilo de escucha global finalizado para '{}'", canal);
+            println!(
+                "[INFO] 🔚 Hilo de escucha global finalizado para '{}'",
+                canal
+            );
         })
     }
-
 
     pub fn escribir_subscribe(stream: &mut TcpStream, canal: &str) -> std::io::Result<()> {
         let comando = Element::List(vec![
@@ -718,9 +720,13 @@ impl ClienteRedis {
             .map_err(|e| format!("Error esperando respuesta del microservicio: {}", e))?;
 
         let (canal, tipo_documento) = match respuesta {
-            MensajeRecibido::CanalAsignado { canal, tipo_documento, .. } => (canal, tipo_documento),
+            MensajeRecibido::CanalAsignado {
+                canal,
+                tipo_documento,
+                ..
+            } => (canal, tipo_documento),
             MensajeRecibido::Error { motivo, .. } => {
-                return Err(format!("No se pudo abrir el documento: {}", motivo))
+                return Err(format!("No se pudo abrir el documento: {}", motivo));
             }
             _ => return Err("Respuesta inesperada del microservicio".into()),
         };
@@ -736,7 +742,9 @@ impl ClienteRedis {
         // 3. Esperamos a que el hilo confirme que ya se suscribió
         rx_escucha
             .recv_timeout(std::time::Duration::from_secs(5))
-            .map_err(|_| "Timeout esperando confirmación de suscripción en hilo escucha".to_string())?;
+            .map_err(|_| {
+                "Timeout esperando confirmación de suscripción en hilo escucha".to_string()
+            })?;
 
         // 4. Enviamos JOIN
         let join_msg = format!("JOIN|{}", self.id);
@@ -746,7 +754,6 @@ impl ClienteRedis {
 
         Ok(())
     }
-
 
     fn abrir_editor_y_lanzar_hilo(
         &mut self,
@@ -806,7 +813,10 @@ impl ClienteRedis {
         nombre: &str,
         tipo_documento: TipoDocumento,
     ) -> Result<(), String> {
-        eprintln!("[DEBUG 1] crear_documento - solicitando creación de '{}' tipo {:?}", nombre, tipo_documento);
+        eprintln!(
+            "[DEBUG 1] crear_documento - solicitando creación de '{}' tipo {:?}",
+            nombre, tipo_documento
+        );
         self.log(&format!(
             "Solicitando creación de documento '{}' de tipo {:?}",
             nombre, tipo_documento
@@ -825,14 +835,24 @@ impl ClienteRedis {
         let respuesta = self
             .solicitar_y_esperar_respuesta(&comando, &request_id)
             .map_err(|e| {
-                eprintln!("[DEBUG 3] crear_documento - error esperando respuesta: {}", e);
+                eprintln!(
+                    "[DEBUG 3] crear_documento - error esperando respuesta: {}",
+                    e
+                );
                 format!("Error esperando respuesta del microservicio: {}", e)
             })?;
 
-        eprintln!("[DEBUG 4] crear_documento - respuesta recibida: {:?}", respuesta);
+        eprintln!(
+            "[DEBUG 4] crear_documento - respuesta recibida: {:?}",
+            respuesta
+        );
 
         let (canal, tipo_documento) = match respuesta {
-            MensajeRecibido::CanalAsignado { canal, tipo_documento, .. } => {
+            MensajeRecibido::CanalAsignado {
+                canal,
+                tipo_documento,
+                ..
+            } => {
                 eprintln!("[DEBUG 5] crear_documento - canal asignado: {}", canal);
                 (canal, tipo_documento)
             }
@@ -841,11 +861,13 @@ impl ClienteRedis {
                 return Err(format!("No se pudo crear el documento: {}", motivo));
             }
             otro => {
-                eprintln!("[DEBUG 5] crear_documento - respuesta inesperada: {:?}", otro);
+                eprintln!(
+                    "[DEBUG 5] crear_documento - respuesta inesperada: {:?}",
+                    otro
+                );
                 return Err("Respuesta inesperada al crear documento".into());
             }
         };
-
 
         self.log(&format!("[INFO] Canal asignado: {}", canal));
 
@@ -862,7 +884,7 @@ impl ClienteRedis {
 
         eprintln!("[DEBUG 7] crear_documento - esperando confirmación de suscripción...");
 
-        _=rx_escucha
+        _ = rx_escucha
             .recv_timeout(std::time::Duration::from_secs(5))
             .map_err(|_| {
                 eprintln!("[DEBUG 8] crear_documento - timeout esperando confirmación de hilo");
@@ -902,7 +924,7 @@ impl ClienteRedis {
 
         // Scope reducido del lock: solo extraemos `stream_pubsub` y `stream_comandos`
         let mut stream_pubsub_clon = {
-            let mut guard = nodo
+            let guard = nodo
                 .lock()
                 .map_err(|_| "No se pudo lockear nodo".to_string())?;
 
@@ -925,7 +947,7 @@ impl ClienteRedis {
 
         // ✅ 4. Lanzar hilo de escucha después de suscribirse
         thread::spawn(move || {
-            use crate::parser::{parse_element, extraer_canal_y_mensaje_pubsub};
+            use crate::parser::{extraer_canal_y_mensaje_pubsub, parse_element};
             let mut buf = Vec::new();
             let mut message_unheard = true;
             while message_unheard {
@@ -935,30 +957,37 @@ impl ClienteRedis {
                     Ok(n) => {
                         buf.extend_from_slice(&temp_buf[..n]);
                         loop {
-                        match parse_element(&mut buf) {
-                            Ok(Some(elemento)) => {
-                                if let Some((_canal, payload)) = extraer_canal_y_mensaje_pubsub(&elemento) {
-                                    if let Some(msg) = MensajeRecibido::parsear(&payload, &id_local) {
-                                        match &msg {
-                                            MensajeRecibido::CanalAsignado { request_id: rid, .. }
-                                            | MensajeRecibido::Error { request_id: rid, .. }
-                                            if rid == &request_id =>
-                                                {
+                            match parse_element(&mut buf) {
+                                Ok(Some(elemento)) => {
+                                    if let Some((_canal, payload)) =
+                                        extraer_canal_y_mensaje_pubsub(&elemento)
+                                    {
+                                        if let Some(msg) =
+                                            MensajeRecibido::parsear(&payload, &id_local)
+                                        {
+                                            match &msg {
+                                                MensajeRecibido::CanalAsignado {
+                                                    request_id: rid,
+                                                    ..
+                                                }
+                                                | MensajeRecibido::Error {
+                                                    request_id: rid, ..
+                                                } if rid == &request_id => {
                                                     let _ = tx.send(msg.clone());
                                                     message_unheard = false;
                                                     break;
                                                 }
-                                            _ => {}
+                                                _ => {}
+                                            }
                                         }
                                     }
                                 }
+                                Ok(None) => break,
+                                Err(e) => {
+                                    eprintln!("[ERROR hilo] Error parseando RESP: {}", e);
+                                    break;
+                                }
                             }
-                            Ok(None) => {break}
-                            Err(e) => {
-                                eprintln!("[ERROR hilo] Error parseando RESP: {}", e);
-                                break;
-                            }
-                        }
                         }
                     }
                     Err(e) => {

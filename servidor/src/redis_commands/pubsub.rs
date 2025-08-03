@@ -383,13 +383,13 @@ fn handle_publish(
             ctx.bus.broadcast(
                 ctx.nodo_id,
                 ctx.tabla_nodos,
-                &&Mensaje::PubSubForward {
+                &Mensaje::PubSubForward {
                     channel: chan.clone(),
                     message: msg.clone(),
                 },
             );
 
-            Element::Integer(local_count.into())
+            Element::Integer(local_count)
         } else {
             Element::ErrorType("ERR PUBLISH argumentos invalidos".into())
         }

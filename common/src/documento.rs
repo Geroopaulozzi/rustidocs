@@ -97,10 +97,8 @@ impl Documento {
     pub fn obtener_contenido_como_string(&self) -> String {
         match &self.contenido {
             Element::RedisString(s) => s.clone(),
-            Element::List(_) => {
-                Self::formatear_contenido_compacto(&self.contenido)
-                    .unwrap_or_else(|| "<contenido_vacio_o_invalido>".to_string())
-            }
+            Element::List(_) => Self::formatear_contenido_compacto(&self.contenido)
+                .unwrap_or_else(|| "<contenido_vacio_o_invalido>".to_string()),
             _ => "<contenido_no_soportado>".to_string(),
         }
     }
@@ -116,7 +114,6 @@ impl Documento {
                             if !s.is_empty() {
                                 let texto_escapado = s.replace('"', "\\\"");
                                 partes.push(format!("{fila_idx}:{col_idx}\"{}\"", texto_escapado));
-
                             }
                         }
                     }

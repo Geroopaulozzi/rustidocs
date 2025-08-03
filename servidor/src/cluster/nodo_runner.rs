@@ -990,9 +990,12 @@ pub fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>, epoch: 
             ));
 
             let id_self = n.info.id.clone();
-            let replicables = n.tabla_nodos
+            let replicables = n
+                .tabla_nodos
                 .values()
-                .filter(|info| info.master_id.as_deref() == Some(&master_id) && info.estado == Estado::Active)
+                .filter(|info| {
+                    info.master_id.as_deref() == Some(&master_id) && info.estado == Estado::Active
+                })
                 .map(|info| info.id.clone())
                 .chain(std::iter::once(id_self.clone()))
                 .collect::<Vec<String>>();
