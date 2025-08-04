@@ -3,10 +3,10 @@ use crate::cluster::nodo_info::{Estado, NodoInfo};
 use crate::server_logger::Event;
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::{Arc, Mutex, mpsc::Sender};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub struct ClusterBus {
     pub id: String,
@@ -107,7 +107,32 @@ impl ClusterBus {
             return Ok(());
         }
 
-        match TcpStream::connect(direccion) {
+        // Nuevo bloque para resolver hostnames
+        let mut addrs = match direccion.to_socket_addrs() {
+            Ok(a) => a,
+            Err(e) => {
+                let msg = format!(
+                    "[{}] Error resolviendo dirección {}: {}",
+                    self.id, direccion, e
+                );
+                let _ = self.logger.send(Event::ErrorEvent(msg.clone()));
+                return Err(msg);
+            }
+        };
+
+        let socket = match addrs.next() {
+            Some(s) => s,
+            None => {
+                let msg = format!(
+                    "[{}] No se pudo resolver ningún SocketAddr para {}",
+                    self.id, direccion
+                );
+                let _ = self.logger.send(Event::ErrorEvent(msg.clone()));
+                return Err(msg);
+            }
+        };
+
+        match TcpStream::connect(socket) {
             Ok(stream) => {
                 stream.set_nonblocking(true).unwrap_or_else(|_| {
                     let _ = self.logger.send(Event::ErrorEvent(format!(
@@ -115,6 +140,20 @@ impl ClusterBus {
                         direccion
                     )));
                 });
+                // Agregar timeouts para evitar cuelgues al morir el otro nodo
+                let timeout = Duration::from_secs(1);
+                if let Err(e) = stream.set_read_timeout(Some(timeout)) {
+                    let _ = self.logger.send(Event::ErrorEvent(format!(
+                        "[{}] No se pudo setear read_timeout para {}: {}",
+                        self.id, direccion, e
+                    )));
+                }
+                if let Err(e) = stream.set_write_timeout(Some(timeout)) {
+                    let _ = self.logger.send(Event::ErrorEvent(format!(
+                        "[{}] No se pudo setear write_timeout para {}: {}",
+                        self.id, direccion, e
+                    )));
+                }
 
                 conexiones.insert(id.to_string(), Arc::new(Mutex::new(stream)));
 

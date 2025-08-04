@@ -1,4 +1,5 @@
 use std::net::{IpAddr, Ipv4Addr};
+use std::str::FromStr;
 use std::time::Instant;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,11 +28,22 @@ pub struct NodoInfo {
 impl NodoInfo {
     pub fn new(
         id: &str,
-        ip: IpAddr,
+        ip_original: IpAddr,
         puerto_clientes: u16,
         puerto_cluster: u16,
         es_master: bool,
     ) -> Self {
+        // 🔁 Si estamos en Docker, usar el `id` como hostname (e.g., "nodo_3")
+        let ip = if Self::corriendo_en_docker() {
+            // Convertir el `id` (como "nodo_3") a un tipo IpAddr válido usando resolución DNS posterior
+            match IpAddr::from_str(id) {
+                Ok(parsed_ip) => parsed_ip,
+                Err(_) => ip_original,
+            }
+        } else {
+            ip_original
+        };
+
         NodoInfo {
             id: id.to_string(),
             ip,
@@ -46,6 +58,10 @@ impl NodoInfo {
             envio_fail: false,
             config_epoch: 0,
         }
+    }
+
+    fn corriendo_en_docker() -> bool {
+        std::env::var("EN_DOCKER").unwrap_or_default() == "1"
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {

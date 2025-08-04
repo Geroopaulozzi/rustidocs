@@ -72,7 +72,7 @@ fn reconectar_nodos_backup(nodo: &Arc<Mutex<Nodo>>, bus: &Arc<ClusterBus>) {
     if let Ok(nodo_guard) = nodo.lock() {
         for (id_otro, info) in nodo_guard.tabla_nodos.iter() {
             if id_otro != &nodo_guard.info.id {
-                let addr = format!("{}:{}", info.ip, info.puerto_cluster);
+                let addr = direccion_para_conexion(id_otro, info.ip, info.puerto_cluster);
                 if bus.conectar_a(id_otro, &addr).is_ok() {
                     nodo_guard.log_important(&format!(
                         "[{}] Reconectado con nodo {} ({})",
@@ -103,7 +103,7 @@ fn mantener_conexiones_activas(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
                     }
 
                     if !bus.esta_conectado(id_otro) {
-                        let addr = format!("{}:{}", info.ip, info.puerto_cluster);
+                        let addr = direccion_para_conexion(id_otro, info.ip, info.puerto_cluster);
                         if let Err(e) = bus.conectar_a(id_otro, &addr) {
                             nodo_guard.log_error(&format!(
                                 "[{}] Reintento de conexión con {} fallido: {}",
@@ -405,7 +405,7 @@ fn manejar_meet(nodo: &Arc<Mutex<Nodo>>, info: NodoInfo, bus: &ClusterBus) {
 
             n.tabla_nodos.insert(info.id.clone(), info.clone());
 
-            let direccion = format!("{}:{}", info.ip, info.puerto_cluster);
+            let direccion = direccion_para_conexion(&info.id, info.ip, info.puerto_cluster);
             if let Err(e) = bus.conectar_a(&info.id, &direccion) {
                 let _ = n.get_logger().send(Event::ErrorEvent(format!(
                     "[{}] Error al conectar con {}: {}",
@@ -435,7 +435,7 @@ fn manejar_ping(
         n.tabla_nodos.insert(actualizado.id.clone(), actualizado);
 
         if puede_conectar_o_enviar(&from.id, &n.tabla_nodos) {
-            let direccion = format!("{}:{}", from.ip, from.puerto_cluster);
+            let direccion = direccion_para_conexion(&from.id, from.ip, from.puerto_cluster);
             if let Err(e) = bus.conectar_a(&from.id, &direccion) {
                 let _ = logger.send(Event::ErrorEvent(format!(
                     "[{}] Error al conectar a {} desde PING: {}",
@@ -456,7 +456,7 @@ fn manejar_ping(
                 entry.es_master = otro.es_master;
                 entry.master_id = otro.master_id.clone();
 
-                let direccion = format!("{}:{}", otro.ip, otro.puerto_cluster);
+                let direccion = direccion_para_conexion(&otro.id, otro.ip, otro.puerto_cluster);
                 if let Err(e) = bus.conectar_a(&otro.id, &direccion) {
                     let _ = logger.send(Event::ErrorEvent(format!(
                         "[{}] No se pudo conectar a {} por gossip: {}",
@@ -496,7 +496,11 @@ fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo, bus: &ClusterBus) {
         n.tabla_nodos.insert(from.id.clone(), actualizado.clone());
 
         if actualizado.estado != Estado::Fail {
-            let direccion = format!("{}:{}", actualizado.ip, actualizado.puerto_cluster);
+            let direccion = direccion_para_conexion(
+                &actualizado.id,
+                actualizado.ip,
+                actualizado.puerto_cluster,
+            );
             if let Err(e) = bus.conectar_a(&actualizado.id, &direccion) {
                 let _ = logger.send(Event::ErrorEvent(format!(
                     "[{}] Error al conectar a {} desde PONG: {}",
@@ -508,7 +512,7 @@ fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo, bus: &ClusterBus) {
         let my_id = n.info.id.clone();
         for (id, info) in n.tabla_nodos.iter() {
             if id != &my_id && info.estado != Estado::Fail {
-                let direccion = format!("{}:{}", info.ip, info.puerto_cluster);
+                let direccion = direccion_para_conexion(id, info.ip, info.puerto_cluster);
                 if let Err(e) = bus.conectar_a(id, &direccion) {
                     let _ = logger.send(Event::ErrorEvent(format!(
                         "[{}] No se pudo conectar a {} desde PONG: {}",
@@ -1121,5 +1125,13 @@ fn manejar_failover_auth_request(
                 n.info.id, from_id, epoch, puede_votar, offset_aceptable
             ));
         }
+    }
+}
+
+fn direccion_para_conexion(id: &str, ip: std::net::IpAddr, puerto: u16) -> String {
+    if std::env::var("EN_DOCKER").unwrap_or_default() == "1" {
+        format!("{}:{}", id, puerto) // nombre del servicio Docker + puerto
+    } else {
+        format!("{}:{}", ip, puerto) // IP real (127.0.0.1) + puerto
     }
 }

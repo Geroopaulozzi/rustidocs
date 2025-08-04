@@ -1,0 +1,19 @@
+FROM debian:bookworm-slim
+
+# Instalar herramientas mínimas y certificados para HTTPS
+RUN apt-get update && apt-get install -y \
+    curl \
+    ca-certificates \
+    libssl3 \
+    iputils-ping \
+    && apt-get clean
+
+WORKDIR /app
+
+# Copiar el binario ya compilado
+COPY target/release/llm /app/nodo_main
+COPY llm.conf /app/llm.conf
+
+ENV EN_DOCKER=1
+
+CMD ["./nodo_main"]

@@ -5,6 +5,7 @@ use servidor::config::NodoConfig;
 use servidor::server_logger::{Event, ServerLogger};
 
 use std::fs;
+use std::net::IpAddr;
 use std::sync::mpsc;
 use std::thread;
 use std::thread::sleep;
@@ -20,7 +21,14 @@ fn main() {
     let sender = logger.get_sender();
     thread::spawn(move || logger.listen());
 
-    let nodos = cargar_nodos_desde_configs("./nodos/", &sender);
+    let ruta_config = if corriendo_en_docker() {
+        "/app/nodos"
+    } else {
+        "./nodos"
+    };
+    let nodos = cargar_nodos_desde_configs(ruta_config, &sender);
+
+    // let nodos = cargar_nodos_desde_configs("./nodos/", &sender);
 
     let masters: Vec<_> = nodos
         .iter()
@@ -43,6 +51,17 @@ fn main() {
     esperar_que_todos_esten_online(&nodos, &sender);
     asignar_slots(&masters, &sender);
     asignar_replicas_round_robin(&masters, &replicas, &sender);
+}
+
+fn corriendo_en_docker() -> bool {
+    std::env::var("EN_DOCKER").unwrap_or_default() == "1"
+}
+fn direccion_para_conexion(node_id: &str, _ip: IpAddr, puerto: u16) -> String {
+    if corriendo_en_docker() {
+        format!("{}:{}", node_id, puerto) // Usar nombre del servicio Docker como hostname
+    } else {
+        format!("127.0.0.1:{}", puerto)
+    }
 }
 
 fn cargar_nodos_desde_configs(
@@ -88,9 +107,12 @@ fn cargar_nodos_desde_configs(
 
             match NodoConfig::load(path_str) {
                 Ok(config) => {
+                    let direccion =
+                        direccion_para_conexion(&config.node_id, config.ip, config.puerto_clientes);
+
                     let _ = logger.send(Event::Information(format!(
-                        "Cargado nodo: {}",
-                        config.node_id
+                        "Cargado nodo: {} -> {}",
+                        config.node_id, direccion
                     )));
                     nodos.push((config.node_id.clone(), config));
                 }
@@ -109,7 +131,7 @@ fn cargar_nodos_desde_configs(
 
 fn ejecutar_meet(nodos: &Vec<(String, NodoConfig)>, logger: &mpsc::Sender<Event>) {
     for (id_a, nodo_a) in nodos {
-        let direccion_a = format!("{}:{}", nodo_a.ip, nodo_a.puerto_cluster);
+        let direccion_a = direccion_para_conexion(id_a, nodo_a.ip, nodo_a.puerto_cluster);
         let bus = ClusterBus::nuevo("manager".to_string(), 0, logger.clone());
 
         let _ = bus.conectar_a(id_a, &direccion_a);
@@ -142,7 +164,7 @@ fn esperar_que_todos_esten_online(nodos: &Vec<(String, NodoConfig)>, logger: &mp
     ));
 
     for (id, nodo) in nodos {
-        let direccion = format!("{}:{}", nodo.ip, nodo.puerto_cluster);
+        let direccion = direccion_para_conexion(id, nodo.ip, nodo.puerto_cluster);
         let mut conectado = false;
 
         for intento in 1..=RETRIES {
@@ -172,6 +194,12 @@ fn esperar_que_todos_esten_online(nodos: &Vec<(String, NodoConfig)>, logger: &mp
 }
 
 fn asignar_slots(masters: &Vec<(&String, &NodoConfig)>, logger: &mpsc::Sender<Event>) {
+    if masters.is_empty() {
+        let _ = logger.send(Event::ErrorEvent(
+            "No se detectaron nodos master. Abortando.".into(),
+        ));
+        return;
+    }
     let total_slots = 16384;
     let slots_por_nodo = total_slots / masters.len();
 
@@ -185,7 +213,7 @@ fn asignar_slots(masters: &Vec<(&String, &NodoConfig)>, logger: &mpsc::Sender<Ev
 
         let slots: Vec<u16> = (start as u16..end as u16).collect();
 
-        let direccion = format!("{}:{}", cfg.ip, cfg.puerto_cluster);
+        let direccion = direccion_para_conexion(id, cfg.ip, cfg.puerto_cluster);
         let bus = ClusterBus::nuevo("manager".to_string(), 0, logger.clone());
         let _ = bus.conectar_a(id, &direccion);
         if let Err(error) = bus.enviar_a(id, &Mensaje::AssignSlots(slots)) {
@@ -225,7 +253,8 @@ fn asignar_replicas_round_robin(
         };
         let slots: Vec<u16> = (start as u16..end as u16).collect();
 
-        let direccion_replica = format!("{}:{}", replica_cfg.ip, replica_cfg.puerto_cluster);
+        let direccion_replica =
+            direccion_para_conexion(replica_id, replica_cfg.ip, replica_cfg.puerto_cluster);
         let bus_r = ClusterBus::nuevo("manager".to_string(), 0, logger.clone());
         let _ = bus_r.conectar_a(replica_id, &direccion_replica);
         let _ = bus_r.enviar_a(
@@ -237,7 +266,8 @@ fn asignar_replicas_round_robin(
         );
         let _ = bus_r.enviar_a(replica_id, &Mensaje::AssignSlots(slots.clone()));
 
-        let direccion_master = format!("{}:{}", master_cfg.ip, master_cfg.puerto_cluster);
+        let direccion_master =
+            direccion_para_conexion(master_id, master_cfg.ip, master_cfg.puerto_cluster);
         let bus_m = ClusterBus::nuevo("manager".to_string(), 0, logger.clone());
         let _ = bus_m.conectar_a(master_id, &direccion_master);
         let _ = bus_m.enviar_a(

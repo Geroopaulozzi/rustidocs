@@ -1,0 +1,26 @@
+# Etapa 1: compilación
+FROM rustlang/rust:nightly AS builder
+
+WORKDIR /app
+COPY Cargo.lock ./
+COPY servidor/Cargo.toml ./servidor/
+COPY common/Cargo.toml ./common/
+
+RUN mkdir -p servidor/src common/src
+RUN cd servidor && cargo build --release || true
+
+COPY . .
+
+WORKDIR /app/servidor
+RUN cargo build --release --bin cluster_manager
+
+# Etapa 2: contenedor liviano final
+FROM debian:bookworm-slim
+ENV EN_DOCKER=1
+
+RUN apt-get update && apt-get install -y libssl-dev && apt-get clean
+
+WORKDIR /app
+COPY --from=builder /app/target/release/cluster_manager ./cluster_manager
+
+CMD ["./cluster_manager"]
