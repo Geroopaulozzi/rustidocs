@@ -58,9 +58,9 @@ fn corriendo_en_docker() -> bool {
 }
 fn direccion_para_conexion(node_id: &str, _ip: IpAddr, puerto: u16) -> String {
     if corriendo_en_docker() {
-        format!("{}:{}", node_id, puerto) // Usar nombre del servicio Docker como hostname
+        format!("{node_id}:{puerto}") // Usar nombre del servicio Docker como hostname
     } else {
-        format!("127.0.0.1:{}", puerto)
+        format!("127.0.0.1:{puerto}")
     }
 }
 
@@ -74,8 +74,7 @@ fn cargar_nodos_desde_configs(
         Ok(e) => e,
         Err(err) => {
             let _ = logger.send(Event::ErrorEvent(format!(
-                "Error leyendo directorio de configs: {}",
-                err
+                "Error leyendo directorio de configs: {err}"
             )));
             return nodos;
         }
@@ -86,8 +85,7 @@ fn cargar_nodos_desde_configs(
             Ok(e) => e,
             Err(err) => {
                 let _ = logger.send(Event::ErrorEvent(format!(
-                    "Error accediendo a una entrada: {}",
-                    err
+                    "Error accediendo a una entrada: {err}"
                 )));
                 continue;
             }
@@ -118,8 +116,7 @@ fn cargar_nodos_desde_configs(
                 }
                 Err(err) => {
                     let _ = logger.send(Event::ErrorEvent(format!(
-                        "Error parseando config '{}': {}",
-                        path_str, err
+                        "Error parseando config '{path_str}': {err}"
                     )));
                 }
             }
@@ -171,12 +168,11 @@ fn esperar_que_todos_esten_online(nodos: &Vec<(String, NodoConfig)>, logger: &mp
             let bus = ClusterBus::nuevo("manager".to_string(), 0, logger.clone());
             if bus.conectar_a(id, &direccion).is_ok() {
                 conectado = true;
-                let _ = logger.send(Event::Information(format!("[manager] Nodo {} online.", id)));
+                let _ = logger.send(Event::Information(format!("[manager] Nodo {id} online.")));
                 break;
             } else {
                 let _ = logger.send(Event::Information(format!(
-                    "[manager] Intento {}/{} fallido para nodo {}. Reintentando...",
-                    intento, RETRIES, id
+                    "[manager] Intento {intento}/{RETRIES} fallido para nodo {id}. Reintentando..."
                 )));
                 sleep(Duration::from_millis(RETRY_INTERVAL_MS));
             }
@@ -184,8 +180,7 @@ fn esperar_que_todos_esten_online(nodos: &Vec<(String, NodoConfig)>, logger: &mp
 
         if !conectado {
             let _ = logger.send(Event::ErrorEvent(format!(
-                "[manager] ERROR: Nodo {} no responde.",
-                id
+                "[manager] ERROR: Nodo {id} no responde."
             )));
         }
     }
@@ -218,8 +213,7 @@ fn asignar_slots(masters: &Vec<(&String, &NodoConfig)>, logger: &mpsc::Sender<Ev
         let _ = bus.conectar_a(id, &direccion);
         if let Err(error) = bus.enviar_a(id, &Mensaje::AssignSlots(slots)) {
             let _ = logger.send(Event::ErrorEvent(format!(
-                "error: {} al enviar a: {}",
-                error, id
+                "error: {error} al enviar a: {id}"
             )));
         }
 
