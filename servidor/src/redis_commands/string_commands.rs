@@ -22,8 +22,7 @@ pub fn handle_ping(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a PING",
-        client_id
+        "Client: {client_id} sent a PING"
     )));
     match args {
         Element::List(items) => match items.len() {
@@ -55,8 +54,7 @@ pub fn handle_set(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a SET with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a SET with the arguments: {args}"
     )));
 
     match args {
@@ -95,8 +93,7 @@ pub fn handle_get(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a GET with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a GET with the arguments: {args}"
     )));
 
     match args {
@@ -135,8 +132,7 @@ pub fn handle_del(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a DEL with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a DEL with the arguments: {args}"
     )));
 
     match args {
@@ -173,8 +169,7 @@ pub fn handle_getset(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a GETSET with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a GETSET with the arguments: {args}"
     )));
 
     match args {
@@ -231,8 +226,7 @@ pub fn handle_strlen(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a STRLEN with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a STRLEN with the arguments: {args}"
     )));
 
     match args {
@@ -275,8 +269,7 @@ pub fn handle_mget(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a MGET with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a MGET with the arguments: {args}"
     )));
 
     match db.read() {
@@ -321,8 +314,7 @@ pub fn handle_mset(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a MSET with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a MSET with the arguments: {args}"
     )));
 
     match db.write() {

@@ -39,7 +39,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             };
             match resultado_abrir {
                 Ok(()) => {
-                    println!("[INFO] Documento '{}' cargado correctamente.", nombre);
+                    println!("[INFO] Documento '{nombre}' cargado correctamente.");
                     state.documento_activo = true;
 
                     // Consultar tipo del documento activo
@@ -108,7 +108,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                     state.nombre_documento = nombre.to_string();
                 }
                 Err(e) => {
-                    mostrar_mensaje_error(ui, &format!("No se pudo abrir el documento: {}", e));
+                    mostrar_mensaje_error(ui, &format!("No se pudo abrir el documento: {e}"));
                 }
             }
         }

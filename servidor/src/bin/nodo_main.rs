@@ -3,27 +3,28 @@ use servidor::cluster::nodo::Nodo;
 use servidor::cluster::nodo_runner::run_nodo;
 use servidor::config::NodoConfig;
 use servidor::server_logger::ServerLogger;
+
 use std::env;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::io::{self, Read};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use std::thread;
+use std::time::Duration;
 
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 
-extern "C" fn handle_sigterm(_signal: i32) {
-    println!("[🔻 SEÑAL] Recibida señal de cierre (SIGTERM/SIGINT), iniciando shutdown...");
-    SHUTDOWN.store(true, Ordering::SeqCst);
-}
-
-fn instalar_manejadores_de_seniales() {
-    unsafe {
-        libc::signal(libc::SIGTERM, handle_sigterm as usize);
-        libc::signal(libc::SIGINT, handle_sigterm as usize);
-    }
-}
-
 fn main() {
-    instalar_manejadores_de_seniales();
+    // Hilo que detecta el cierre de stdin
+    thread::spawn(|| {
+        let mut buf = [0u8; 1];
+        let stdin = io::stdin();
+        if stdin.lock().read(&mut buf).unwrap_or(0) == 0 {
+            println!("[🔻] STDIN cerrado. Señal de apagado recibida.");
+            SHUTDOWN.store(true, Ordering::SeqCst);
+        }
+    });
 
     let args: Vec<String> = env::args().collect();
     if args.len() != 2 {
@@ -31,21 +32,17 @@ fn main() {
         return;
     }
 
-    // Intentar cargar configuración
     if let Ok(config) = NodoConfig::load(&args[1]) {
-        // Crear el logger compartido
         let mut logger = ServerLogger::new(config.log_path.clone(), config.log_info_mode);
         let logger_sender = logger.get_sender();
         thread::spawn(move || logger.listen());
 
-        // Crear ClusterBus con logger
         let bus = Arc::new(ClusterBus::nuevo(
             config.node_id.clone(),
             config.puerto_cluster,
             logger_sender.clone(),
         ));
 
-        // Crear Nodo con el mismo logger
         let nodo = Arc::new(Mutex::new(Nodo::new(
             &config.node_id,
             config.ip,
@@ -55,7 +52,6 @@ fn main() {
             logger_sender.clone(),
         )));
 
-        //chequeo periódico del flag de cierre
         let nodo_clon = nodo.clone();
         let bus_clon = bus.clone();
 
@@ -64,10 +60,10 @@ fn main() {
         });
 
         while !SHUTDOWN.load(Ordering::SeqCst) {
-            thread::sleep(std::time::Duration::from_millis(250));
+            thread::sleep(Duration::from_millis(250));
         }
 
-        println!("[🧹] Señal de apagado recibida. Esperando finalización del nodo...");
+        println!("[🧹] Esperando que el nodo termine...");
         handle.join().ok();
         println!("[✅] Nodo cerrado correctamente.");
     }

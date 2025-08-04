@@ -19,7 +19,7 @@ fn main() {
 
     // Iniciar conexión con nodos y suscripción a canal LLM
     if let Err(e) = servicio.iniciar() {
-        eprintln!("Error al iniciar el microservicio: {:?}", e);
+        eprintln!("Error al iniciar el microservicio: {e:?}");
         std::process::exit(1);
     }
 

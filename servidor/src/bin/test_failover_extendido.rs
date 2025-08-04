@@ -82,7 +82,7 @@ fn main() {
 
         // Réplicas del nodo fallido
         for i in 1..=2 {
-            let id = format!("nodo_replica_{}", i);
+            let id = format!("nodo_replica_{i}");
             let mut replica = NodoInfo::new(&id, ip, 7000 + i, 8000 + i, false);
             replica.repl_offset = 800;
             replica.master_id = Some("nodo_fallido".to_string());
@@ -91,7 +91,7 @@ fn main() {
 
         // Dos maestros activos
         for i in 1..=2 {
-            let id = format!("nodo_master_{}", i);
+            let id = format!("nodo_master_{i}");
             let mut master = NodoInfo::new(&id, ip, 7010 + i, 8010 + i, true);
             master.estado = Estado::Active;
             n.tabla_nodos.insert(id.clone(), master);

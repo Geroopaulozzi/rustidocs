@@ -19,7 +19,7 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
     let registry = match nodo.lock() {
         Ok(n) => Arc::clone(&n.pubsub_registry),
         Err(e) => {
-            let msg = format!("[run_nodo] Error al obtener lock de pubsub_registry: {}", e);
+            let msg = format!("[run_nodo] Error al obtener lock de pubsub_registry: {e}");
             let _ = nodo.lock().map(|n| n.log_error(&msg));
             return;
         }
@@ -28,10 +28,7 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
     let puerto_tcp = match nodo.lock() {
         Ok(n) => n.info.puerto_clientes,
         Err(e) => {
-            let msg = format!(
-                "[run_nodo] Error al obtener lock de nodo para puerto: {}",
-                e
-            );
+            let msg = format!("[run_nodo] Error al obtener lock de nodo para puerto: {e}");
             let _ = nodo.lock().map(|n| n.log_error(&msg));
             return;
         }
@@ -148,8 +145,7 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
         Err(e) => {
             if let Ok(nodo_log) = nodo.lock() {
                 nodo_log.log_error(&format!(
-                    "Error al obtener lock en detectar_y_reportar_pfail (lectura): {}",
-                    e
+                    "Error al obtener lock en detectar_y_reportar_pfail (lectura): {e}"
                 ));
             }
             return;
@@ -183,8 +179,7 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
                 nuevos_pfail.push(id.clone());
 
                 let _ = logger.send(Event::Important(format!(
-                    "[{}] Nodo {} marcado como PFAIL (último ping hace > {}ms)",
-                    id_propio_log, id, TIMEOUT_PFAIL_MS
+                    "[{id_propio_log}] Nodo {id} marcado como PFAIL (último ping hace > {TIMEOUT_PFAIL_MS}ms)"
                 )));
             }
         }
@@ -220,10 +215,7 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
                         target_id: id.clone(),
                     },
                 );
-                n.log_important(&format!(
-                    "[{}] Broadcast de VOTE_FAIL sobre {}",
-                    id_propio, id
-                ));
+                n.log_important(&format!("[{id_propio}] Broadcast de VOTE_FAIL sobre {id}"));
             }
         }
     }
@@ -515,8 +507,7 @@ fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo, bus: &ClusterBus) {
                 let direccion = direccion_para_conexion(id, info.ip, info.puerto_cluster);
                 if let Err(e) = bus.conectar_a(id, &direccion) {
                     let _ = logger.send(Event::ErrorEvent(format!(
-                        "[{}] No se pudo conectar a {} desde PONG: {}",
-                        my_id, id, e
+                        "[{my_id}] No se pudo conectar a {id} desde PONG: {e}"
                     )));
                 }
             }
@@ -726,8 +717,7 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
 
     if nuevo_voto {
         n.log_important(&format!(
-            "[{}] Registré voto de {} sobre {}",
-            from_id, voter, target
+            "[{from_id}] Registré voto de {voter} sobre {target}"
         ));
     }
 
@@ -774,7 +764,7 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
 
     n.log_important(&format!("[{}] Candidatas a promoción:", n.info.id));
     for (offset, id) in &candidatas {
-        n.log_important(&format!("    - {} con offset {}", id, offset));
+        n.log_important(&format!("    - {id} con offset {offset}"));
     }
 
     let (_mayor_offset, _ganador_id) = match candidatas.iter().max_by(|a, b| {
@@ -917,8 +907,7 @@ fn calcular_delay_rank(nodo: &Arc<Mutex<Nodo>>) -> Duration {
     let total_delay = base + rand_delay + (rank as u64 * 1000);
 
     let _ = logger.send(Event::Important(format!(
-        "[{}] calcular_delay_rank → offset={}, offsets={:?}, rank={}, delay={}ms",
-        nodo_id, mi_offset, offsets, rank, total_delay
+        "[{nodo_id}] calcular_delay_rank → offset={mi_offset}, offsets={offsets:?}, rank={rank}, delay={total_delay}ms"
     )));
 
     Duration::from_millis(total_delay)
@@ -956,8 +945,7 @@ pub fn intentar_promocion(nodo: &Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>, epoch: 
     for (id, info) in &tabla {
         if info.es_master && info.estado == Estado::Active {
             let _ = logger.send(Event::Information(format!(
-                "[{}] Enviando FailoverAuthRequest a {} para epoch {}",
-                mi_id, id, epoch
+                "[{mi_id}] Enviando FailoverAuthRequest a {id} para epoch {epoch}"
             )));
 
             let _ = bus.enviar_a(
@@ -1130,8 +1118,8 @@ fn manejar_failover_auth_request(
 
 fn direccion_para_conexion(id: &str, ip: std::net::IpAddr, puerto: u16) -> String {
     if std::env::var("EN_DOCKER").unwrap_or_default() == "1" {
-        format!("{}:{}", id, puerto) // nombre del servicio Docker + puerto
+        format!("{id}:{puerto}") // nombre del servicio Docker + puerto
     } else {
-        format!("{}:{}", ip, puerto) // IP real (127.0.0.1) + puerto
+        format!("{ip}:{puerto}") // IP real (127.0.0.1) + puerto
     }
 }

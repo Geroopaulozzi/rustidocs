@@ -85,7 +85,7 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                     }
                     Err(err) => {
                         if let Ok(cliente) = cliente_arc.lock() {
-                            cliente.log(&format!("Error al crear documento: {}", err));
+                            cliente.log(&format!("Error al crear documento: {err}"));
                         }
                     }
                 }

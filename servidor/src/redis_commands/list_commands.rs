@@ -28,8 +28,7 @@ pub fn handle_lpush(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a LPUSH with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a LPUSH with the arguments: {args}"
     )));
 
     match args {
@@ -78,8 +77,7 @@ pub fn handle_lpop(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a LPOP with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a LPOP with the arguments: {args}"
     )));
 
     match args {
@@ -122,8 +120,7 @@ pub fn handle_lrange(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a LRANGE with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a LRANGE with the arguments: {args}"
     )));
 
     match args {

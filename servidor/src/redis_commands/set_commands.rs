@@ -24,8 +24,7 @@ pub fn handle_sadd(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a SADD with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a SADD with the arguments: {args}"
     )));
 
     let items = if let Element::List(v) = args {
@@ -85,8 +84,7 @@ pub fn handle_srem(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a SREM with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a SREM with the arguments: {args}"
     )));
 
     let items = if let Element::List(v) = args {
@@ -149,8 +147,7 @@ pub fn handle_smembers(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a SMEMBERS with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a SMEMBERS with the arguments: {args}"
     )));
 
     let items = if let Element::List(v) = args {
@@ -196,8 +193,7 @@ pub fn handle_sismember(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a SISMEMBER with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a SISMEMBER with the arguments: {args}"
     )));
 
     let items = if let Element::List(v) = args {
@@ -251,8 +247,7 @@ pub fn handle_scard(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a SCARD with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a SCARD with the arguments: {args}"
     )));
 
     let items = if let Element::List(v) = args {
@@ -298,8 +293,7 @@ pub fn handle_sunion(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a SUNION with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a SUNION with the arguments: {args}"
     )));
 
     let items = if let Element::List(v) = args {
@@ -350,8 +344,7 @@ pub fn handle_sinter(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a SINTER with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a SINTER with the arguments: {args}"
     )));
 
     let items = if let Element::List(v) = args {
@@ -413,8 +406,7 @@ pub fn handle_sdiff(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a SDIFF with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a SDIFF with the arguments: {args}"
     )));
 
     let items = if let Element::List(v) = args {
@@ -478,8 +470,7 @@ pub fn handle_spop(
     client_id: usize,
 ) -> Element {
     _ = logger.send(Event::Information(format!(
-        "Client: {} sent a SPOP with the arguments: {}",
-        client_id, args
+        "Client: {client_id} sent a SPOP with the arguments: {args}"
     )));
 
     let v = if let Element::List(v) = args {

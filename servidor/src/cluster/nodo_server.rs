@@ -38,12 +38,12 @@ pub fn iniciar_tcp_server(
     registry: Arc<PubSubRegistry>,
     bus: Arc<ClusterBus>,
 ) {
-    let addr = format!("0.0.0.0:{}", puerto);
+    let addr = format!("0.0.0.0:{puerto}");
     let listener = match TcpListener::bind(&addr) {
         Ok(l) => l,
         Err(e) => {
             if let Ok(n) = nodo.lock() {
-                n.log_error(&format!("Error al bindear servidor TCP en {}: {}", addr, e));
+                n.log_error(&format!("Error al bindear servidor TCP en {addr}: {e}"));
             }
             return;
         }
@@ -59,10 +59,7 @@ pub fn iniciar_tcp_server(
     };
 
     if let Ok(n) = nodo.lock() {
-        n.log_important(&format!(
-            "[{}] Servidor TCP escuchando en {}",
-            nodo_id, addr
-        ));
+        n.log_important(&format!("[{nodo_id}] Servidor TCP escuchando en {addr}"));
     }
 
     let (global_pub_tx, global_pub_rx) = mpsc::channel::<GlobalPubSubMessage>();
@@ -121,7 +118,7 @@ pub fn iniciar_tcp_server(
             }
             Err(e) => {
                 if let Ok(n) = nodo.lock() {
-                    n.log_error(&format!("Error aceptando conexión: {}", e));
+                    n.log_error(&format!("Error aceptando conexión: {e}"));
                 }
             }
         }
@@ -145,8 +142,7 @@ fn manejar_cliente(
         Err(e) => {
             if let Ok(n) = nodo.lock().map_err(|e| e.into_inner()) {
                 n.log_error(&format!(
-                    "Error clonando stream para cliente {}: {}",
-                    client_id, e
+                    "Error clonando stream para cliente {client_id}: {e}"
                 ));
             }
             return;
@@ -232,7 +228,7 @@ fn manejar_cliente(
             }
             Err(e) => {
                 if let Ok(n) = nodo.lock().map_err(|e| e.into_inner()) {
-                    n.log_error(&format!("Error leyendo del stream: {}", e));
+                    n.log_error(&format!("Error leyendo del stream: {e}"));
                 }
                 break;
             }
@@ -271,17 +267,14 @@ fn handle_handshake(
                 match user_db.verify_password(user, pass) {
                     Ok(_) => {
                         let _ = write_tx.send("+OK\r\n".into());
-                        let _ = logger.send(Event::Important(format!(
-                            "Se registró el usuario '{}'",
-                            user
-                        )));
+                        let _ = logger
+                            .send(Event::Important(format!("Se registró el usuario '{user}'")));
                         Ok(user.to_string())
                     }
                     Err(e) => {
                         let _ = write_tx.send("-ERR invalid password\r\n".into());
                         let _ = logger.send(Event::ErrorEvent(format!(
-                            "Handshake fallido para '{}': {}",
-                            user, e
+                            "Handshake fallido para '{user}': {e}"
                         )));
                         Err(e)
                     }
@@ -315,8 +308,7 @@ pub fn start_pubsub_dispatcher(
                     }
                     Err(e) => {
                         let _ = helper.bus.logger.send(Event::ErrorEvent(format!(
-                            "[PubSubDispatcher] Error al hacer lock de tabla_nodos: {}",
-                            e
+                            "[PubSubDispatcher] Error al hacer lock de tabla_nodos: {e}"
                         )));
                     }
                 }

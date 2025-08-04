@@ -140,7 +140,7 @@ mod tests {
         let mut buffer = Vec::new();
         let mut cursor = Cursor::new(message.as_slice());
         let _usize = cursor.read_to_end(&mut buffer).unwrap();
-        print!("{:?}", buffer);
+        print!("{buffer:?}");
         let message_received = encryptor_server.decrypt(buffer).unwrap();
         let message_received = parse_element(&mut message_received.into_bytes())
             .unwrap()

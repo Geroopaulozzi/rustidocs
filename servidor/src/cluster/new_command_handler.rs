@@ -59,7 +59,7 @@ pub fn new_command_handler(
                 "[{}] Encontré dueño del slot {} → {}",
                 nodo.info.id, slot, info.id
             ));
-            return Element::ErrorType(format!("-MOVED {} {}", slot, ip_port));
+            return Element::ErrorType(format!("-MOVED {slot} {ip_port}"));
         } else {
             nodo.log_error(&format!(
                 "[{}] Nadie tiene el slot {}, devolviendo CLUSTERDOWN",

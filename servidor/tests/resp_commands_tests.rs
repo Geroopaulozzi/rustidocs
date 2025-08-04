@@ -36,7 +36,7 @@ fn test_handle_set_ok() {
     let database = db.read().unwrap();
     match database.get("key") {
         Some(Element::RedisString(v)) => assert_eq!(v, "value"),
-        other => panic!("Esperaba RedisString(\"value\"), obtuve {:?}", other),
+        other => panic!("Esperaba RedisString(\"value\"), obtuve {other:?}"),
     }
 }
 

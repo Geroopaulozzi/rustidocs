@@ -5,7 +5,7 @@ use handler::Microservicio;
 fn main() {
     let mut ms = Microservicio::nuevo();
     if let Err(e) = ms.iniciar() {
-        eprintln!("[ERROR] Falló al iniciar microservicio: {}", e);
+        eprintln!("[ERROR] Falló al iniciar microservicio: {e}");
         return;
     }
 

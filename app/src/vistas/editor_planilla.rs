@@ -193,14 +193,13 @@ fn procesar_edicion(state: &mut AppState, fila: usize, columna: usize, nuevo: &s
     if let Ok(mut cliente) = state.cliente.lock() {
         let id_usuario = cliente.id.clone();
         if let Err(e) = cliente.actualizar_contenido_parcial(fila, columna, nuevo) {
-            eprintln!("[ERROR] Falló actualizar contenido parcial: {}", e);
+            eprintln!("[ERROR] Falló actualizar contenido parcial: {e}");
         }
 
         let log_arc = std::sync::Arc::clone(&cliente.log_consola);
-        let mensaje = format!("EDIT|{}:{}|{}|{}", fila, columna, nuevo, id_usuario);
-        let canal = format!("{}:{}", state.tema, state.nombre_documento);
-        println!("EDIT enviado al canal: {}", canal);
-        let _ = cliente.publicar_mensaje(&log_arc, &canal, &mensaje);
+        let mensaje = format!("EDIT|{fila}:{columna}|{nuevo}|{id_usuario}");
+        let _ = cliente.publicar_mensaje(&log_arc, &state.nombre_documento, &mensaje);
+
     }
 }
 
