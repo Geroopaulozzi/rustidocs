@@ -199,6 +199,7 @@ fn procesar_edicion(state: &mut AppState, fila: usize, columna: usize, nuevo: &s
         let log_arc = std::sync::Arc::clone(&cliente.log_consola);
         let mensaje = format!("EDIT|{fila}:{columna}|{nuevo}|{id_usuario}");
         let _ = cliente.publicar_mensaje(&log_arc, &state.nombre_documento, &mensaje);
+
     }
 }
 

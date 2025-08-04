@@ -216,6 +216,29 @@ pub fn extraer_mensaje_pubsub(elem: &Element) -> Option<String> {
     None
 }
 
+pub fn parsear_estado_compacto(compacto: &str, filas: usize, columnas: usize) -> Element {
+    let mut planilla =
+        vec![Element::List(vec![Element::RedisString("".to_string()); columnas]); filas];
+    for entrada in compacto.split(',') {
+        if let Some((coord, valor_crudo)) = entrada.split_once('"') {
+            if let Some((fila_str, col_str)) = coord.split_once(':') {
+                if let (Ok(f), Ok(c)) = (fila_str.parse::<usize>(), col_str.parse::<usize>()) {
+                    if f < filas && c < columnas {
+                        let valor = valor_crudo
+                            .replace("\\\"", "\"")
+                            .trim_end_matches('"')
+                            .to_string();
+                        if let Element::List(ref mut fila) = planilla[f] {
+                            fila[c] = Element::RedisString(valor);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Element::List(planilla)
+}
+
 pub fn extraer_canal_y_mensaje_pubsub(elem: &Element) -> Option<(String, String)> {
     if let Element::List(items) = elem {
         if items.len() == 3 {

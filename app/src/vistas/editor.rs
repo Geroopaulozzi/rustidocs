@@ -40,6 +40,10 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         if ui.button("📂 Abrir documento existente").clicked() {
             state.vista_actual = Vista::AbrirDoc;
         }
-        // Más adelante podés agregar abrir documentos existentes, planillas, etc.
+
+        ui.add_space(5.0);
+        if ui.button("📑 Listar documentos disponibles").clicked() {
+            state.vista_actual = Vista::ListarDocs;
+        }
     });
 }

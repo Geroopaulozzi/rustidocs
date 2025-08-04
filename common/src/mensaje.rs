@@ -1,5 +1,6 @@
 use crate::documento::TipoDocumento;
 use crate::element::Element;
+use crate::parser::parsear_estado_compacto;
 
 /// Representa los distintos tipos de mensajes que pueden recibirse por Pub/Sub
 /// en el sistema colaborativo de edición de documentos.
@@ -55,6 +56,11 @@ pub enum MensajeRecibido {
         request_id: String,
     },
 
+    List {
+        requester: String,
+        resp_channel: String,
+    },
+
     /// El microservicio respondió con un error (por ejemplo, documento ya existente o inexistente).
     Error { motivo: String, request_id: String },
 }
@@ -86,8 +92,18 @@ impl MensajeRecibido {
             "ABRIR" => Self::parsear_abrir(resto),
             "CANAL" => Self::parsear_canal_asignado(resto),
             "ERROR" => Self::parsear_error(resto),
+            "LIST" => Self::parsear_list(resto),
             _ => None,
         }
+    }
+
+    fn parsear_list(resto: &str) -> Option<Self> {
+        // resto == "<cliente_id>|<canal_resp>"
+        let (requester, resp_channel) = resto.split_once('|')?;
+        Some(MensajeRecibido::List {
+            requester: requester.to_string(),
+            resp_channel: resp_channel.to_string(),
+        })
     }
 
     /// Parsea un mensaje de tipo `LEAVE|usuario`.
@@ -195,29 +211,6 @@ impl MensajeRecibido {
         })
     }
 
-    fn parsear_estado_compacto(compacto: &str, filas: usize, columnas: usize) -> Element {
-        let mut planilla =
-            vec![Element::List(vec![Element::RedisString("".to_string()); columnas]); filas];
-        for entrada in compacto.split(',') {
-            if let Some((coord, valor_crudo)) = entrada.split_once('"') {
-                if let Some((fila_str, col_str)) = coord.split_once(':') {
-                    if let (Ok(f), Ok(c)) = (fila_str.parse::<usize>(), col_str.parse::<usize>()) {
-                        if f < filas && c < columnas {
-                            let valor = valor_crudo
-                                .replace("\\\"", "\"")
-                                .trim_end_matches('"')
-                                .to_string();
-                            if let Element::List(ref mut fila) = planilla[f] {
-                                fila[c] = Element::RedisString(valor);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Element::List(planilla)
-    }
-
     fn parsear_state(resto: &str) -> Option<Self> {
         let partes: Vec<&str> = resto.split('|').collect();
 
@@ -237,7 +230,7 @@ impl MensajeRecibido {
         };
 
         let contenido = match tipo_documento {
-            TipoDocumento::Planilla => Self::parsear_estado_compacto(contenido_str, 10, 10),
+            TipoDocumento::Planilla => parsear_estado_compacto(contenido_str, 10, 10),
             TipoDocumento::Texto => Element::RedisString(contenido_str.to_string()),
         };
 
