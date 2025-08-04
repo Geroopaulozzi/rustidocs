@@ -10,15 +10,17 @@ use common::threadpool::ThreadPool;
 use reqwest::blocking::Client;
 use reqwest::header::{HeaderMap, HeaderValue};
 use serde_json::{Value, json};
-use servidor::server_logger::Event::ErrorEvent;
-use servidor::server_logger::{Event, ServerLogger};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
+use std::sync::mpsc::Sender;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration};
+use servidor::server_logger::{Event, ServerLogger};
+use servidor::server_logger::Event::ErrorEvent;
+
+
 
 pub struct LlmMicroservice {
     user: String,
@@ -30,12 +32,7 @@ pub struct LlmMicroservice {
 }
 
 impl LlmMicroservice {
-    pub fn new(
-        api_key: String,
-        threads: Option<usize>,
-        log_path: String,
-        log_verbose_mode: bool,
-    ) -> LlmMicroservice {
+    pub fn new(api_key: String, threads: Option<usize>, log_path: String, log_verbose_mode: bool) -> LlmMicroservice {
         let mut server_logger = ServerLogger::new(log_path, log_verbose_mode);
         let logger = server_logger.get_sender();
         thread::spawn(move || server_logger.listen());
@@ -49,9 +46,11 @@ impl LlmMicroservice {
             api_key,
             nodos,
             threadpool,
-            logger,
+            logger
         }
     }
+
+
 
     pub fn send_request(
         request: String,
@@ -97,9 +96,7 @@ impl LlmMicroservice {
         let nodos = cargar_nodos_master();
 
         if nodos.is_empty() {
-            _ = self.logger.send(ErrorEvent(
-                "No se encontraron nodos master en la configuración".to_string(),
-            ));
+            _ = self.logger.send(ErrorEvent("No se encontraron nodos master en la configuración".to_string()));
             return Err(Error::ConnectionLost);
         }
 
@@ -113,9 +110,7 @@ impl LlmMicroservice {
                     )));
                 }
                 Err(e) => {
-                    _ = self.logger.send(ErrorEvent(format!(
-                        "Error conectando nodo '{direccion}': {e:?}"
-                    )));
+                    _ = self.logger.send(ErrorEvent(format!("Error conectando nodo '{direccion}': {e:?}")));
                 }
             }
         }
@@ -125,6 +120,8 @@ impl LlmMicroservice {
 
         Ok(())
     }
+
+
 
     fn realizar_handshake(
         stream: &mut TcpStream,
@@ -146,6 +143,7 @@ impl LlmMicroservice {
         }
     }
 
+
     fn conectar_y_autenticar_nodo(
         &self,
         direccion: &str,
@@ -154,24 +152,14 @@ impl LlmMicroservice {
 
         // Handshake en stream de comandos
         if let Some(stream) = nodo.stream_comandos.as_mut() {
-            LlmMicroservice::realizar_handshake(
-                stream,
-                self.user.clone(),
-                self.password.clone(),
-                self.logger.clone(),
-            )?;
+            LlmMicroservice::realizar_handshake(stream, self.user.clone(), self.password.clone(), self.logger.clone())?;
         } else {
             return Err(Error::ConnectionLost);
         }
 
         // Handshake en stream de pubsub
         if let Some(stream) = nodo.stream_pubsub.as_mut() {
-            LlmMicroservice::realizar_handshake(
-                stream,
-                self.user.clone(),
-                self.password.clone(),
-                self.logger.clone(),
-            )?;
+            LlmMicroservice::realizar_handshake(stream, self.user.clone(), self.password.clone(), self.logger.clone())?;
         } else {
             return Err(Error::ConnectionLost);
         }
@@ -211,6 +199,7 @@ impl LlmMicroservice {
                 _ = self.logger.send(Event::Information(format!(
                     "Respuesta a SUBSCRIBE desde nodo {direccion}: {res:?}"
                 )));
+
             } else {
                 _ = self.logger.send(ErrorEvent(format!(
                     "Nodo {direccion} sin stream_pubsub disponible"
@@ -231,6 +220,8 @@ impl LlmMicroservice {
         Err(Error::ConnectionLost)
     }
 
+
+
     fn get_state(
         channel: String,
         node_addresses: Vec<String>,
@@ -242,12 +233,9 @@ impl LlmMicroservice {
             if let Ok(mut node) = ConexionNodo::nuevo(node_address.as_str()) {
                 // Handshake en stream de pubsub
                 if let Some(stream) = node.stream_pubsub.as_mut() {
-                    if let Err(result_handshake) = LlmMicroservice::realizar_handshake(
-                        stream,
-                        user.clone(),
-                        password.clone(),
-                        logger.clone(),
-                    ) {
+                    if let Err(result_handshake) =
+                        LlmMicroservice::realizar_handshake(stream, user.clone(), password.clone(), logger.clone())
+                    {
                         return (Err(result_handshake), None);
                     }
 
@@ -296,26 +284,20 @@ impl LlmMicroservice {
                                         )));
 
                                         match &msg {
+
                                             Element::List(elems) => {
                                                 // Ignorar eco JOIN
                                                 if elems.len() >= 3 {
-                                                    if let Some(Element::RedisString(payload)) =
-                                                        elems.get(2)
-                                                    {
+                                                    if let Some(Element::RedisString(payload)) = elems.get(2) {
                                                         if payload.starts_with("JOIN|") {
-                                                            _ = logger.send(Event::Information(
-                                                                "Ignorando eco de JOIN propio"
-                                                                    .to_string(),
-                                                            ));
+                                                            _ = logger.send(Event::Information("Ignorando eco de JOIN propio".to_string()));
                                                             continue;
                                                         }
                                                     }
                                                 }
 
-                                                if let Some(content) = Self::procesar_mensaje_pubsub(
-                                                    &msg,
-                                                    logger.clone(),
-                                                ) {
+                                                if let Some(content) = Self::procesar_mensaje_pubsub(&msg, logger.clone()) {
+
                                                     return (Ok(content), Some(node));
                                                 }
                                             }
@@ -329,21 +311,17 @@ impl LlmMicroservice {
                                     }
                                     Ok(None) => {
                                         _ = logger.send(Event::Information(
-                                            "Mensaje incompleto, esperando más datos..."
-                                                .to_string(),
+                                            "Mensaje incompleto, esperando más datos...".to_string(),
                                         ));
                                     }
                                     Err(e) => {
-                                        _ = logger.send(ErrorEvent(format!(
-                                            "Error parseando mensaje {e}"
-                                        )));
+                                        _ = logger.send(ErrorEvent(format!("Error parseando mensaje {e}")));
                                         break;
                                     }
                                 }
                             }
                             Err(e) => {
-                                _ = logger
-                                    .send(ErrorEvent(format!("Error leyendo del stream {e}")));
+                                _ = logger.send(ErrorEvent(format!("Error leyendo del stream {e}")));
                                 break;
                             }
                         }
@@ -354,11 +332,11 @@ impl LlmMicroservice {
             }
         }
 
-        _ = logger.send(ErrorEvent(
-            "No se pudo obtener STATE desde ningún nodo".to_string(),
-        ));
+        _ = logger.send(ErrorEvent("No se pudo obtener STATE desde ningún nodo".to_string()));
         (Err(Error::ConnectionLost), None)
     }
+
+
 
     pub fn procesar_mensaje_pubsub(mensaje: &Element, logger: Sender<Event>) -> Option<String> {
         // Desempaquetar listas anidadas: [ [ "unsubscribe", canal, count ] ] → [ "unsubscribe", canal, count ]
@@ -380,40 +358,30 @@ impl LlmMicroservice {
                         if let Some((canal, payload)) = extraer_canal_y_mensaje_pubsub(&mensaje) {
                             return Self::interpretar_mensaje(&payload, &canal, logger.clone());
                         } else {
-                            _ = logger.send(ErrorEvent(format!(
-                                "No se pudo parsear mensaje: {mensaje:?}"
-                            )));
+                            _ = logger.send(ErrorEvent(format!("No se pudo parsear mensaje: {mensaje:?}")));
                         }
                         None
                     }
                     _ => {
-                        _ = logger.send(ErrorEvent(format!(
-                            "Tipo de mensaje PubSub desconocido: {mensaje:?}"
-                        )));
+                        _ = logger.send(ErrorEvent(format!("Tipo de mensaje PubSub desconocido: {mensaje:?}")));
                         None
                     }
-                };
+                }
             }
         }
-        _ = logger.send(ErrorEvent(format!(
-            "Mensaje PubSub con formato inesperado: {mensaje:?}"
-        )));
+        _ = logger.send(ErrorEvent(format!("Mensaje PubSub con formato inesperado: {mensaje:?}")));
 
         None
     }
 
-    pub fn interpretar_mensaje(
-        mensaje: &str,
-        id_local: &str,
-        logger: Sender<Event>,
-    ) -> Option<String> {
+    pub fn interpretar_mensaje(mensaje: &str, id_local: &str, logger: Sender<Event>) -> Option<String> {
         match MensajeRecibido::parsear(mensaje, id_local) {
             Some(MensajeRecibido::State {
-                contenido,
-                usuarios: _,
-                tipo_documento,
-                request_id: _,
-            }) => match tipo_documento {
+                     contenido,
+                     usuarios: _,
+                     tipo_documento,
+                    request_id: _
+                 }) => match tipo_documento {
                 TipoDocumento::Texto => Some(contenido.to_string()),
                 TipoDocumento::Planilla => {
                     _ = logger.send(Event::Information(format!(
@@ -437,6 +405,7 @@ impl LlmMicroservice {
         }
     }
 
+
     fn publish_and_leave(
         connection: ConexionNodo,
         channel: String,
@@ -456,6 +425,7 @@ impl LlmMicroservice {
                 .map_err(|_| Error::ConnectionLost)
             {
                 Ok(_) => {
+
                     let command = Element::List(vec![
                         Element::RedisString("PUBLISH".into()),
                         Element::RedisString(channel),
@@ -463,7 +433,8 @@ impl LlmMicroservice {
                     ]);
                     let data = serialize_element(&command);
                     _ = stream.write_all(data.as_bytes())
-                }
+
+                },
                 Err(_) => eprintln!("[WARN] could not send publish"),
             }
         }
@@ -471,41 +442,45 @@ impl LlmMicroservice {
 
     pub fn get_substring(s: &str, start: usize, end: usize) -> Result<&str, Error> {
         // Encuentra el byte inicial del carácter `start`
+        
+        if start != end{
+        let start_byte = s.char_indices()
+            .nth(start)
+            .map(|(i, _)| i);
 
-        if start != end {
-            let start_byte = s.char_indices().nth(start).map(|(i, _)| i);
+        match start_byte {
+            Some(start_byte) => {
 
-            match start_byte {
-                Some(start_byte) => {
-                    // Byte del carácter `end` (exclusivo) o fin de la cadena
-                    let end_byte = s
-                        .char_indices()
-                        .nth(end)
-                        .map(|(i, _)| i)
-                        .unwrap_or_else(|| s.len());
+                // Byte del carácter `end` (exclusivo) o fin de la cadena
+                let end_byte = s.char_indices()
+                    .nth(end)
+                    .map(|(i, _)| i)
+                    .unwrap_or_else(|| s.len());
 
-                    Ok(&s[start_byte..end_byte])
-                }
-                None => Err(Error::StringCouldntBeParsed),
+                Ok(&s[start_byte..end_byte])
+
             }
-        } else {
+            None =>  Err(Error::StringCouldntBeParsed)
+        }}else{
             Ok("")
         }
+
+
     }
 
     fn get_coordinates(coordinates: String) -> Result<(usize, usize), Error> {
         if let Some((start, finish)) = coordinates.split_once(':') {
             let start: usize = match start.parse() {
                 Ok(num) => num,
-                Err(_) => return Err(Error::StringCouldntBeParsed),
+                Err(_) => return Err(Error::StringCouldntBeParsed)
             };
             let finish: usize = match finish.parse() {
                 Ok(num) => num,
-                Err(_) => return Err(Error::StringCouldntBeParsed),
+                Err(_) => return Err(Error::StringCouldntBeParsed)
             };
 
             Ok((start, finish))
-        } else {
+        }else{
             Err(Error::StringCouldntBeParsed)
         }
     }
@@ -514,9 +489,7 @@ impl LlmMicroservice {
         let mut guard = match nodo.lock() {
             Ok(g) => g,
             Err(_) => {
-                _ = self
-                    .logger
-                    .send(ErrorEvent("[LLM] 🔒 Error al bloquear el nodo".to_string()));
+                _ = self.logger.send(ErrorEvent("[LLM] 🔒 Error al bloquear el nodo".to_string()));
                 return;
             }
         };
@@ -524,54 +497,42 @@ impl LlmMicroservice {
         let stream = match guard.stream_pubsub.as_mut() {
             Some(s) => s,
             None => {
-                _ = self.logger.send(ErrorEvent(
-                    "[LLM] 🚫 Nodo sin stream_pubsub disponible".to_string(),
-                ));
+                _ = self.logger.send(ErrorEvent("[LLM] 🚫 Nodo sin stream_pubsub disponible".to_string()));
                 return;
             }
         };
 
-        _ = self.logger.send(Event::Information(
-            "[LLM] 🛰️ Hilo de escucha iniciado".to_string(),
-        ));
+        _ = self.logger.send(Event::Information("[LLM] 🛰️ Hilo de escucha iniciado".to_string()));
 
         let mut buf = Vec::<u8>::new();
         loop {
             let mut tmp = [0u8; 1024];
             match stream.read(&mut tmp) {
                 Ok(0) => {
-                    _ = self.logger.send(ErrorEvent(
-                        "[LLM] ❌ Conexión cerrada en listener".to_string(),
-                    ));
+                    _ = self.logger.send(ErrorEvent("[LLM] ❌ Conexión cerrada en listener".to_string()));
                     break;
                 }
                 Ok(n) => {
-                    _ = self.logger.send(Event::Information(format!(
-                        "[LLM] 📥 Buffer leído: {} bytes",
-                        n
-                    )));
+                    _ = self.logger.send(Event::Information(format!("[LLM] 📥 Buffer leído: {} bytes", n)));
                     buf.extend_from_slice(&tmp[..n]);
 
                     if let Ok(Some(msg)) = parse_element(&mut buf) {
-                        _ = self.logger.send(Event::Information(format!(
-                            "[LLM] 📩 Mensaje recibido: {msg:?}"
-                        )));
+                        _ = self.logger.send(Event::Information(format!("[LLM] 📩 Mensaje recibido: {msg:?}")));
 
                         if let Some((canal, payload)) = extraer_canal_y_mensaje_pubsub(&msg) {
                             _ = self.logger.send(Event::Information(format!(
                                 "[LLM] 🎯 Canal: '{canal}', Payload: '{payload}'"
                             )));
 
-                            if let Some((dest, prompt, coordinates)) =
-                                Self::split_arguments(&payload)
-                            {
+                            if let Some((dest, prompt, coordinates)) = Self::split_arguments(&payload) {
+
                                 _ = self.logger.send(Event::Information(format!(
                                     "[LLM] 📨 Mensaje en canal '{canal}': {payload}"
                                 )));
 
                                 if canal != "LLM" {
                                     _ = self.logger.send(Event::Information(
-                                        " Ignorando mensaje porque canal no es 'LLM'".to_string(),
+                                        " Ignorando mensaje porque canal no es 'LLM'".to_string()
                                     ));
                                     continue;
                                 }
@@ -579,14 +540,13 @@ impl LlmMicroservice {
                                 let destination = dest.to_owned();
                                 let prompt = prompt.to_owned();
                                 let coordinates = coordinates.to_owned();
-                                let (start_coordinate, finish_coordinate) =
-                                    match LlmMicroservice::get_coordinates(coordinates.clone()) {
-                                        Ok(coordinates) => coordinates,
-                                        Err(error) => {
-                                            _ = self.logger.send(ErrorEvent(error.to_string()));
-                                            continue;
-                                        }
-                                    };
+                                let (start_coordinate, finish_coordinate) = match LlmMicroservice::get_coordinates(coordinates.clone()) {
+                                    Ok(coordinates) => coordinates,
+                                    Err(error ) => {
+                                        _ = self.logger.send(ErrorEvent(error.to_string()));
+                                        continue
+                                    }
+                                };
 
                                 _ = self.logger.send(Event::Information(format!(
                                     "[LLM] ✏️ Prompt: '{prompt}'"
@@ -595,8 +555,7 @@ impl LlmMicroservice {
                                     "[LLM] 📌 Coordenadas: '{coordinates}' en doc '{destination}'"
                                 )));
 
-                                let node_addresses =
-                                    self.nodos.keys().cloned().collect::<Vec<String>>();
+                                let node_addresses = self.nodos.keys().cloned().collect::<Vec<String>>();
                                 let user = self.user.clone();
                                 let password = self.password.clone();
                                 let api_key = self.api_key.clone();
@@ -657,14 +616,15 @@ impl LlmMicroservice {
                     }
                 }
                 Err(e) => {
-                    _ = self
-                        .logger
-                        .send(ErrorEvent(format!("Error de lectura del stream: {e}")));
+                    _ = self.logger.send(ErrorEvent(format!(
+                        "Error de lectura del stream: {e}"
+                    )));
                     break;
                 }
             }
         }
     }
+
 }
 
 #[cfg(test)]
@@ -672,19 +632,14 @@ mod tests {
     use super::*;
     #[test]
     fn test_request() {
-        let llm_microservice = LlmMicroservice::new(
-            "set_key_here".to_string(),
-            None,
-            "/dev/null".to_string(),
-            false,
-        );
+        let llm_microservice = LlmMicroservice::new("set_key_here".to_string(), None, "/dev/null".to_string(), false);
         let api_key = llm_microservice.api_key.clone();
         let response = LlmMicroservice::send_request(
             "responde al texto original brevemente".to_string(),
             "hola".to_string(),
             api_key,
         )
-        .unwrap();
+            .unwrap();
 
         println!("{}", response);
         assert_ne!(response.len(), 0);
@@ -693,8 +648,8 @@ mod tests {
     #[test]
     fn test_slicing() {
         let string = "hello world";
-        let substring_hello = LlmMicroservice::get_substring(string, 0, 5).unwrap();
-        let substring_world = LlmMicroservice::get_substring(string, 6, 11).unwrap();
+        let substring_hello = LlmMicroservice::get_substring(string,0,5).unwrap();
+        let substring_world = LlmMicroservice::get_substring(string,6,11).unwrap();
 
         assert_eq!(substring_hello, "hello");
         assert_eq!(substring_world, "world");

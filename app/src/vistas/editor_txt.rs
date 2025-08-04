@@ -28,14 +28,6 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         });
 
         ui.separator();
-        ui.label("🧠 Solicitud a la IA:");
-
-        ui.horizontal(|ui| {
-            ui.label("Prompt:");
-            ui.text_edit_singleline(&mut state.prompt_llm);
-        });
-
-        ui.separator();
         ui.label("Contenido:");
 
         // Editor de texto y detección de selección
@@ -67,6 +59,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                 }
             }
         }
+
         if response.changed() {
             procesar_edicion(state);
         }
