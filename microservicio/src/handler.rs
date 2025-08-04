@@ -4,12 +4,13 @@ use common::element::Element;
 use common::errors::Error;
 use common::mensaje::MensajeRecibido;
 use common::nodo_utils::cargar_nodos_master;
-use common::parser::{extraer_canal_y_mensaje_pubsub, parse_element};
+use common::parser::{extraer_canal_y_mensaje_pubsub, parse_element, parsear_estado_compacto};
 use common::serializer::serialize_element;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct Microservicio {
@@ -52,11 +53,10 @@ impl Microservicio {
         }
 
         // 2) Conectar a cada nodo con handshake.
-        for (_id, direccion) in nodos {
+        for (_id, direccion) in &nodos {
             match self.conectar_y_autenticar_nodo(&direccion) {
                 Ok(nodo) => {
                     self.nodos.insert(direccion.clone(), nodo.clone());
-                    self.lanzar_hilo_escucha_pubsub(nodo.clone(), direccion.clone());
                 }
                 Err(e) => {
                     eprintln!("[Microservicio] Error conectando nodo '{direccion}': {e}");
@@ -69,6 +69,18 @@ impl Microservicio {
         // 3) Lanzar hilo global de persistencia periódica.
         self.lanzar_hilo_persistencia();
 
+        for (_id, nodo) in &self.nodos {
+            let direccion_clon = {
+                if let Ok(nodo_guard) = nodo.lock() {
+                    nodo_guard.direccion.clone()
+                } else {
+                    eprintln!("[Microservicio] ❌ No se pudo lockear el nodo para clonar la dirección");
+                    "Nodo desconocido".to_string()
+                }
+            };
+            let join = self.lanzar_hilo_escucha_pubsub(nodo.clone(), direccion_clon);
+            _ = join.join().map_err(|_| println!("Hilo finalizado, comenzando con el siguiente."));
+        }
         Ok(())
     }
 
@@ -167,7 +179,7 @@ impl Microservicio {
         }
     }
 
-    fn lanzar_hilo_escucha_pubsub(&self, nodo: Arc<Mutex<ConexionNodo>>, direccion: String) {
+    fn lanzar_hilo_escucha_pubsub(&self, nodo: Arc<Mutex<ConexionNodo>>, direccion: String)-> std::thread::JoinHandle<()>{
         let documentos = Arc::clone(&self.documentos);
         let id_local = self.id.clone();
         let nodos = self.nodos.clone();
@@ -269,7 +281,7 @@ impl Microservicio {
                 }
             }
             eprintln!("[Microservicio] Hilo escucha terminado para '{direccion}'");
-        });
+        })
     }
 
     fn lanzar_hilo_persistencia(&self) {
@@ -304,12 +316,14 @@ impl Microservicio {
                                 // Armar el valor con el prefijo del tipo
                                 let valor = format!("{tipo_str}|{contenido_str}");
 
+
                                 // Armar el comando SET con el contenido etiquetado
                                 let comando = Element::List(vec![
                                     Element::RedisString("SET".into()),
                                     Element::RedisString(canal.clone()),
                                     Element::RedisString(valor),
                                 ]);
+
 
                                 if Self::enviar_y_esperar_respuesta(stream, &comando).is_none() {
                                     eprintln!(
@@ -372,7 +386,14 @@ impl Microservicio {
                 eprintln!(
                     "[MS] Interpretado como ABRIR - nombre: '{nombre}', request_id: '{request_id}'"
                 );
-                Self::manejar_abrir(documentos, &nombre, &request_id, stream_comandos);
+                Self::manejar_abrir(
+                    documentos,
+                    lista_nombres,
+                    nodos,
+                    &nombre,
+                    &request_id,
+                    stream_comandos,
+                );
             }
             Some(MensajeRecibido::Join { usuario }) => {
                 eprintln!("[MS] Interpretado como JOIN de '{usuario}'");
@@ -540,25 +561,61 @@ impl Microservicio {
     ) -> Option<Element> {
         // 1) Intentar con el stream original
         if let Ok(mut sc) = stream.try_clone() {
+            println!("Estoy mandando al servidor esto: {comando}");
             if let Some(respuesta) = Microservicio::enviar_y_esperar_respuesta(&mut sc, comando) {
+                println!("el servidor me devuelve esto: {respuesta}");
                 if let Err(Some(dir)) = Microservicio::interpretar_redireccion(&respuesta) {
-                    // 2) Hubo redirección
-                    if let Some(nodo_redir) = nodos.get(&dir) {
+                    println!("Esta es la dirección que estoy comparando: {dir}");
+
+                    // 2) Buscar nodo por su dirección
+                    let nodo_redir_opt = nodos.iter().find_map(|(_, nodo)| {
+                        match nodo.try_lock() {
+                            Ok(nodo_guard) => {
+                                println!(
+                                    "Comparando dirección {} con nodo: {}",
+                                    dir, nodo_guard.direccion
+                                );
+                                if nodo_guard.direccion == dir {
+                                    Some(nodo.clone())
+                                } else {
+                                    None
+                                }
+                            }
+                            Err(_) => {
+                                None
+                            }
+                        }
+                    });
+                    if let Some(nodo_redir) = nodo_redir_opt {
                         if let Ok(guard) = nodo_redir.lock() {
                             if let Some(stream_redir) = &guard.stream_comandos {
                                 if let Ok(mut s) = stream_redir.try_clone() {
-                                    return Microservicio::enviar_y_esperar_respuesta(&mut s, comando);
+                                    let segunda_respuesta =
+                                        Microservicio::enviar_y_esperar_respuesta(&mut s, comando);
+                                    println!(
+                                        "el servidor al ser redireccionado me envia esto: {:?}",
+                                        segunda_respuesta
+                                    );
+                                    return segunda_respuesta;
                                 } else {
-                                    eprintln!("[Microservicio] ❌ No se pudo clonar stream para redirección a {dir}");
+                                    eprintln!(
+                                        "[Microservicio] ❌ No se pudo clonar stream para redirección a {dir}"
+                                    );
                                 }
                             } else {
-                                eprintln!("[Microservicio] ❌ Nodo {dir} no tiene stream_comandos disponible");
+                                eprintln!(
+                                    "[Microservicio] ❌ Nodo con dirección {dir} no tiene stream_comandos disponible"
+                                );
                             }
                         } else {
-                            eprintln!("[Microservicio] ❌ No se pudo lockear nodo {dir}");
+                            eprintln!(
+                                "[Microservicio] ❌ No se pudo lockear nodo con dirección {dir}"
+                            );
                         }
                     } else {
-                        eprintln!("[Microservicio] ❌ Nodo {dir} no encontrado en tabla de nodos");
+                        eprintln!(
+                            "[Microservicio] ❌ Nodo con dirección {dir} no encontrado en tabla de nodos"
+                        );
                     }
                 } else {
                     // No hubo redirección
@@ -572,6 +629,8 @@ impl Microservicio {
         }
         None
     }
+
+
 
 
 
@@ -640,23 +699,86 @@ impl Microservicio {
 
     fn manejar_abrir(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
+        lista_nombres: &Arc<Mutex<Vec<String>>>,
+        nodos: &HashMap<String, Arc<Mutex<ConexionNodo>>>,
         nombre_doc: &str,
         request_id: &str,
         stream_comandos: &TcpStream,
     ) {
+        let canal_control = "canal_control";
+
+        // Paso 1: buscar en memoria
         let tipo_opt = {
             match documentos.lock() {
                 Ok(docs) => docs.get(nombre_doc).map(|doc| doc.tipo_documento),
                 Err(_) => {
-                    eprintln!("[Microservicio] Error lockeando documentos al procesar ABRIR");
+                    eprintln!("[Microservicio] ❌ Error lockeando documentos");
                     return;
                 }
             }
         };
 
-        let canal_control = "canal_control";
+        // Paso 2: si no está, ver si está en lista
+        let tipo_final = if let Some(tipo) = tipo_opt {
+            Some(tipo)
+        } else {
+            let esta_en_lista = match lista_nombres.lock() {
+                Ok(lista) => lista.contains(&nombre_doc.to_string()),
+                Err(_) => {
+                    eprintln!("[Microservicio] ❌ Error lockeando lista_nombres");
+                    false
+                }
+            };
 
-        let mensaje = if let Some(tipo) = tipo_opt {
+            if esta_en_lista {
+                // Paso 3: obtener de Redis
+                let comando = Element::List(vec![
+                    Element::RedisString("GET".into()),
+                    Element::RedisString(nombre_doc.to_string()),
+                ]);
+
+                if let Some(Element::RedisString(valor)) =
+                    Microservicio::enviar_con_redireccion(&comando, stream_comandos, nodos)
+                {
+                    if let Some((tipo_str, contenido_str)) = valor.split_once('|') {
+                        let tipo_doc = match tipo_str {
+                            "TEXTO" => TipoDocumento::Texto,
+                            "PLANILLA" => TipoDocumento::Planilla,
+                            _ => {
+                                eprintln!("[Microservicio] ❌ Tipo desconocido: '{}'", tipo_str);
+                                return;
+                            }
+                        };
+                        let mut doc = Documento::nuevo(nombre_doc, tipo_doc);
+                        let contenido = match tipo_doc {
+                            TipoDocumento::Texto => Element::RedisString(contenido_str.to_string()),
+                            TipoDocumento::Planilla => {
+                                parsear_estado_compacto(contenido_str, 10, 10)
+                            }
+                        };
+                        doc.actualizar_contenido(&contenido);
+                        if let Ok(mut docs) = documentos.lock() {
+                            docs.insert(nombre_doc.to_string(), doc);
+                        }
+                        Some(tipo_doc)
+                    } else {
+                        eprintln!(
+                            "[Microservicio] ❌ No se pudo parsear contenido de '{}'",
+                            valor
+                        );
+                        None
+                    }
+                } else {
+                    eprintln!("[Microservicio] ❌ No se pudo obtener '{}' desde Redis", nombre_doc);
+                    None
+                }
+            } else {
+                None
+            }
+        };
+
+        // Paso 4: responder al cliente
+        let mensaje = if let Some(tipo) = tipo_final {
             let tipo_str = match tipo {
                 TipoDocumento::Texto => "TEXTO",
                 TipoDocumento::Planilla => "PLANILLA",
@@ -672,6 +794,7 @@ impl Microservicio {
             eprintln!("[Microservicio] ❌ No se pudo clonar stream_comandos para ABRIR");
         }
     }
+
 
     pub fn publicar_mensaje(stream: &mut TcpStream, canal: &str, mensaje: &str) -> bool {
         let comando = Element::List(vec![

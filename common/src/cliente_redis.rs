@@ -746,7 +746,7 @@ impl ClienteRedis {
         let respuesta = self
             .solicitar_y_esperar_respuesta(&mensaje, &request_id)
             .map_err(|e| format!("Error esperando respuesta del microservicio: {e}"))?;
-
+        self.desuscribirse_de_canal("canal_control");
         let (canal, tipo_documento) = match respuesta {
             MensajeRecibido::CanalAsignado {
                 canal,
@@ -864,6 +864,7 @@ impl ClienteRedis {
                 eprintln!("[DEBUG 3] crear_documento - error esperando respuesta: {e}");
                 format!("Error esperando respuesta del microservicio: {e}")
             })?;
+        self.desuscribirse_de_canal("canal_control");
 
         let (canal, tipo_documento) = match respuesta {
             MensajeRecibido::CanalAsignado {
@@ -1015,6 +1016,7 @@ impl ClienteRedis {
         // ✅ 6. Esperar respuesta del hilo (sin locks activos)
         rx.recv_timeout(Duration::from_secs(5))
             .map_err(|_| "Timeout esperando respuesta del microservicio".to_string())
+
     }
 
     pub fn actualizar_contenido_parcial(
