@@ -4,6 +4,7 @@ use crate::cluster::nodo::Nodo;
 use crate::cluster::nodo_info::{Estado, NodoInfo};
 use common::element::Element;
 use std::sync::{Arc, Mutex};
+use std::collections::HashSet;
 
 pub fn new_command_handler(
     mensaje: &Element,
@@ -72,6 +73,8 @@ pub fn new_command_handler(
         "SET" => handle_set(&mut nodo, &clave, args.get(2), mensaje, bus),
         "GET" => handle_get(&nodo, &clave),
         "DEL" => handle_del(&mut nodo, &clave, mensaje),
+        "SADD" => handle_sadd(&mut nodo, &clave, None, mensaje),
+        "SMEMBERS" => handle_smembers(&nodo, &clave, None, mensaje),
         _ => Element::ErrorType(format!("ERR comando no soportado: {}", comando)),
     }
 }
@@ -195,5 +198,101 @@ pub fn handle_del(nodo: &mut Nodo, clave: &str, _mensaje_original: &Element) -> 
             Element::RedisString("OK".into())
         }
         Err(_) => Element::ErrorType("ERR acceso concurrente a la base".into()),
+    }
+}
+/// `SADD key member [member ...]`
+///
+/// Agrega uno o más miembros a un conjunto. Si la clave no existe, se crea.
+///
+/// # Retorna
+/// `Integer(n)` con la cantidad de elementos realmente agregados.
+pub fn handle_sadd(
+    nodo: &mut Nodo,
+    _clave: &str,
+    _valor_opt: Option<&Element>,
+    mensaje_original: &Element,
+) -> Element {
+    let items = match extraer_items(mensaje_original, 3) {
+        Ok(i) => i,
+        Err(e) => return e,
+    };
+
+    let key = match extraer_clave(&items[1]) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
+
+    match nodo.db.try_write() {
+        Ok(mut db) => {
+            let mut set = match db.get(&key) {
+                Some(Element::Set(existing)) => existing.clone(),
+                Some(_) => {
+                    return Element::ErrorType(
+                        "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
+                    );
+                }
+                None => HashSet::new(),
+            };
+
+            let mut added = 0;
+            for member in &items[2..] {
+                if set.insert(member.clone()) {
+                    added += 1;
+                }
+            }
+
+            db.insert(key, Element::Set(set));
+            Element::Integer(added)
+        }
+        Err(_) => Element::ErrorType("ERR acceso concurrente a la base".into()),
+    }
+}
+
+pub fn handle_smembers(
+    nodo: &Nodo,
+    _clave: &str,
+    _valor_opt: Option<&Element>,
+    mensaje_original: &Element,
+) -> Element {
+    let items = match extraer_items(mensaje_original, 2) {
+        Ok(i) => i,
+        Err(e) => return e,
+    };
+
+    let key = match extraer_clave(&items[1]) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
+
+    match nodo.db.try_read() {
+        Ok(db) => match db.get(&key) {
+            Some(Element::Set(set)) => Element::Set(set.clone()),
+            Some(_) => Element::ErrorType(
+                "WRONGTYPE Operation against a key holding the wrong kind of value".into(),
+            ),
+            None => Element::Set(HashSet::new()),
+        },
+        Err(_) => Element::ErrorType("ERR acceso concurrente a la base".into()),
+    }
+}
+
+
+fn extraer_items(mensaje: &Element, esperado_min: usize) -> Result<&Vec<Element>, Element> {
+    if let Element::List(v) = mensaje {
+        if v.len() >= esperado_min {
+            Ok(v)
+        } else {
+            Err(Element::ErrorType("ERR wrong number of arguments".into()))
+        }
+    } else {
+        Err(Element::ErrorType("ERR malformed command".into()))
+    }
+}
+
+fn extraer_clave(item: &Element) -> Result<String, Element> {
+    if let Element::RedisString(s) = item {
+        Ok(s.clone())
+    } else {
+        Err(Element::ErrorType("ERR key must be a string".into()))
     }
 }
