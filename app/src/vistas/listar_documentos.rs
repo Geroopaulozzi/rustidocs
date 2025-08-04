@@ -68,7 +68,7 @@ pub fn vista_listar_documentos(ctx: &Context, state: &mut AppState) {
 
                                                 let tipo_opt = {
                                                     let doc_guard = cliente.documento_actual.lock().ok();
-                                                    doc_guard.and_then(|opt| opt.as_ref().map(|doc| doc.tipo_documento.clone()))
+                                                    doc_guard.and_then(|opt| opt.as_ref().map(|doc| doc.tipo_documento))
                                                 };
 
                                                 state.documento_activo = true;

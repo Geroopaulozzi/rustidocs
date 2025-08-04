@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct Microservicio {
@@ -54,7 +53,7 @@ impl Microservicio {
 
         // 2) Conectar a cada nodo con handshake.
         for (_id, direccion) in &nodos {
-            match self.conectar_y_autenticar_nodo(&direccion) {
+            match self.conectar_y_autenticar_nodo(direccion) {
                 Ok(nodo) => {
                     self.nodos.insert(direccion.clone(), nodo.clone());
                 }
@@ -69,7 +68,7 @@ impl Microservicio {
         // 3) Lanzar hilo global de persistencia periódica.
         self.lanzar_hilo_persistencia();
 
-        for (_id, nodo) in &self.nodos {
+        for nodo in self.nodos.values() {
             let direccion_clon = {
                 if let Ok(nodo_guard) = nodo.lock() {
                     nodo_guard.direccion.clone()
@@ -343,6 +342,7 @@ impl Microservicio {
         });
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn interpretar_mensaje(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
         nodos: &HashMap<String, Arc<Mutex<ConexionNodo>>>,
@@ -451,16 +451,14 @@ impl Microservicio {
         let payload = nombres.join(",");
 
         // 2) publicar en resp_channel
-
-        let cmd = format!("{payload}");
         if let Ok(mut stream_clonado) = stream.try_clone() {
-            let _ = Microservicio::publicar_mensaje(&mut stream_clonado, resp_channel,&cmd);
+            let _ = Microservicio::publicar_mensaje(&mut stream_clonado, resp_channel, &payload);
             println!("[Microservicio] Enviada lista de {} docs a '{}'", nombres.len(), resp_channel);
         } else {
             eprintln!("❌ No se pudo clonar el stream para enviar el mensaje");
         }
     }
-
+    #[allow(clippy::too_many_arguments)]
     fn manejar_nuevo(
         documentos: &Arc<Mutex<HashMap<String, Documento>>>,
         nodos: &HashMap<String, Arc<Mutex<ConexionNodo>>>,

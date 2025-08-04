@@ -99,9 +99,7 @@ impl MensajeRecibido {
 
     fn parsear_list(resto: &str) -> Option<Self> {
         // resto == "<cliente_id>|<canal_resp>"
-        let mut parts = resto.splitn(2, '|');
-        let requester = parts.next()?;
-        let resp_channel = parts.next()?;
+        let (requester, resp_channel) = resto.split_once('|')?;
         Some(MensajeRecibido::List {
             requester: requester.to_string(),
             resp_channel: resp_channel.to_string(),
