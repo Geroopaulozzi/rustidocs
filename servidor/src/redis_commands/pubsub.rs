@@ -113,7 +113,7 @@ impl PubSubRegistry {
                     );
                     entry.retain(|(id, _)| *id != client_id);
                     let after = entry.len();
-                    println!("[DEBUG] Subscripciones después: {}", after);
+                    println!("[DEBUG] Subscripciones después: {after}");
                     after as i32
                 } else {
                     println!("[DEBUG] Canal '{channel}' no encontrado.");

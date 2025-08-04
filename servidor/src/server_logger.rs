@@ -126,7 +126,7 @@ impl ServerLogger {
                     self.buffer.push(event);
 
                     if let Err(e) = self.flush_log() {
-                        println!("{}", e);
+                        println!("{e}");
                     }
                 }
             }
