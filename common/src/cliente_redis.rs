@@ -1177,9 +1177,9 @@ impl ClienteRedis {
 
         let mensaje = format!("{nombre_doc}|{prompt}|{coordenadas}");
 
-        println!("[DEBUG] 📤 Enviando mensaje al canal 'LLM': '{}'", mensaje);
+        println!("[DEBUG] 📤 Enviando mensaje al canal 'LLM': '{mensaje}'" );
 
         self.publicar_mensaje(&log_arc, "LLM", &mensaje)
-            .map_err(|e| format!("Error publicando al microservicio LLM: {:?}", e))
+            .map_err(|e| format!("Error publicando al microservicio LLM: {e:?}" ))
     }
 }

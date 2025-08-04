@@ -58,8 +58,7 @@ impl ClusterBus {
                                     match &mensaje {
                                         Mensaje::Fail { id_nodo_fallido } => {
                                             let _ = logger_clon.send(Event::Information(format!(
-                                                "[ClusterBus] {} recibió FAIL: {}",
-                                                self_id_clon, id_nodo_fallido
+                                                "[ClusterBus] {self_id_clon} recibió FAIL: {id_nodo_fallido}"
                                             )));
                                         }
                                         Mensaje::FailoverPromote { from, .. } => {
@@ -74,8 +73,8 @@ impl ClusterBus {
                                 }
                                 Err(err) => {
                                     let _ = logger_clon.send(Event::ErrorEvent(format!(
-                                        "Error deserializando mensaje: {}",
-                                        err
+                                        "Error deserializando mensaje: {err}"
+                                        
                                     )));
                                     break;
                                 }
@@ -136,8 +135,8 @@ impl ClusterBus {
             Ok(stream) => {
                 stream.set_nonblocking(true).unwrap_or_else(|_| {
                     let _ = self.logger.send(Event::ErrorEvent(format!(
-                        "No se pudo setear non-blocking para {}",
-                        direccion
+                        "No se pudo setear non-blocking para {direccion}"
+                        
                     )));
                 });
                 // Agregar timeouts para evitar cuelgues al morir el otro nodo
@@ -183,8 +182,8 @@ impl ClusterBus {
         if let Ok(mut conexiones) = self.conexiones.lock() {
             if conexiones.remove(id).is_some() {
                 let _ = self.logger.send(Event::Information(format!(
-                    "[ClusterBus] Se removió la conexión con {}",
-                    id
+                    "[ClusterBus] Se removió la conexión con {id}"
+                    
                 )));
             }
         }
@@ -194,17 +193,17 @@ impl ClusterBus {
         let conexiones = self
             .conexiones
             .lock()
-            .map_err(|e| format!("Error al hacer lock de conexiones: {}", e))?;
+            .map_err(|e| format!("Error al hacer lock de conexiones: {e}"))?;
 
         let stream_arc = match conexiones.get(id_peer) {
             Some(s) => s.clone(),
-            None => return Err(format!("No hay conexión activa con {}", id_peer)),
+            None => return Err(format!("No hay conexión activa con {id_peer}", )),
         };
         drop(conexiones);
 
         let mut stream = stream_arc
             .lock()
-            .map_err(|e| format!("Error al hacer lock del stream para {}: {:?}", id_peer, e))?;
+            .map_err(|e| format!("Error al hacer lock del stream para {id_peer}: {e:?}" ))?;
 
         let data = mensaje.to_bytes();
         let len = (data.len() as u32).to_le_bytes();
@@ -214,11 +213,10 @@ impl ClusterBus {
                 self.remover_conexion(id_peer);
             } else {
                 let _ = self.logger.send(Event::ErrorEvent(format!(
-                    "[ClusterBus] Error al escribir len a {}: {}",
-                    id_peer, e
+                    "[ClusterBus] Error al escribir len a {id_peer}: {e}"
                 )));
             }
-            return Err(format!("Error al escribir len a {}: {}", id_peer, e));
+            return Err(format!("Error al escribir len a {id_peer}: {e}"));
         }
 
         if let Err(e) = stream.write_all(&data) {
@@ -226,11 +224,10 @@ impl ClusterBus {
                 self.remover_conexion(id_peer);
             } else {
                 let _ = self.logger.send(Event::ErrorEvent(format!(
-                    "[ClusterBus] Error al escribir mensaje a {}: {}",
-                    id_peer, e
+                    "[ClusterBus] Error al escribir mensaje a {id_peer}: {e}"
                 )));
             }
-            return Err(format!("Error al escribir mensaje a {}: {}", id_peer, e));
+            return Err(format!("Error al escribir mensaje a {id_peer}: {e}" ));
         }
 
         Ok(())
@@ -245,7 +242,7 @@ impl ClusterBus {
             for (peer_id, _) in conexiones.iter() {
                 let _ = self
                     .logger
-                    .send(Event::Information(format!(" Conectado con: {}", peer_id)));
+                    .send(Event::Information(format!(" Conectado con: {peer_id}", )));
             }
         } else {
             let _ = self.logger.send(Event::ErrorEvent(

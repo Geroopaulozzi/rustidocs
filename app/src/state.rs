@@ -104,14 +104,13 @@ impl AppState {
                 match cliente.conectar_a_nodo(&direccion) {
                     Ok(_) => {
                         println!(
-                            "[INFO] Conectado automáticamente a nodo master: {}",
-                            direccion
+                            "[INFO] Conectado automáticamente a nodo master: {direccion}"
                         );
                         self.nodo_conectado = Some(id);
                         self.vista_actual = Vista::Editor;
                     }
                     Err(error) => {
-                        println!("[ERROR] {}", error);
+                        println!("[ERROR] {error}");
                     }
                 }
             } else {

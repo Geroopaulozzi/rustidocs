@@ -41,44 +41,40 @@ impl Nodo {
         es_master: bool,
         logger_sender: Sender<Event>,
     ) -> Self {
-        let data_path = format!("./data/{}", id);
+        let data_path = format!("./data/{id}" );
         let _ = create_dir_all(&data_path);
 
         let mut user_db =
-            if let Ok(mut readable_file) = File::open(format!("{}/dump_load_user_db", data_path)) {
+            if let Ok(mut readable_file) = File::open(format!("{data_path}/dump_load_user_db", )) {
                 match UserDatabase::load(&mut readable_file) {
                     Ok(db) => db,
                     Err(e) => {
                         let _ = logger_sender.send(Event::ErrorEvent(format!(
-                            "user_db could not be loaded due to: {}",
-                            e
+                            "user_db could not be loaded due to: {e}"
                         )));
                         UserDatabase::new()
                     }
                 }
             } else {
                 let _ = logger_sender.send(Event::ErrorEvent(format!(
-                    "user_db could not be loaded due to: {}",
-                    CouldntReadFile
+                    "user_db could not be loaded due to: {CouldntReadFile}"
                 )));
                 UserDatabase::new()
             };
 
         let _ = user_db.register_user("camel_case", "camel_case");
 
-        let db = match File::open(format!("{}/{}_ultimo.bkp", data_path, id)) {
+        let db = match File::open(format!("{data_path}/{id}_ultimo.bkp")) {
             Ok(mut f) => match Infrastructure::load(&mut f) {
                 Ok(db) => {
                     let _ = logger_sender.send(Event::Important(format!(
-                        "[{}] Backup de DB restaurado correctamente",
-                        id
+                        "[{id}] Backup de DB restaurado correctamente"
                     )));
                     db
                 }
                 Err(e) => {
                     let _ = logger_sender.send(Event::ErrorEvent(format!(
-                        "[{}] Error cargando Infrastructure desde backup: {}",
-                        id, e
+                        "[{id}] Error cargando Infrastructure desde backup: {e}"
                     )));
                     Infrastructure::new()
                 }
@@ -87,12 +83,12 @@ impl Nodo {
         };
 
         let (info, tabla_nodos, current_epoch, last_vote_epoch) =
-            match File::open(format!("{}/{}.metadata", data_path, id)) {
+            match File::open(format!("{data_path}/{id}.metadata")) {
                 Ok(mut f) => match NodoMetadata::load(&mut f) {
                     Ok(meta) => {
                         let _ = logger_sender.send(Event::Information(format!(
-                            "[{}] Metadata restaurada desde backup",
-                            id
+                            "[{id}] Metadata restaurada desde backup",
+                            
                         )));
                         (
                             meta.self_info,
@@ -103,8 +99,7 @@ impl Nodo {
                     }
                     Err(e) => {
                         let _ = logger_sender.send(Event::ErrorEvent(format!(
-                            "[{}] Error cargando metadata: {}",
-                            id, e
+                            "[{id}] Error cargando metadata: {e}"
                         )));
                         (
                             NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),
@@ -116,8 +111,8 @@ impl Nodo {
                 },
                 Err(_) => {
                     let _ = logger_sender.send(Event::Information(format!(
-                        "[{}] No se encontró metadata, usando configuración nueva",
-                        id
+                        "[{id}] No se encontró metadata, usando configuración nueva",
+                        
                     )));
                     (
                         NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),

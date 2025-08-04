@@ -100,8 +100,7 @@ impl PubSubRegistry {
     /// Desuscribe un cliente de un canal.
     pub fn unsubscribe(&self, channel: &str, client_id: usize) -> i32 {
         println!(
-            "[DEBUG] Intentando desuscribir client_id={} del canal '{}'",
-            client_id, channel
+            "[DEBUG] Intentando desuscribir client_id={client_id} del canal '{channel}'"
         );
 
         let lock_result = self.channels.lock();
@@ -110,20 +109,19 @@ impl PubSubRegistry {
                 if let Some(entry) = ch.get_mut(channel) {
                     let before = entry.len();
                     println!(
-                        "[DEBUG] Canal '{}' encontrado. Subscripciones antes: {}",
-                        channel, before
+                        "[DEBUG] Canal '{channel}' encontrado. Subscripciones antes: {before}"
                     );
                     entry.retain(|(id, _)| *id != client_id);
                     let after = entry.len();
                     println!("[DEBUG] Subscripciones después: {}", after);
                     after as i32
                 } else {
-                    println!("[DEBUG] Canal '{}' no encontrado.", channel);
+                    println!("[DEBUG] Canal '{channel}' no encontrado.");
                     0
                 }
             }
             Err(e) => {
-                println!("[ERROR] No se pudo obtener el lock de canales: {:?}", e);
+                println!("[ERROR] No se pudo obtener el lock de canales: {e:?}");
                 0
             }
         }
@@ -274,7 +272,7 @@ fn handle_unsubscribe(
     _infra: Arc<RwLock<Infrastructure>>,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
-    println!("[DEBUG] handle_unsubscribe llamado con args: {:?}", args);
+    println!("[DEBUG] handle_unsubscribe llamado con args: {args:?}", );
 
     if let Element::List(items) = args {
         let mut result = Vec::new();
@@ -292,7 +290,7 @@ fn handle_unsubscribe(
                     if let Element::RedisString(c) = e {
                         Some(c.clone())
                     } else {
-                        println!("[WARN] Argumento inválido en UNSUBSCRIBE: {:?}", e);
+                        println!("[WARN] Argumento inválido en UNSUBSCRIBE: {e:?}" );
                         None
                     }
                 })

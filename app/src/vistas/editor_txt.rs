@@ -44,7 +44,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         if let Some(range) = output.cursor_range {
             let start = range.primary.ccursor.index;
             let end = range.secondary.ccursor.index.max(start);
-            state.coords_llm = format!("{}:{}", start, end);
+            state.coords_llm = format!("{start}:{end}");
         }
 
         // Mostrar el rango detectado (opcional)
@@ -55,7 +55,7 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
             if let Ok(mut cliente) = state.cliente.lock() {
                 match cliente.enviar_prompt_llm(&state.prompt_llm, &state.coords_llm) {
                     Ok(_) => println!("[INFO] Prompt enviado correctamente"),
-                    Err(e) => eprintln!("[ERROR] {}", e),
+                    Err(e) => eprintln!("[ERROR] {e}"),
                 }
             }
         }
@@ -100,12 +100,12 @@ fn procesar_edicion(state: &mut AppState) {
         {
             // Actualiza el contenido parcial en el documento actual
             if let Err(e) = cliente.actualizar_contenido_parcial(inicio, fin, &nuevo_texto) {
-                eprintln!("[ERROR] Falló actualizar contenido parcial: {}", e);
+                eprintln!("[ERROR] Falló actualizar contenido parcial: {e}");
             }
 
             // Publica el mensaje EDIT en el canal del documento
             let log_arc = Arc::clone(&cliente.log_consola);
-            let mensaje = format!("EDIT|{}:{}|{}|{}", inicio, fin, nuevo_texto, id_usuario);
+            let mensaje = format!("EDIT|{inicio}:{fin}|{nuevo_texto}|{id_usuario}");
             let _ = cliente.publicar_mensaje(&log_arc, &state.nombre_documento, &mensaje);
         }
     }

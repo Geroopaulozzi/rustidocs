@@ -18,7 +18,7 @@ pub struct NodoConfig {
 impl NodoConfig {
     pub fn load(path: &str) -> Result<Self, String> {
         let data = fs::read_to_string(path)
-            .map_err(|e| format!("No se pudo leer config {}: {}", path, e))?;
+            .map_err(|e| format!("No se pudo leer config {path}: {e}"))?;
 
         let mut map = HashMap::new();
 
@@ -29,7 +29,7 @@ impl NodoConfig {
             }
             let parts: Vec<&str> = line.split_whitespace().collect();
             if parts.len() < 2 {
-                return Err(format!("Línea inválida en config: {}", line));
+                return Err(format!("Línea inválida en config: {line}" ));
             }
             map.insert(parts[0].to_string(), parts[1..].join(" "));
         }

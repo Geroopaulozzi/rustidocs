@@ -11,7 +11,7 @@ pub fn cargar_nodos_master() -> Vec<(String, String)> {
     let mut masters = Vec::new();
     let en_docker = corriendo_en_docker();
 
-    println!("[DEBUG] corriendo_en_docker(): {}", en_docker);
+    println!("[DEBUG] corriendo_en_docker(): {en_docker}" );
 
     // Ruta relativa al raíz del proyecto
     let ruta_base: PathBuf = if en_docker {
@@ -54,7 +54,7 @@ pub fn cargar_nodos_master() -> Vec<(String, String)> {
                 }
 
                 if es_master && !id.is_empty() && !ip.is_empty() && !puerto.is_empty() {
-                    let direccion = format!("{}:{}", ip, puerto);
+                    let direccion = format!("{ip}:{puerto}" );
                     println!("[DEBUG] Nodo master detectado: {id} ({direccion})");
                     masters.push((id, direccion));
                 }

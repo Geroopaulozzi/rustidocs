@@ -63,7 +63,7 @@ impl FileLogger {
     /// en modo append, escribe el mensaje y lo cierra.
     fn write(&self, level: &str, msg: &str) {
         let _guard = self.lock.lock().unwrap();
-        let record = format!("[{}] {}\n", level, msg);
+        let record = format!("[{level}] {msg}\n" );
         let _ = OpenOptions::new()
             .create(true)
             .append(true)

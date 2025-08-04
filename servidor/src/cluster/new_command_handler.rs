@@ -58,7 +58,7 @@ pub fn new_command_handler(
                 "[{}] Encontré dueño del slot {} → {}",
                 nodo.info.id, slot, info.id
             ));
-            return Element::ErrorType(format!("-MOVED {} {}", slot, ip_port));
+            return Element::ErrorType(format!("-MOVED {slot} {ip_port}" ));
         } else {
             nodo.log_error(&format!(
                 "[{}] Nadie tiene el slot {}, devolviendo CLUSTERDOWN",
@@ -72,7 +72,7 @@ pub fn new_command_handler(
         "SET" => handle_set(&mut nodo, &clave, args.get(2), mensaje, bus),
         "GET" => handle_get(&nodo, &clave),
         "DEL" => handle_del(&mut nodo, &clave, mensaje),
-        _ => Element::ErrorType(format!("ERR comando no soportado: {}", comando)),
+        _ => Element::ErrorType(format!("ERR comando no soportado: {comando}")),
     }
 }
 
