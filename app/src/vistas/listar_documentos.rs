@@ -11,6 +11,12 @@ pub fn vista_listar_documentos(ctx: &Context, state: &mut AppState) {
             ui.heading("📚 Documentos disponibles");
             ui.add_space(8.0);
 
+            if ui.button("➕ Crear nuevo documento").clicked() {
+                state.vista_actual = Vista::CrearDoc;
+                return;
+            }
+            ui.add_space(8.0);
+
             if ui.button("🔄 Refrescar lista").clicked() {
                 if let Ok(mut cliente) = state.cliente.lock() {
                     match cliente.listar_documentos() {

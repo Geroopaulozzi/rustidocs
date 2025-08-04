@@ -254,14 +254,14 @@ impl ClienteRedis {
 
         // 2) suscribirnos
         self.suscribirse_a_canal(&resp_chan)
-            .map_err(|e| format!("No pudo SUBSCRIBE {}: {:?}", resp_chan, e))?;
+            .map_err(|e| format!("No pudo SUBSCRIBE {resp_chan}: {e:?}"))?;
 
         // 3) publicar LIST|<cliente_id>|<resp_chan>
         let req = format!("LIST|{}|{}", self.id, resp_chan);
         let log_arc = Arc::clone(&self.log_consola);
         eprintln!("[DEBUG CL] Publicando LIST: '{}'", req);
         self.publicar_mensaje(&log_arc, "canal_control", &req)
-            .map_err(|e| format!("No pudo PUBLISH LIST: {:?}", e))?;
+            .map_err(|e| format!("No pudo PUBLISH LIST: {e:?}"))?;
 
         // 4) clonar el pubsub stream
         let mut stream = {
@@ -276,48 +276,58 @@ impl ClienteRedis {
 
         // 5) esperar un único mensaje RESP
         let mut buf = Vec::new();
-        eprintln!("[DEBUG CL] Esperando respuesta en '{}'", resp_chan);
+        let mut tmp = [0u8; 1024];
+        eprintln!("[DEBUG CL] Esperando respuesta en '{resp_chan}'");
         loop {
-            let mut tmp = [0u8; 1024];
             let n = stream
                 .read(&mut tmp)
-                .map_err(|e| format!("Error lectura pubsub: {}", e))?;
+                .map_err(|e| format!("Error lectura pubsub: {e}"))?;
             if n == 0 {
                 self.desuscribirse_de_canal(&resp_chan);
                 return Err("Conexión cerrada".into());
             }
             buf.extend_from_slice(&tmp[..n]);
 
-            // 6) parsear lo que haya en el buffer
-            if let Ok(Some(mut msg)) = parse_element(&mut buf) {
-                // Aplanar envoltorios de Pub/Sub: [[...]] → [...]
-                if let Element::List(elems) = &msg {
-                    if elems.len() == 1 {
-                        if let Element::List(inner) = &elems[0] {
-                            msg = Element::List(inner.clone());
+            // 6) doble loop: parsear todos los mensajes completos en el buffer
+            loop {
+                match parse_element(&mut buf) {
+                    Ok(Some(mut msg)) => {
+                        // Aplanar envoltorios de Pub/Sub: [[...]] → [...]
+                        if let Element::List(elems) = &msg {
+                            if elems.len() == 1 {
+                                if let Element::List(inner) = &elems[0] {
+                                    msg = Element::List(inner.clone());
+                                }
+                            }
+                        }
+
+                        // extraer canal y payload
+                        if let Some((canal, payload)) = extraer_canal_y_mensaje_pubsub(&msg) {
+                            eprintln!("[DEBUG CL] Recibido en canal '{canal}': '{payload}'");
+
+                            if canal == resp_chan {
+                                // payload = "doc1,doc2,doc3"
+                                let lista = if payload.is_empty() {
+                                    Vec::new()
+                                } else {
+                                    payload.split(',').map(str::to_string).collect()
+                                };
+                                // 7) desuscribirse
+                                self.desuscribirse_de_canal(&resp_chan);
+                                return Ok(lista);
+                            }
                         }
                     }
-                }
-
-                // extraer canal y payload
-                if let Some((canal, payload)) = extraer_canal_y_mensaje_pubsub(&msg) {
-                    eprintln!("[DEBUG CL] Recibido en canal '{}': '{}'", canal, payload);
-
-                    if canal == resp_chan {
-                        // payload = "doc1,doc2,doc3"
-                        let lista = if payload.is_empty() {
-                            Vec::new()
-                        } else {
-                            payload.split(',').map(str::to_string).collect()
-                        };
-                        // 7) desuscribirse
-                        self.desuscribirse_de_canal(&resp_chan);
-                        return Ok(lista);
+                    Ok(None) => break, // No hay mensaje completo todavía
+                    Err(e) => {
+                        eprintln!("[DEBUG CL] Error parseando respuesta: {e}");
+                        break;
                     }
                 }
             }
         }
     }
+
 
     pub fn escribir_subscribe(stream: &mut TcpStream, canal: &str) -> std::io::Result<()> {
         let comando = Element::List(vec![
