@@ -272,8 +272,7 @@ impl LlmMicroservice {
                         Element::RedisString(format!("JOIN|{user}")),
                     ]);
                     _ = logger.send(Event::Information(format!(
-                        "JOIN enviado con comando: {:?}",
-                        cmd_join
+                        "JOIN enviado con comando: {cmd_join:?}"
                     )));
                     Self::enviar_elemento_estatico(stream, &cmd_join);
 
@@ -547,8 +546,7 @@ impl LlmMicroservice {
                 }
                 Ok(n) => {
                     _ = self.logger.send(Event::Information(format!(
-                        "[LLM] 📥 Buffer leído: {} bytes",
-                        n
+                        "[LLM] 📥 Buffer leído: {n} bytes"
                     )));
                     buf.extend_from_slice(&tmp[..n]);
 
