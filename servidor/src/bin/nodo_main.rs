@@ -4,9 +4,9 @@ use servidor::cluster::nodo_runner::run_nodo;
 use servidor::config::NodoConfig;
 use servidor::server_logger::ServerLogger;
 use std::env;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 
@@ -23,7 +23,7 @@ fn instalar_manejadores_de_seniales() {
 }
 
 fn main() {
-    instalar_manejadores_de_seniales(); 
+    instalar_manejadores_de_seniales();
 
     let args: Vec<String> = env::args().collect();
     if args.len() != 2 {

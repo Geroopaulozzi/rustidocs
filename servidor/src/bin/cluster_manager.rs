@@ -5,12 +5,11 @@ use servidor::config::NodoConfig;
 use servidor::server_logger::{Event, ServerLogger};
 
 use std::fs;
+use std::net::IpAddr;
 use std::sync::mpsc;
 use std::thread;
 use std::thread::sleep;
 use std::time::Duration;
-use std::net::IpAddr;
-
 
 const RETRIES: usize = 5;
 const RETRY_INTERVAL_MS: u64 = 1000;
@@ -59,7 +58,7 @@ fn corriendo_en_docker() -> bool {
 }
 fn direccion_para_conexion(node_id: &str, _ip: IpAddr, puerto: u16) -> String {
     if corriendo_en_docker() {
-        format!("{}:{}", node_id, puerto)  // Usar nombre del servicio Docker como hostname
+        format!("{}:{}", node_id, puerto) // Usar nombre del servicio Docker como hostname
     } else {
         format!("127.0.0.1:{}", puerto)
     }
@@ -108,11 +107,8 @@ fn cargar_nodos_desde_configs(
 
             match NodoConfig::load(path_str) {
                 Ok(config) => {
-                    let direccion = direccion_para_conexion(
-                        &config.node_id,
-                        config.ip,
-                        config.puerto_clientes,
-                    );
+                    let direccion =
+                        direccion_para_conexion(&config.node_id, config.ip, config.puerto_clientes);
 
                     let _ = logger.send(Event::Information(format!(
                         "Cargado nodo: {} -> {}",
@@ -132,8 +128,6 @@ fn cargar_nodos_desde_configs(
 
     nodos
 }
-
-
 
 fn ejecutar_meet(nodos: &Vec<(String, NodoConfig)>, logger: &mpsc::Sender<Event>) {
     for (id_a, nodo_a) in nodos {
@@ -201,7 +195,9 @@ fn esperar_que_todos_esten_online(nodos: &Vec<(String, NodoConfig)>, logger: &mp
 
 fn asignar_slots(masters: &Vec<(&String, &NodoConfig)>, logger: &mpsc::Sender<Event>) {
     if masters.is_empty() {
-        let _ = logger.send(Event::ErrorEvent("No se detectaron nodos master. Abortando.".into()));
+        let _ = logger.send(Event::ErrorEvent(
+            "No se detectaron nodos master. Abortando.".into(),
+        ));
         return;
     }
     let total_slots = 16384;
@@ -257,7 +253,8 @@ fn asignar_replicas_round_robin(
         };
         let slots: Vec<u16> = (start as u16..end as u16).collect();
 
-        let direccion_replica = direccion_para_conexion(replica_id, replica_cfg.ip, replica_cfg.puerto_cluster);
+        let direccion_replica =
+            direccion_para_conexion(replica_id, replica_cfg.ip, replica_cfg.puerto_cluster);
         let bus_r = ClusterBus::nuevo("manager".to_string(), 0, logger.clone());
         let _ = bus_r.conectar_a(replica_id, &direccion_replica);
         let _ = bus_r.enviar_a(
@@ -269,7 +266,8 @@ fn asignar_replicas_round_robin(
         );
         let _ = bus_r.enviar_a(replica_id, &Mensaje::AssignSlots(slots.clone()));
 
-        let direccion_master = direccion_para_conexion(master_id, master_cfg.ip, master_cfg.puerto_cluster);
+        let direccion_master =
+            direccion_para_conexion(master_id, master_cfg.ip, master_cfg.puerto_cluster);
         let bus_m = ClusterBus::nuevo("manager".to_string(), 0, logger.clone());
         let _ = bus_m.conectar_a(master_id, &direccion_master);
         let _ = bus_m.enviar_a(

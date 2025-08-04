@@ -145,8 +145,8 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
                     buffer_local[i][j] = nuevo;
                 }
 
-            state.buffer_planilla = buffer_local;
-        });
+                state.buffer_planilla = buffer_local;
+            });
 
         ui.separator();
     });

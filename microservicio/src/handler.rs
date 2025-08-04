@@ -281,15 +281,15 @@ impl Microservicio {
 
         match MensajeRecibido::parsear(payload, id_local) {
             Some(MensajeRecibido::Nuevo {
-                     request_id: None, ..
-                 }) => {
+                request_id: None, ..
+            }) => {
                 eprintln!("[MS] Ignorando NUEVO sin request_id.");
             }
             Some(MensajeRecibido::Nuevo {
-                     nombre,
-                     tipo_documento,
-                     request_id: Some(request_id),
-                 }) => {
+                nombre,
+                tipo_documento,
+                request_id: Some(request_id),
+            }) => {
                 eprintln!(
                     "[MS] Interpretado como NUEVO - nombre: '{nombre}', tipo: {tipo_documento:?}, request_id: '{request_id}'"
                 );
@@ -304,8 +304,8 @@ impl Microservicio {
                 );
             }
             Some(MensajeRecibido::Abrir {
-                     nombre, request_id, ..
-                 }) => {
+                nombre, request_id, ..
+            }) => {
                 eprintln!(
                     "[MS] Interpretado como ABRIR - nombre: '{nombre}', request_id: '{request_id}'"
                 );
@@ -316,11 +316,11 @@ impl Microservicio {
                 Self::manejar_join(documentos, canal, &usuario, stream_comandos);
             }
             Some(MensajeRecibido::Edit {
-                     inicio,
-                     fin,
-                     contenido,
-                     ..
-                 }) => {
+                inicio,
+                fin,
+                contenido,
+                ..
+            }) => {
                 eprintln!("[MS] Interpretado como EDIT [{inicio}:{fin}] '{contenido}'");
                 Self::manejar_edit(documentos, canal, inicio, fin, &contenido);
             }

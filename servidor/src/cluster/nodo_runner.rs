@@ -468,7 +468,11 @@ fn manejar_pong(nodo: &Arc<Mutex<Nodo>>, from: NodoInfo, bus: &ClusterBus) {
         n.tabla_nodos.insert(from.id.clone(), actualizado.clone());
 
         if actualizado.estado != Estado::Fail {
-            let direccion = direccion_para_conexion(&actualizado.id, actualizado.ip, actualizado.puerto_cluster);
+            let direccion = direccion_para_conexion(
+                &actualizado.id,
+                actualizado.ip,
+                actualizado.puerto_cluster,
+            );
             if let Err(e) = bus.conectar_a(&actualizado.id, &direccion) {
                 let _ = logger.send(Event::ErrorEvent(format!(
                     "[{}] Error al conectar a {} desde PONG: {}",
@@ -1050,11 +1054,11 @@ fn manejar_failover_auth_request(
         let master_info = n.tabla_nodos.get(&master_id);
         let puede_votar = epoch > n.last_vote_epoch
             && master_info
-            .map(|m| m.estado == Estado::Fail)
-            .unwrap_or(false)
+                .map(|m| m.estado == Estado::Fail)
+                .unwrap_or(false)
             && master_info
-            .map(|m| config_epoch >= m.config_epoch)
-            .unwrap_or(true);
+                .map(|m| config_epoch >= m.config_epoch)
+                .unwrap_or(true);
 
         let offset_aceptable = {
             let offsets: Vec<_> = n
@@ -1088,7 +1092,6 @@ fn manejar_failover_auth_request(
             ));
         }
     }
-
 }
 
 fn direccion_para_conexion(id: &str, ip: std::net::IpAddr, puerto: u16) -> String {

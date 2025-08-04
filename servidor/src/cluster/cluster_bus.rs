@@ -91,7 +91,6 @@ impl ClusterBus {
         }
     }
 
-
     pub fn conectar_a(&self, id: &str, direccion: &str) -> Result<(), String> {
         let mut conexiones = match self.conexiones.lock() {
             Ok(c) => c,
@@ -112,7 +111,10 @@ impl ClusterBus {
         let mut addrs = match direccion.to_socket_addrs() {
             Ok(a) => a,
             Err(e) => {
-                let msg = format!("[{}] Error resolviendo dirección {}: {}", self.id, direccion, e);
+                let msg = format!(
+                    "[{}] Error resolviendo dirección {}: {}",
+                    self.id, direccion, e
+                );
                 let _ = self.logger.send(Event::ErrorEvent(msg.clone()));
                 return Err(msg);
             }
@@ -176,7 +178,6 @@ impl ClusterBus {
             }
         }
     }
-
 
     fn remover_conexion(&self, id: &str) {
         if let Ok(mut conexiones) = self.conexiones.lock() {

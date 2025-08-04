@@ -38,9 +38,7 @@ impl NodoInfo {
             // Convertir el `id` (como "nodo_3") a un tipo IpAddr válido usando resolución DNS posterior
             match IpAddr::from_str(id) {
                 Ok(parsed_ip) => parsed_ip,
-                Err(_) => {
-                    ip_original
-                }
+                Err(_) => ip_original,
             }
         } else {
             ip_original
