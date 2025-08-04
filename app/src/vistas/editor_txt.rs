@@ -106,7 +106,7 @@ fn procesar_edicion(state: &mut AppState) {
             // Publica el mensaje EDIT en el canal del documento
             let log_arc = Arc::clone(&cliente.log_consola);
             let mensaje = format!("EDIT|{inicio}:{fin}|{nuevo_texto}|{id_usuario}");
-            let canal = format!("{}:{}", state.tema, state.nombre_documento);
+            let canal = state.nombre_documento.to_string();
             let _ = cliente.publicar_mensaje(&log_arc, &canal, &mensaje);
         }
     }

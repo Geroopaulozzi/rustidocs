@@ -10,11 +10,6 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
             ui.add_space(10.0);
 
             ui.horizontal(|ui| {
-                ui.label("Tema:");
-                ui.text_edit_singleline(&mut state.tema);
-            });
-
-            ui.horizontal(|ui| {
                 ui.label("Nombre del archivo:");
                 ui.text_edit_singleline(&mut state.nombre_documento);
             });
@@ -48,15 +43,13 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
 
             if ui.button("🚀 Crear y editar").clicked() {
                 let nombre = state.nombre_documento.trim();
-                let tema = state.tema.trim();
-                if nombre.is_empty() || tema.is_empty() {
+                if nombre.is_empty() {
                     if let Ok(cliente) = state.cliente.lock() {
                         cliente.log("El tema y el nombre del documento no pueden estar vacíos.");
                     }
                     return;
                 }
 
-                let nombre_completo = format!("{tema}:{nombre}");
                 let cliente_arc = state.cliente.clone();
 
                 let resultado_crear = {
@@ -70,7 +63,7 @@ pub fn vista_crear_documento(ctx: &Context, state: &mut AppState) {
                             return;
                         }
                     };
-                    cliente.crear_documento(&nombre_completo, state.tipo_documento_creacion)
+                    cliente.crear_documento(nombre, state.tipo_documento_creacion)
                 };
 
                 match resultado_crear {

@@ -3,8 +3,8 @@ use crate::cluster::cluster_bus::ClusterBus;
 use crate::cluster::nodo::Nodo;
 use crate::cluster::nodo_info::{Estado, NodoInfo};
 use common::element::Element;
-use std::sync::{Arc, Mutex};
 use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 
 pub fn new_command_handler(
     mensaje: &Element,
@@ -75,7 +75,7 @@ pub fn new_command_handler(
         "DEL" => handle_del(&mut nodo, &clave, mensaje),
         "SADD" => handle_sadd(&mut nodo, &clave, None, mensaje),
         "SMEMBERS" => handle_smembers(&nodo, &clave, None, mensaje),
-        _ => Element::ErrorType(format!("ERR comando no soportado: {}", comando)),
+        _ => Element::ErrorType(format!("ERR comando no soportado: {comando}")),
     }
 }
 
@@ -275,7 +275,6 @@ pub fn handle_smembers(
         Err(_) => Element::ErrorType("ERR acceso concurrente a la base".into()),
     }
 }
-
 
 fn extraer_items(mensaje: &Element, esperado_min: usize) -> Result<&Vec<Element>, Element> {
     if let Element::List(v) = mensaje {
