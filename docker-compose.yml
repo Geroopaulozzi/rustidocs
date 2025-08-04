@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   nodo_0:
     build: { context: ., dockerfile: Dockerfile.run }
@@ -11,6 +9,8 @@ services:
     ports: ["7000:7000", "17000:17000"]
     environment:
       - EN_DOCKER=1
+    stdin_open: true
+    tty: true
     networks:
       - cluster_net
     ulimits:
@@ -29,6 +29,8 @@ services:
     ports: ["7001:7001", "17001:17001"]
     environment:
       - EN_DOCKER=1
+    stdin_open: true
+    tty: true
     networks:
       - cluster_net
     ulimits:
@@ -47,6 +49,8 @@ services:
     ports: ["7002:7002", "17002:17002"]
     environment:
       - EN_DOCKER=1
+    stdin_open: true
+    tty: true
     networks:
       - cluster_net
     ulimits:
@@ -65,6 +69,8 @@ services:
     ports: ["7003:7003", "17003:17003"]
     environment:
       - EN_DOCKER=1
+    stdin_open: true
+    tty: true
     networks:
       - cluster_net
     ulimits:
@@ -83,6 +89,8 @@ services:
     ports: ["7004:7004", "17004:17004"]
     environment:
       - EN_DOCKER=1
+    stdin_open: true
+    tty: true
     networks:
       - cluster_net
     ulimits:
@@ -101,6 +109,8 @@ services:
     ports: ["7005:7005", "17005:17005"]
     environment:
       - EN_DOCKER=1
+    stdin_open: true
+    tty: true
     networks:
       - cluster_net
     ulimits:
@@ -119,6 +129,8 @@ services:
     ports: ["7006:7006", "17006:17006"]
     environment:
       - EN_DOCKER=1
+    stdin_open: true
+    tty: true
     networks:
       - cluster_net
     ulimits:
@@ -137,6 +149,8 @@ services:
     ports: ["7007:7007", "17007:17007"]
     environment:
       - EN_DOCKER=1
+    stdin_open: true
+    tty: true
     networks:
       - cluster_net
     ulimits:
@@ -155,6 +169,8 @@ services:
     ports: ["7008:7008", "17008:17008"]
     environment:
       - EN_DOCKER=1
+    stdin_open: true
+    tty: true
     networks:
       - cluster_net
     ulimits:
