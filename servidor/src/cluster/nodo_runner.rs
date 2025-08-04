@@ -28,9 +28,7 @@ pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
     let puerto_tcp = match nodo.lock() {
         Ok(n) => n.info.puerto_clientes,
         Err(e) => {
-            let msg = format!(
-                "[run_nodo] Error al obtener lock de nodo para puerto: {e}"
-            );
+            let msg = format!("[run_nodo] Error al obtener lock de nodo para puerto: {e}");
             let _ = nodo.lock().map(|n| n.log_error(&msg));
             return;
         }
@@ -148,7 +146,6 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
             if let Ok(nodo_log) = nodo.lock() {
                 nodo_log.log_error(&format!(
                     "Error al obtener lock en detectar_y_reportar_pfail (lectura): {e}"
-                    
                 ));
             }
             return;
@@ -218,9 +215,7 @@ fn detectar_y_reportar_pfail(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
                         target_id: id.clone(),
                     },
                 );
-                n.log_important(&format!(
-                    "[{id_propio}] Broadcast de VOTE_FAIL sobre {id}"
-                ));
+                n.log_important(&format!("[{id_propio}] Broadcast de VOTE_FAIL sobre {id}"));
             }
         }
     }
@@ -769,7 +764,7 @@ pub fn registrar_voto(nodo: &Arc<Mutex<Nodo>>, voter: &str, target: &str, bus: &
 
     n.log_important(&format!("[{}] Candidatas a promoción:", n.info.id));
     for (offset, id) in &candidatas {
-        n.log_important(&format!("    - {id} con offset {offset}" ));
+        n.log_important(&format!("    - {id} con offset {offset}"));
     }
 
     let (_mayor_offset, _ganador_id) = match candidatas.iter().max_by(|a, b| {
@@ -1123,7 +1118,7 @@ fn manejar_failover_auth_request(
 
 fn direccion_para_conexion(id: &str, ip: std::net::IpAddr, puerto: u16) -> String {
     if std::env::var("EN_DOCKER").unwrap_or_default() == "1" {
-        format!("{id}:{puerto}" ) // nombre del servicio Docker + puerto
+        format!("{id}:{puerto}") // nombre del servicio Docker + puerto
     } else {
         format!("{ip}:{puerto}") // IP real (127.0.0.1) + puerto
     }

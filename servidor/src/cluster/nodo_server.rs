@@ -38,12 +38,12 @@ pub fn iniciar_tcp_server(
     registry: Arc<PubSubRegistry>,
     bus: Arc<ClusterBus>,
 ) {
-    let addr = format!("0.0.0.0:{puerto}" );
+    let addr = format!("0.0.0.0:{puerto}");
     let listener = match TcpListener::bind(&addr) {
         Ok(l) => l,
         Err(e) => {
             if let Ok(n) = nodo.lock() {
-                n.log_error(&format!("Error al bindear servidor TCP en {addr}: {e}" ));
+                n.log_error(&format!("Error al bindear servidor TCP en {addr}: {e}"));
             }
             return;
         }
@@ -59,9 +59,7 @@ pub fn iniciar_tcp_server(
     };
 
     if let Ok(n) = nodo.lock() {
-        n.log_important(&format!(
-            "[{nodo_id}] Servidor TCP escuchando en {addr}"
-        ));
+        n.log_important(&format!("[{nodo_id}] Servidor TCP escuchando en {addr}"));
     }
 
     let (global_pub_tx, global_pub_rx) = mpsc::channel::<GlobalPubSubMessage>();
@@ -120,7 +118,7 @@ pub fn iniciar_tcp_server(
             }
             Err(e) => {
                 if let Ok(n) = nodo.lock() {
-                    n.log_error(&format!("Error aceptando conexión: {e}" ));
+                    n.log_error(&format!("Error aceptando conexión: {e}"));
                 }
             }
         }
@@ -269,9 +267,8 @@ fn handle_handshake(
                 match user_db.verify_password(user, pass) {
                     Ok(_) => {
                         let _ = write_tx.send("+OK\r\n".into());
-                        let _ = logger.send(Event::Important(format!(
-                            "Se registró el usuario '{user}'"
-                        )));
+                        let _ = logger
+                            .send(Event::Important(format!("Se registró el usuario '{user}'")));
                         Ok(user.to_string())
                     }
                     Err(e) => {

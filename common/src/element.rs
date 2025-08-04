@@ -276,7 +276,7 @@ mod tests {
         _ = string.dump(&mut file);
         let loaded_string = match Element::load(&mut readable_file) {
             Ok(v) => v,
-            Err(e) => panic!("{e:?}" ),
+            Err(e) => panic!("{e:?}"),
         };
         assert_eq!(loaded_string, string);
     }
@@ -291,7 +291,7 @@ mod tests {
         _ = integer.dump(&mut file);
         let loaded_integer = match Element::load(&mut readable_file) {
             Ok(v) => v,
-            Err(e) => panic!("{e:?}" ),
+            Err(e) => panic!("{e:?}"),
         };
         assert_eq!(loaded_integer, integer);
     }
@@ -310,7 +310,7 @@ mod tests {
         _ = integers.dump(&mut file);
         let loaded_integers = match Element::load(&mut readable_file) {
             Ok(v) => v,
-            Err(e) => panic!("{e:?}", ),
+            Err(e) => panic!("{e:?}",),
         };
         assert_eq!(loaded_integers, integers);
     }
@@ -329,7 +329,7 @@ mod tests {
         _ = strings.dump(&mut file);
         let loaded_strings = match Element::load(&mut readable_file) {
             Ok(v) => v,
-            Err(e) => panic!("{e:?}" ),
+            Err(e) => panic!("{e:?}"),
         };
         assert_eq!(loaded_strings, strings);
     }
@@ -354,7 +354,7 @@ mod tests {
         _ = strings_2.dump(&mut file);
         let loaded_strings_1 = match Element::load(&mut readable_file) {
             Ok(v) => v,
-            Err(e) => panic!("{e:?}" ),
+            Err(e) => panic!("{e:?}"),
         };
         assert_eq!(loaded_strings_1, strings_1);
     }
@@ -379,11 +379,11 @@ mod tests {
         _ = strings_2.dump(&mut file);
         let loaded_strings_1 = match Element::load(&mut readable_file) {
             Ok(v) => v,
-            Err(e) => panic!("{e:?}" ),
+            Err(e) => panic!("{e:?}"),
         };
         let loaded_strings_2 = match Element::load(&mut readable_file) {
             Ok(v) => v,
-            Err(e) => panic!("{e:?}" ),
+            Err(e) => panic!("{e:?}"),
         };
         assert_eq!(loaded_strings_1, strings_1);
         assert_eq!(loaded_strings_2, strings_2);

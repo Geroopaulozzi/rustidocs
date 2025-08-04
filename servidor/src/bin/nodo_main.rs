@@ -5,10 +5,13 @@ use servidor::config::NodoConfig;
 use servidor::server_logger::ServerLogger;
 
 use std::env;
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+use std::io::{self, Read};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use std::thread;
 use std::time::Duration;
-use std::io::{self, Read};
 
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 

@@ -21,7 +21,7 @@ pub fn iniciar_backup_periodico(nodo: Arc<Mutex<Nodo>>) {
                 ),
                 Err(e) => {
                     let _ = nodo.lock().map(|n| {
-                        n.log_error(&format!("[BACKUP] Error obteniendo lock del nodo: {e}" ));
+                        n.log_error(&format!("[BACKUP] Error obteniendo lock del nodo: {e}"));
                     });
                     continue;
                 }
@@ -32,41 +32,39 @@ pub fn iniciar_backup_periodico(nodo: Arc<Mutex<Nodo>>) {
 
             let now = Local::now();
             let timestamp = now.format("%Y-%m-%d_%H-%M-%S").to_string();
-            let backup_file = format!("{nodo_path}/{id}_{timestamp}.bkp" );
+            let backup_file = format!("{nodo_path}/{id}_{timestamp}.bkp");
 
             match File::create(&backup_file) {
-                Ok(mut file) => {
-                    match db_arc.read() {
-                        Ok(db) => match db.dump(&mut file) {
-                            Ok(_) => {
-                                let _ = logger.send(crate::server_logger::Event::Information(
-                                    format!("[{id}] Backup exitoso en {backup_file}"),
-                                ));
+                Ok(mut file) => match db_arc.read() {
+                    Ok(db) => match db.dump(&mut file) {
+                        Ok(_) => {
+                            let _ = logger.send(crate::server_logger::Event::Information(format!(
+                                "[{id}] Backup exitoso en {backup_file}"
+                            )));
 
-                                let latest = format!("{nodo_path}/{id}_ultimo.bkp");
-                                if let Err(e) = copy(&backup_file, &latest) {
-                                    let _ = logger.send(crate::server_logger::Event::ErrorEvent(
-                                        format!("[{id}] Error copiando backup a último: {e}" ),
-                                    ));
-                                }
-
-                                if let Ok(nodo_guard) = nodo.lock() {
-                                    nodo_guard.guardar_metadata();
-                                }
-                            }
-                            Err(e) => {
+                            let latest = format!("{nodo_path}/{id}_ultimo.bkp");
+                            if let Err(e) = copy(&backup_file, &latest) {
                                 let _ = logger.send(crate::server_logger::Event::ErrorEvent(
-                                    format!("[{id}] Error en dump: {e:?}"),
+                                    format!("[{id}] Error copiando backup a último: {e}"),
                                 ));
                             }
-                        },
+
+                            if let Ok(nodo_guard) = nodo.lock() {
+                                nodo_guard.guardar_metadata();
+                            }
+                        }
                         Err(e) => {
                             let _ = logger.send(crate::server_logger::Event::ErrorEvent(format!(
-                                "[{id}] Error en read-lock de DB: {e}"
+                                "[{id}] Error en dump: {e:?}"
                             )));
                         }
+                    },
+                    Err(e) => {
+                        let _ = logger.send(crate::server_logger::Event::ErrorEvent(format!(
+                            "[{id}] Error en read-lock de DB: {e}"
+                        )));
                     }
-                }
+                },
                 Err(e) => {
                     let _ = logger.send(crate::server_logger::Event::ErrorEvent(format!(
                         "[{id}] No se pudo crear el archivo de backup: {e}"

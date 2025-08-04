@@ -41,11 +41,11 @@ impl Nodo {
         es_master: bool,
         logger_sender: Sender<Event>,
     ) -> Self {
-        let data_path = format!("./data/{id}" );
+        let data_path = format!("./data/{id}");
         let _ = create_dir_all(&data_path);
 
         let mut user_db =
-            if let Ok(mut readable_file) = File::open(format!("{data_path}/dump_load_user_db", )) {
+            if let Ok(mut readable_file) = File::open(format!("{data_path}/dump_load_user_db",)) {
                 match UserDatabase::load(&mut readable_file) {
                     Ok(db) => db,
                     Err(e) => {
@@ -88,7 +88,6 @@ impl Nodo {
                     Ok(meta) => {
                         let _ = logger_sender.send(Event::Information(format!(
                             "[{id}] Metadata restaurada desde backup",
-                            
                         )));
                         (
                             meta.self_info,
@@ -112,7 +111,6 @@ impl Nodo {
                 Err(_) => {
                     let _ = logger_sender.send(Event::Information(format!(
                         "[{id}] No se encontró metadata, usando configuración nueva",
-                        
                     )));
                     (
                         NodoInfo::new(id, ip, puerto_clientes, puerto_cluster, es_master),

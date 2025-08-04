@@ -99,9 +99,7 @@ impl PubSubRegistry {
 
     /// Desuscribe un cliente de un canal.
     pub fn unsubscribe(&self, channel: &str, client_id: usize) -> i32 {
-        println!(
-            "[DEBUG] Intentando desuscribir client_id={client_id} del canal '{channel}'"
-        );
+        println!("[DEBUG] Intentando desuscribir client_id={client_id} del canal '{channel}'");
 
         let lock_result = self.channels.lock();
         match lock_result {
@@ -272,7 +270,7 @@ fn handle_unsubscribe(
     _infra: Arc<RwLock<Infrastructure>>,
     ctx: &mut PubSubContext<'_>,
 ) -> Element {
-    println!("[DEBUG] handle_unsubscribe llamado con args: {args:?}", );
+    println!("[DEBUG] handle_unsubscribe llamado con args: {args:?}",);
 
     if let Element::List(items) = args {
         let mut result = Vec::new();
@@ -290,7 +288,7 @@ fn handle_unsubscribe(
                     if let Element::RedisString(c) = e {
                         Some(c.clone())
                     } else {
-                        println!("[WARN] Argumento inválido en UNSUBSCRIBE: {e:?}" );
+                        println!("[WARN] Argumento inválido en UNSUBSCRIBE: {e:?}");
                         None
                     }
                 })

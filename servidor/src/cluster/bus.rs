@@ -276,7 +276,7 @@ impl Mensaje {
                     candidate_id,
                 })
             }
-            _ => Err(format!("Tipo de mensaje desconocido: {tipo}", )),
+            _ => Err(format!("Tipo de mensaje desconocido: {tipo}",)),
         }
     }
 }
