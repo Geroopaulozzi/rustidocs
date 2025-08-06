@@ -1,9 +1,8 @@
-# Etapa 1: build del binario cluster_manager
+# Etapa 1:
 FROM rustlang/rust:nightly AS builder
 
 WORKDIR /app_docker
 
-# Crear Cargo.toml del workspace
 RUN echo '[workspace]\nmembers = ["common", "servidor"]\nresolver = "3"' > Cargo.toml
 
 # Copiar archivos base para cachear dependencias
@@ -11,20 +10,16 @@ COPY Cargo.lock ./
 COPY servidor/Cargo.toml servidor/
 COPY common/Cargo.toml common/
 
-# Crear estructuras vacías para que no falle el build parcial
 RUN mkdir -p servidor/src common/src
 
-# Precompilar dependencias
 RUN cd servidor && cargo build --release --bin cluster_manager || true
 
-# Copiar el resto del código
 COPY . .
 
-# Compilar binario final
 WORKDIR /app_docker/servidor
 RUN cargo build --release --bin cluster_manager
 
-# Etapa 2: imagen liviana final
+# Etapa 2:
 FROM debian:bookworm
 
 ENV EN_DOCKER=1
