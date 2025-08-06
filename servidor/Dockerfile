@@ -1,32 +1,46 @@
+# Etapa 1: Build del binario
 FROM rustlang/rust:nightly AS builder
 
-# 1. Crear directorio de trabajo
-WORKDIR /app
+# 1. Directorio de trabajo
+WORKDIR /app_docker
 
-# 2. Copiar solo los archivos de dependencias primero
-COPY Cargo.toml Cargo.lock ./
+# 👉 Crear Cargo.toml del workspace evitando "app/"
+RUN echo '[workspace]\nmembers = ["common", "servidor"]\nresolver = "3"' > Cargo.toml
+
+# 2. Copiar lockfile
+COPY Cargo.lock ./
+
+# 3. Copiar tomls para cachear dependencias
 COPY servidor/Cargo.toml servidor/
 COPY common/Cargo.toml common/
-COPY microservicio/Cargo.toml microservicio/
-# (agregá otros subproyectos si tenés más crates)
 
-# 3. Crear directorio de fuentes vacíos para que el build no falle
-RUN mkdir -p servidor/src common/src microservicio/src
+# 4. Crear dirs vacíos para evitar errores de dependencias
+RUN mkdir -p servidor/src common/src
 
-# 4. Compilar dependencias (esto es lo que más tarda)
+# 5. Cachear compilación de dependencias (puede fallar sin src, por eso || true)
 RUN echo "⏳ Compilando dependencias..." && \
     cargo build --release || true
 
-# 5. Ahora sí, copiá el resto del código
+# 6. Copiar el resto del código fuente
 COPY . .
 
-# 6. Volvé al directorio del binario principal
-WORKDIR /app/servidor
-
-# 7. Compilá el binario final
+# 7. Compilar binario `nodo_main`
+WORKDIR /app_docker/servidor
 RUN echo "🚀 Compilando nodo_main..." && \
     cargo build --release --bin nodo_main && \
     echo "✅ Binario compilado"
 
-# 8. Comando por defecto
-CMD ["/app/target/release/nodo_main"]
+# Etapa 2: Imagen final mínima
+FROM debian:bullseye-slim
+
+# 8. Instalar certificados si el binario los necesita
+# RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
+
+# 9. Directorio de ejecución
+WORKDIR /app_docker
+
+# 10. Copiar el binario final
+COPY --from=builder /app_docker/servidor/target/release/nodo_main ./nodo_main
+
+# 11. Definir comando por defecto
+CMD ["./nodo_main"]

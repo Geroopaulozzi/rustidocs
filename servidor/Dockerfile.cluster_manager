@@ -1,26 +1,38 @@
-# Etapa 1: compilación
+# Etapa 1: build del binario cluster_manager
 FROM rustlang/rust:nightly AS builder
 
-WORKDIR /app
+WORKDIR /app_docker
+
+# 👉 Crear Cargo.toml del workspace sin incluir app/
+RUN echo '[workspace]\nmembers = ["common", "servidor"]\nresolver = "3"' > Cargo.toml
+
+# Copiar archivos base para cachear dependencias
 COPY Cargo.lock ./
-COPY servidor/Cargo.toml ./servidor/
-COPY common/Cargo.toml ./common/
+COPY servidor/Cargo.toml servidor/
+COPY common/Cargo.toml common/
 
+# Crear estructuras vacías para que no falle el build parcial
 RUN mkdir -p servidor/src common/src
-RUN cd servidor && cargo build --release || true
 
+# Precompilar dependencias (opcional)
+RUN cd servidor && cargo build --release --bin cluster_manager || true
+
+# Copiar el resto del código
 COPY . .
 
-WORKDIR /app/servidor
+# Build final del binario
+WORKDIR /app_docker/servidor
 RUN cargo build --release --bin cluster_manager
 
-# Etapa 2: contenedor liviano final
+# Etapa 2: imagen liviana final
 FROM debian:bookworm-slim
+
+# Si tu binario requiere TLS/OpenSSL, activá esta línea:
+# RUN apt-get update && apt-get install -y libssl-dev && rm -rf /var/lib/apt/lists/*
+
 ENV EN_DOCKER=1
+WORKDIR /app_docker
 
-RUN apt-get update && apt-get install -y libssl-dev && apt-get clean
-
-WORKDIR /app
-COPY --from=builder /app/target/release/cluster_manager ./cluster_manager
+COPY --from=builder /app_docker/servidor/target/release/cluster_manager ./cluster_manager
 
 CMD ["./cluster_manager"]

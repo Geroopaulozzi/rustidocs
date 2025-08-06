@@ -1,38 +1,40 @@
-FROM debian:bullseye-slim
+# Etapa 1: compilación
+FROM rustlang/rust:nightly AS builder
 
-# 1. Instalar dependencias para compilar
-RUN apt-get update && apt-get install -y \
-    curl build-essential pkg-config libssl-dev git && \
-    apt-get clean
+ENV RUSTFLAGS="-C target-feature=-crt-static"
+WORKDIR /app_docker
 
-# 2. Instalar rustup y toolchain nightly
-RUN curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain nightly
+# 👉 Crear Cargo.toml de workspace SIN incluir "app"
+RUN echo '[workspace]\nmembers = ["common", "microservicio"]\nresolver = "3"' > Cargo.toml
 
-# 3. Agregar Rust al PATH
-ENV PATH="/root/.cargo/bin:${PATH}"
-ENV EN_DOCKER=1
-
-# 4. Crear carpeta de trabajo
-WORKDIR /app
-
-# 5. Copiar los archivos mínimos para resolver dependencias
-COPY microservicio/Cargo.toml ./microservicio/
-COPY common/Cargo.toml ./common/
+# Copiar TOMLs para cachear dependencias
 COPY Cargo.lock ./
+COPY microservicio/Cargo.toml microservicio/
+COPY common/Cargo.toml common/
 
-# 6. Crear carpetas vacías (para que `cargo` no falle)
+# Crear carpetas vacías para que no falle el build
 RUN mkdir -p microservicio/src common/src
 
-# 7. Compilar dependencias (esta capa se cachea si no cambian los TOML)
-RUN cd microservicio && cargo +nightly build --release || true
+# Precompilar dependencias (opcional)
+RUN cd microservicio && cargo build --release --bin microservicio || true
 
-# 8. Ahora sí, copiamos el resto del código
-COPY microservicio /app/microservicio
-COPY common /app/common
+# Copiar código completo
+COPY microservicio /app_docker/microservicio
+COPY common /app_docker/common
 
-# 9. Compilar el binario final
-WORKDIR /app/microservicio
-RUN cargo +nightly build --release --bin microservicio
+# Compilar binario final
+WORKDIR /app_docker/microservicio
+RUN cargo build --release --bin microservicio
 
-# 10. Ejecutar el binario
-CMD ["./target/release/microservicio"]
+# Etapa 2: imagen final liviana
+FROM debian:bullseye-slim
+
+RUN apt-get update && apt-get install -y libssl-dev && rm -rf /var/lib/apt/lists/*
+
+ENV EN_DOCKER=1
+WORKDIR /app_docker
+
+COPY --from=builder /app_docker/target/release/microservicio ./microservicio
+
+
+CMD ["./microservicio"]
