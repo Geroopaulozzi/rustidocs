@@ -167,7 +167,6 @@ services:
     image: microservicio_image
     container_name: microservicio
     volumes:
-      - ./microservicio:/app_docker/microservicio
       - ./nodos:/app_docker/nodos
     command: ["./microservicio"]
     networks:
@@ -200,7 +199,6 @@ services:
       - nodo_1
       - nodo_2
       - cluster_manager
-
 networks:
   cluster_net:
     driver: bridge

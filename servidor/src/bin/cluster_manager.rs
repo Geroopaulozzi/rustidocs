@@ -22,7 +22,7 @@ fn main() {
     thread::spawn(move || logger.listen());
 
     let ruta_config = if corriendo_en_docker() {
-        "/app/nodos"
+        "/app_docker/nodos"
     } else {
         "./nodos"
     };

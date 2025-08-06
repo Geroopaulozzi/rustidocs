@@ -15,7 +15,7 @@ pub fn cargar_nodos_master() -> Vec<(String, String)> {
 
     // Ruta relativa al raíz del proyecto
     let ruta_base: PathBuf = if en_docker {
-        PathBuf::from("/app/nodos")
+        PathBuf::from("/app_docker/nodos")
     } else {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../nodos")
     };

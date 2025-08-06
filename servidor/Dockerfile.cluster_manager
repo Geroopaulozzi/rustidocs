@@ -31,5 +31,6 @@ ENV EN_DOCKER=1
 WORKDIR /app_docker
 
 COPY --from=builder /app_docker/target/release/cluster_manager ./cluster_manager
+COPY nodos /app_docker/nodos
 
 CMD ["./cluster_manager"]
