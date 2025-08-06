@@ -3,7 +3,7 @@ FROM rustlang/rust:nightly AS builder
 
 WORKDIR /app_docker
 
-# 👉 Crear Cargo.toml del workspace sin incluir app/
+# Crear Cargo.toml del workspace
 RUN echo '[workspace]\nmembers = ["common", "servidor"]\nresolver = "3"' > Cargo.toml
 
 # Copiar archivos base para cachear dependencias
@@ -14,25 +14,22 @@ COPY common/Cargo.toml common/
 # Crear estructuras vacías para que no falle el build parcial
 RUN mkdir -p servidor/src common/src
 
-# Precompilar dependencias (opcional)
+# Precompilar dependencias
 RUN cd servidor && cargo build --release --bin cluster_manager || true
 
 # Copiar el resto del código
 COPY . .
 
-# Build final del binario
+# Compilar binario final
 WORKDIR /app_docker/servidor
 RUN cargo build --release --bin cluster_manager
 
 # Etapa 2: imagen liviana final
-FROM debian:bookworm-slim
-
-# Si tu binario requiere TLS/OpenSSL, activá esta línea:
-# RUN apt-get update && apt-get install -y libssl-dev && rm -rf /var/lib/apt/lists/*
+FROM debian:bookworm
 
 ENV EN_DOCKER=1
 WORKDIR /app_docker
 
-COPY --from=builder /app_docker/servidor/target/release/cluster_manager ./cluster_manager
+COPY --from=builder /app_docker/target/release/cluster_manager ./cluster_manager
 
 CMD ["./cluster_manager"]

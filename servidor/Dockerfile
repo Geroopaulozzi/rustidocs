@@ -27,20 +27,17 @@ COPY . .
 # 7. Compilar binario `nodo_main`
 WORKDIR /app_docker/servidor
 RUN echo "🚀 Compilando nodo_main..." && \
-    cargo build --release --bin nodo_main && \
-    echo "✅ Binario compilado"
+    cargo install --path . --bin nodo_main --root /app_docker/bin && \
+    echo "✅ Binario instalado en /app_docker/bin/bin/nodo_main"
 
 # Etapa 2: Imagen final mínima
-FROM debian:bullseye-slim
+FROM debian:bookworm
 
-# 8. Instalar certificados si el binario los necesita
-# RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
-
-# 9. Directorio de ejecución
+# 8. Directorio de ejecución
 WORKDIR /app_docker
 
-# 10. Copiar el binario final
-COPY --from=builder /app_docker/servidor/target/release/nodo_main ./nodo_main
+# 9. Copiar el binario final desde la etapa anterior
+COPY --from=builder /app_docker/bin/bin/nodo_main ./nodo_main
 
-# 11. Definir comando por defecto
+# 10. Comando por defecto
 CMD ["./nodo_main"]

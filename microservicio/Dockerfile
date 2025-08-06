@@ -27,7 +27,7 @@ WORKDIR /app_docker/microservicio
 RUN cargo build --release --bin microservicio
 
 # Etapa 2: imagen final liviana
-FROM debian:bullseye-slim
+FROM debian:bookworm
 
 RUN apt-get update && apt-get install -y libssl-dev && rm -rf /var/lib/apt/lists/*
 

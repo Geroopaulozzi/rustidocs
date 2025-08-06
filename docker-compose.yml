@@ -143,7 +143,6 @@ services:
     container_name: cluster_manager
     volumes:
       - ./nodos:/app_docker/nodos
-      - ./cluster_manager:/app_docker/cluster_manager
     command: ["./cluster_manager"]
     networks:
       - cluster_net
@@ -191,7 +190,7 @@ services:
       - ./LLM:/app_docker/LLM
       - ./nodos:/app_docker/nodos
       - ./common:/app_docker/common
-    command: ["./nodo_main"]
+    command: ["./llm"]
     environment:
       - EN_DOCKER=1
     networks:
