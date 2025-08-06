@@ -21,7 +21,6 @@ fn main() {
         let mut buf = [0u8; 1];
         let stdin = io::stdin();
         if stdin.lock().read(&mut buf).unwrap_or(0) == 0 {
-            println!("[🔻] STDIN cerrado. Señal de apagado recibida.");
             SHUTDOWN.store(true, Ordering::SeqCst);
         }
     });
@@ -63,8 +62,6 @@ fn main() {
             thread::sleep(Duration::from_millis(250));
         }
 
-        println!("[🧹] Esperando que el nodo termine...");
         handle.join().ok();
-        println!("[✅] Nodo cerrado correctamente.");
     }
 }

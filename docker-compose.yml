@@ -1,193 +1,149 @@
 services:
   nodo_0:
-    build: { context: ., dockerfile: Dockerfile.run }
+    build:
+      context: .
+      dockerfile: servidor/Dockerfile
+    image: nodo_main_image
     container_name: nodo_0
     volumes:
-      - ./target/release/nodo_main:/app/nodo_main
-      - ./nodos:/app/nodos
-    command: ["./nodo_main", "/app/nodos/nodo_0.conf"]
+      - ./nodos/nodo_0.conf:/app_docker/nodo_0.conf
+      - ./nodos/logs/nodo_0.log:/app_docker/nodos/logs/nodo_0.log
+    command: ["./nodo_main", "/app_docker/nodo_0.conf"]
     ports: ["7000:7000", "17000:17000"]
     environment:
       - EN_DOCKER=1
-    stdin_open: true
-    tty: true
     networks:
       - cluster_net
-    ulimits:
-      nproc: 65535
-      nofile:
-        soft: 65535
-        hard: 65535
 
   nodo_1:
-    build: { context: ., dockerfile: Dockerfile.run }
+    image: nodo_main_image
     container_name: nodo_1
     volumes:
-      - ./target/release/nodo_main:/app/nodo_main
-      - ./nodos:/app/nodos
-    command: ["./nodo_main", "/app/nodos/nodo_1.conf"]
+      - ./nodos/nodo_1.conf:/app_docker/nodo_1.conf
+      - ./nodos/logs/nodo_1.log:/app_docker/nodos/logs/nodo_1.log
+    command: ["./nodo_main", "/app_docker/nodo_1.conf"]
     ports: ["7001:7001", "17001:17001"]
     environment:
       - EN_DOCKER=1
-    stdin_open: true
-    tty: true
     networks:
       - cluster_net
-    ulimits:
-      nproc: 65535
-      nofile:
-        soft: 65535
-        hard: 65535
+    depends_on:
+      - nodo_0
 
   nodo_2:
-    build: { context: ., dockerfile: Dockerfile.run }
+    image: nodo_main_image
     container_name: nodo_2
     volumes:
-      - ./target/release/nodo_main:/app/nodo_main
-      - ./nodos:/app/nodos
-    command: ["./nodo_main", "/app/nodos/nodo_2.conf"]
+      - ./nodos/nodo_2.conf:/app_docker/nodo_2.conf
+      - ./nodos/logs/nodo_2.log:/app_docker/nodos/logs/nodo_2.log
+    command: ["./nodo_main", "/app_docker/nodo_2.conf"]
     ports: ["7002:7002", "17002:17002"]
     environment:
       - EN_DOCKER=1
-    stdin_open: true
-    tty: true
     networks:
       - cluster_net
-    ulimits:
-      nproc: 65535
-      nofile:
-        soft: 65535
-        hard: 65535
+    depends_on:
+      - nodo_0
 
   nodo_3:
-    build: { context: ., dockerfile: Dockerfile.run }
+    image: nodo_main_image
     container_name: nodo_3
     volumes:
-      - ./target/release/nodo_main:/app/nodo_main
-      - ./nodos:/app/nodos
-    command: ["./nodo_main", "/app/nodos/nodo_3.conf"]
+      - ./nodos/nodo_3.conf:/app_docker/nodo_3.conf
+      - ./nodos/logs/nodo_3.log:/app_docker/nodos/logs/nodo_3.log
+    command: ["./nodo_main", "/app_docker/nodo_3.conf"]
     ports: ["7003:7003", "17003:17003"]
     environment:
       - EN_DOCKER=1
-    stdin_open: true
-    tty: true
     networks:
       - cluster_net
-    ulimits:
-      nproc: 65535
-      nofile:
-        soft: 65535
-        hard: 65535
+    depends_on:
+      - nodo_0
 
   nodo_4:
-    build: { context: ., dockerfile: Dockerfile.run }
+    image: nodo_main_image
     container_name: nodo_4
     volumes:
-      - ./target/release/nodo_main:/app/nodo_main
-      - ./nodos:/app/nodos
-    command: ["./nodo_main", "/app/nodos/nodo_4.conf"]
+      - ./nodos/nodo_4.conf:/app_docker/nodo_4.conf
+      - ./nodos/logs/nodo_4.log:/app_docker/nodos/logs/nodo_4.log
+    command: ["./nodo_main", "/app_docker/nodo_4.conf"]
     ports: ["7004:7004", "17004:17004"]
     environment:
       - EN_DOCKER=1
-    stdin_open: true
-    tty: true
     networks:
       - cluster_net
-    ulimits:
-      nproc: 65535
-      nofile:
-        soft: 65535
-        hard: 65535
+    depends_on:
+      - nodo_0
 
   nodo_5:
-    build: { context: ., dockerfile: Dockerfile.run }
+    image: nodo_main_image
     container_name: nodo_5
     volumes:
-      - ./target/release/nodo_main:/app/nodo_main
-      - ./nodos:/app/nodos
-    command: ["./nodo_main", "/app/nodos/nodo_5.conf"]
+      - ./nodos/nodo_5.conf:/app_docker/nodo_5.conf
+      - ./nodos/logs/nodo_5.log:/app_docker/nodos/logs/nodo_5.log
+    command: ["./nodo_main", "/app_docker/nodo_5.conf"]
     ports: ["7005:7005", "17005:17005"]
     environment:
       - EN_DOCKER=1
-    stdin_open: true
-    tty: true
     networks:
       - cluster_net
-    ulimits:
-      nproc: 65535
-      nofile:
-        soft: 65535
-        hard: 65535
+    depends_on:
+      - nodo_0
 
   nodo_6:
-    build: { context: ., dockerfile: Dockerfile.run }
+    image: nodo_main_image
     container_name: nodo_6
     volumes:
-      - ./target/release/nodo_main:/app/nodo_main
-      - ./nodos:/app/nodos
-    command: ["./nodo_main", "/app/nodos/nodo_6.conf"]
+      - ./nodos/nodo_6.conf:/app_docker/nodo_6.conf
+      - ./nodos/logs/nodo_6.log:/app_docker/nodos/logs/nodo_6.log
+    command: ["./nodo_main", "/app_docker/nodo_6.conf"]
     ports: ["7006:7006", "17006:17006"]
     environment:
       - EN_DOCKER=1
-    stdin_open: true
-    tty: true
     networks:
       - cluster_net
-    ulimits:
-      nproc: 65535
-      nofile:
-        soft: 65535
-        hard: 65535
+    depends_on:
+      - nodo_0
 
   nodo_7:
-    build: { context: ., dockerfile: Dockerfile.run }
+    image: nodo_main_image
     container_name: nodo_7
     volumes:
-      - ./target/release/nodo_main:/app/nodo_main
-      - ./nodos:/app/nodos
-    command: ["./nodo_main", "/app/nodos/nodo_7.conf"]
+      - ./nodos/nodo_7.conf:/app_docker/nodo_7.conf
+      - ./nodos/logs/nodo_7.log:/app_docker/nodos/logs/nodo_7.log
+    command: ["./nodo_main", "/app_docker/nodo_7.conf"]
     ports: ["7007:7007", "17007:17007"]
     environment:
       - EN_DOCKER=1
-    stdin_open: true
-    tty: true
     networks:
       - cluster_net
-    ulimits:
-      nproc: 65535
-      nofile:
-        soft: 65535
-        hard: 65535
+    depends_on:
+      - nodo_0
 
   nodo_8:
-    build: { context: ., dockerfile: Dockerfile.run }
+    image: nodo_main_image
     container_name: nodo_8
     volumes:
-      - ./target/release/nodo_main:/app/nodo_main
-      - ./nodos:/app/nodos
-    command: ["./nodo_main", "/app/nodos/nodo_8.conf"]
+      - ./nodos/nodo_8.conf:/app_docker/nodo_8.conf
+      - ./nodos/logs/nodo_8.log:/app_docker/nodos/logs/nodo_8.log
+    command: ["./nodo_main", "/app_docker/nodo_8.conf"]
     ports: ["7008:7008", "17008:17008"]
     environment:
       - EN_DOCKER=1
-    stdin_open: true
-    tty: true
     networks:
       - cluster_net
-    ulimits:
-      nproc: 65535
-      nofile:
-        soft: 65535
-        hard: 65535
-
+    depends_on:
+      - nodo_0
 
   cluster_manager:
-    build: { context: ., dockerfile: Dockerfile.run }
+    build:
+      context: .
+      dockerfile: servidor/Dockerfile.cluster_manager
+    image: cluster_manager_image
     container_name: cluster_manager
     volumes:
-      - ./target/release/cluster_manager:/app/nodo_main
-      - ./nodos:/app/nodos
-      - ./cluster_manager:/app/cluster_manager
-    command: ["./nodo_main"]
+      - ./nodos:/app_docker/nodos
+    command: ["./cluster_manager"]
     networks:
       - cluster_net
     environment:
@@ -203,14 +159,16 @@ services:
       - nodo_7
       - nodo_8
 
+
   microservicio:
-    build: { context: ., dockerfile: Dockerfile.run }
+    build:
+      context: .
+      dockerfile: microservicio/Dockerfile
+    image: microservicio_image
     container_name: microservicio
     volumes:
-      - ./target/release/microservicio:/app/nodo_main
-      - ./microservicio:/app/microservicio
-      - ./nodos:/app/nodos
-    command: ["./nodo_main"]
+      - ./nodos:/app_docker/nodos
+    command: ["./microservicio"]
     networks:
       - cluster_net
     environment:
@@ -220,17 +178,18 @@ services:
       - nodo_1
       - nodo_2
       - cluster_manager
+
   llm_microservice:
-    build: { context: ., dockerfile: Dockerfile.run }
+    build:
+      context: .
+      dockerfile: LLM/Dockerfile
+    image: llm_microservice_image
     container_name: llm_microservice
     volumes:
-      - ./target/release/llm:/app/nodo_main
-      - ./LLM:/app/LLM
-      - ./nodos:/app/nodos
-      - ./common:/app/common
-      - ./llm.conf:/app/llm.conf
-
-    command: [ "./nodo_main" ]
+      - ./LLM:/app_docker/LLM
+      - ./nodos:/app_docker/nodos
+      - ./common:/app_docker/common
+    command: ["./llm"]
     environment:
       - EN_DOCKER=1
     networks:

@@ -23,3 +23,7 @@ path = "src/lib.rs"
 name = "nodo_main"
 path = "src/bin/nodo_main.rs"
 
+[[bin]]
+name = "cluster_manager"
+path = "src/bin/cluster_manager.rs"
+
