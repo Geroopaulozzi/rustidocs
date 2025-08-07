@@ -1,5 +1,7 @@
+use crate::components::mensajes::mostrar_mensaje_error;
 use crate::state::{AppState, Vista};
 use eframe::egui::{self, Context, TextEdit};
+use rand::{Rng, thread_rng};
 use std::sync::Arc;
 
 /// Vista de edición de documentos de texto colaborativos.
@@ -9,6 +11,39 @@ use std::sync::Arc;
 pub fn mostrar(ctx: &Context, state: &mut AppState) {
     if state.documento_activo {
         sincronizar_buffer(ctx, state);
+    }
+    if let Ok(mut cliente) = state.cliente.lock() {
+        match &cliente.hilo_escucha {
+            Some(handle) => {
+                if handle.is_finished() {
+                    cliente.cerrar_conexion_actual();
+                    while !state.nodos.is_empty() {
+                        let mut rng = thread_rng();
+                        let idx = rng.gen_range(0..state.nodos.len()); // índice aleatorio
+                        let (_id, direccion) = state.nodos.remove(idx);
+                        match cliente.conectar_a_nodo(&direccion) {
+                            Ok(_) => {
+                                _ = cliente.abrir_documento(state.nombre_documento.as_str());
+                                let doc_guard = match cliente.documento_actual.lock() {
+                                    Ok(doc) => doc,
+                                    Err(_) => {
+                                        return;
+                                    }
+                                };
+                                state.buffer_edicion = match &*doc_guard {
+                                    Some(doc) => doc.contenido.to_string(),
+                                    None => "".to_string(),
+                                };
+                            }
+                            Err(e) => {
+                                println!("error: {:?} intentando conectar con el proximo nodo", e);
+                            }
+                        }
+                    }
+                }
+            }
+            None => {}
+        }
     }
 
     egui::CentralPanel::default().show(ctx, |ui| {
