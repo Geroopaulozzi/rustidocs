@@ -12,24 +12,21 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
         sincronizar_planilla(ctx, state);
     }
     if let Ok(mut cliente) = state.cliente.lock() {
-        match &cliente.hilo_escucha {
-            Some(handle) => {
-                if handle.is_finished() {
-                    cliente.cerrar_conexion_actual();
-                    while !state.nodos.is_empty() {
-                        let mut rng = thread_rng();
-                        let idx = rng.gen_range(0..state.nodos.len()); // índice aleatorio
-                        let (_id, direccion) = state.nodos.remove(idx);
-                        match cliente.conectar_a_nodo(&direccion) {
-                            Ok(_) => _ = cliente.abrir_documento(state.nombre_documento.as_str()),
-                            Err(e) => {
-                                println!("error: {:?} intentando conectar con el proximo nodo", e);
-                            }
+        if let Some(handle) = &cliente.hilo_escucha {
+            if handle.is_finished() {
+                cliente.cerrar_conexion_actual();
+                while !state.nodos.is_empty() {
+                    let mut rng = thread_rng();
+                    let idx = rng.gen_range(0..state.nodos.len()); // índice aleatorio
+                    let (_id, direccion) = state.nodos.remove(idx);
+                    match cliente.conectar_a_nodo(&direccion) {
+                        Ok(_) => _ = cliente.abrir_documento(state.nombre_documento.as_str()),
+                        Err(e) => {
+                            println!("error: {e:?} intentando conectar con el proximo nodo");
                         }
                     }
                 }
             }
-            None => {}
         }
     }
 
