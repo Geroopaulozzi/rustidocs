@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const INTERVALO_GOSSIP_MS: u64 = 50;
-const TIMEOUT_PFAIL_MS: u64 = 3000;
+const INTERVALO_GOSSIP_MS: u64 = 200;
+const TIMEOUT_PFAIL_MS: u64 = 4000;
 
 pub fn run_nodo(nodo: Arc<Mutex<Nodo>>, bus: Arc<ClusterBus>) {
     let registry = match nodo.lock() {

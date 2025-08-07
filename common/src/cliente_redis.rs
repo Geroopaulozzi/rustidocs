@@ -42,7 +42,7 @@ pub struct ClienteRedis {
 
     pub hilo_escucha: Option<std::thread::JoinHandle<()>>,
 
-    pub tx_control: Option<std::sync::mpsc::Sender<MensajeControl>>,
+    pub tx_control: Option<Sender<MensajeControl>>,
 
     respuestas_pendientes: Arc<Mutex<HashMap<String, Sender<MensajeRecibido>>>>,
 }
@@ -75,7 +75,7 @@ impl ClienteRedis {
     /// Cierra la conexión actual si existe, limpiando el nodo activo.
     /// Esto detiene el hilo de escucha porque al cerrar el stream_pubsub,
     /// el hilo terminará automáticamente.
-    fn cerrar_conexion_actual(&mut self) {
+    pub fn cerrar_conexion_actual(&mut self) {
         if let Some(nodo_arc) = &self.nodo_actual {
             if let Ok(mut nodo) = nodo_arc.lock() {
                 self.log("Cerrando conexión actual antes de conectarse a un nuevo nodo");
@@ -425,11 +425,11 @@ impl ClienteRedis {
             if msg.starts_with("-MOVED") {
                 if let Some(nuevo_ip_port) = msg.split_whitespace().nth(2) {
                     self.log(&format!("Redirigiendo a nuevo nodo: {nuevo_ip_port}"));
-                    if self.conectar_a_nodo(nuevo_ip_port).is_ok() {
-                        return self.enviar_elemento(elemento); // Reintentar
+                    return if self.conectar_a_nodo(nuevo_ip_port).is_ok() {
+                        self.enviar_elemento(elemento) // Reintentar
                     } else {
                         self.log("Falló la reconexión al nodo MOVED");
-                        return None;
+                        None
                     }
                 }
             }
@@ -664,7 +664,7 @@ impl ClienteRedis {
         let mensaje = format!("ABRIR|{nombre}|{}|{request_id}", self.id);
 
         // Canal para recibir respuesta CANAL/ERROR
-        let (tx, _) = std::sync::mpsc::channel::<MensajeRecibido>();
+        let (tx, _) = mpsc::channel::<MensajeRecibido>();
         self.respuestas_pendientes
             .lock()
             .map_err(|_| "No se pudo lockear respuestas_pendientes".to_string())?
@@ -691,7 +691,7 @@ impl ClienteRedis {
         println!("1) Se confirma que se encontro el archivo");
         // 2. Creamos documento local vacío y lanzamos hilo
         //    Se usará tipo TEXTO por defecto (será corregido por el STATE luego)
-        let (tx_escucha, rx_escucha) = std::sync::mpsc::channel();
+        let (tx_escucha, rx_escucha) = mpsc::channel();
         let contenido_vacio = Element::RedisString(String::new());
         self.abrir_editor_y_lanzar_hilo(&canal, &contenido_vacio, tipo_documento, tx_escucha)?;
 
@@ -734,7 +734,7 @@ impl ClienteRedis {
             .ok_or_else(|| "No hay nodo conectado al que suscribirse".to_string())?
             .clone();
 
-        let (tx_control, rx_control) = std::sync::mpsc::channel();
+        let (tx_control, rx_control) = mpsc::channel();
         let handle = ClienteRedis::lanzar_hilo_escucha_global(
             self.id.clone(),
             Arc::clone(&self.documento_actual),
@@ -812,7 +812,7 @@ impl ClienteRedis {
         self.log(&format!("[INFO] Canal asignado: {canal}"));
 
         // Creamos el documento local vacío y lanzamos hilo
-        let (tx_escucha, rx_escucha) = std::sync::mpsc::channel();
+        let (tx_escucha, rx_escucha) = mpsc::channel();
         let contenido_vacio = Element::RedisString(String::new());
         eprintln!("[DEBUG 6] crear_documento - lanzando hilo de escucha");
 

@@ -9,9 +9,9 @@
 use common::cliente_redis::ClienteRedis;
 use common::documento::TipoDocumento;
 use common::nodo_utils::cargar_nodos_master;
-use rand::seq::SliceRandom;
-use rand::thread_rng;
+use rand::{thread_rng, Rng};
 use std::sync::{Arc, Mutex};
+
 
 /// Representa la vista actual de la aplicación.
 ///
@@ -64,6 +64,8 @@ pub struct AppState {
 
     pub prompt_llm: String,
     pub coords_llm: String,
+    
+    pub nodos: Vec<(String, String)>,
 }
 
 impl Default for AppState {
@@ -90,16 +92,20 @@ impl Default for AppState {
             buffer_edicion_celda: None,
             prompt_llm: String::new(),
             coords_llm: String::new(),
+            nodos: cargar_nodos_master().into_iter().collect(),
+            
         }
     }
 }
 
 impl AppState {
     pub fn conectar_automaticamente(&mut self) {
-        // Cargar todos los nodos master
-        let nodos: Vec<(String, String)> = cargar_nodos_master().into_iter().collect();
-
-        if let Some((id, direccion)) = nodos.choose(&mut thread_rng()).cloned() {
+        
+        if !self.nodos.is_empty() {
+            let mut rng = thread_rng();
+            let idx = rng.gen_range(0..self.nodos.len()); // índice aleatorio
+            let (id,direccion) = self.nodos.remove(idx);
+            
             if let Ok(mut cliente) = self.cliente.lock() {
                 match cliente.conectar_a_nodo(&direccion) {
                     Ok(_) => {
@@ -114,8 +120,8 @@ impl AppState {
             } else {
                 println!("[ERROR] could not lock node");
             }
-        } else {
-            println!("[WARN] No se encontró ningún nodo master disponible");
+            
+        }else {
+            println!("[WARN] No se encontró ningún nodo master disponible"); 
         }
-    }
-}
+}}
