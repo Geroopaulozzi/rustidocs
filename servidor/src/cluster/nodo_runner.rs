@@ -629,7 +629,7 @@ pub fn verificar_fallos(nodo: &Arc<Mutex<Nodo>>, bus: &ClusterBus) {
                 .map(|info| format!("{:?}", info.estado))
                 .unwrap_or_else(|| "Desconocido".to_string());
 
-            n.log_important(&format!(
+            n.log_info(&format!(
                 "[{}] VERIFICAR FALLOS sobre {} (estado: {}), votos: {:?}",
                 n.info.id, id_fallido, estado, votantes
             ));
