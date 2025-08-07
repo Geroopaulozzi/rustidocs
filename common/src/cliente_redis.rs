@@ -430,7 +430,7 @@ impl ClienteRedis {
                     } else {
                         self.log("Falló la reconexión al nodo MOVED");
                         None
-                    }
+                    };
                 }
             }
         }

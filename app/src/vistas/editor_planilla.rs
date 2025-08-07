@@ -3,7 +3,7 @@ use crate::state::AppState;
 use common::element::Element;
 use eframe::egui::{self, Context, Grid, ScrollArea, TextEdit};
 use egui::{Color32, RichText};
-use rand::{thread_rng, Rng};
+use rand::{Rng, thread_rng};
 
 /// Muestra la vista del editor de planillas colaborativo.
 /// Sincroniza el contenido con el cliente Redis y publica ediciones.
@@ -11,25 +11,27 @@ pub fn mostrar(ctx: &Context, state: &mut AppState) {
     if state.documento_activo {
         sincronizar_planilla(ctx, state);
     }
-    if let Ok(mut cliente) = state.cliente.lock(){
-        match &cliente.hilo_escucha{
+    if let Ok(mut cliente) = state.cliente.lock() {
+        match &cliente.hilo_escucha {
             Some(handle) => {
-                if handle.is_finished(){
+                if handle.is_finished() {
                     cliente.cerrar_conexion_actual();
                     while !state.nodos.is_empty() {
                         let mut rng = thread_rng();
                         let idx = rng.gen_range(0..state.nodos.len()); // índice aleatorio
-                        let (_id,direccion) = state.nodos.remove(idx);
-                        match cliente.conectar_a_nodo(&direccion){
+                        let (_id, direccion) = state.nodos.remove(idx);
+                        match cliente.conectar_a_nodo(&direccion) {
                             Ok(_) => _ = cliente.abrir_documento(state.nombre_documento.as_str()),
-                            Err(e) => {println!("error: {:?} intentando conectar con el proximo nodo", e);}
+                            Err(e) => {
+                                println!("error: {:?} intentando conectar con el proximo nodo", e);
+                            }
                         }
                     }
                 }
-            },
+            }
             None => {}
-
-        }}
+        }
+    }
 
     egui::CentralPanel::default().show(ctx, |ui| {
         ui.heading(format!("📊 Editando planilla: {}", state.nombre_documento));
