@@ -1,3 +1,29 @@
+# RustiDocs: a Redis Cluster built from scratch in Rust
+
+A distributed Redis Cluster implemented from scratch in Rust. It powers a real-time collaborative editor for text documents and spreadsheets.
+
+**Course:** Taller de Programación I, FIUBA (University of Buenos Aires), 2025. **Team of 4:** Rodrigo Rotondo, Alejo Gómez, Tania Friedenberger, and Gerónimo Paulozzi.
+
+## Highlights
+- **Cluster:** slot-based sharding (CRC16, 16384 slots), master–replica replication, failure detection with automatic replica promotion, and a gossip protocol (`MEET`, `PING`, `PONG`, `FAIL`).
+- **Persistence:** periodic snapshots to disk.
+- **Pub/Sub:** used to broadcast document edits in real time.
+- **Desktop client:** built with `egui`, to create, open, and co-edit documents.
+- **Microservices:**
+    - A control service that tracks active documents and persists them.
+    - An LLM service that answers natural-language prompts inside a document.
+- **Security:** encrypted client–server communication.
+- Written in Rust with no external Redis dependency, enforcing `clippy` and `rustfmt`.
+
+## My part
+I contributed across the whole system: the cluster server, the shared protocol and encryption layer (`common`), the `egui` client app, and the control microservice.
+
+> API keys and private keys that were committed during development have been removed from this repository's history. To run the LLM service, put your own Gemini API key in `llm.conf`.
+
+---
+
+*Original documentation (Spanish) below.*
+
 # 🦀 Taller de Programación - camel\_case
 
 ## Integrantes
